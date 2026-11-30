@@ -1175,9 +1175,10 @@ Set all entries to zero, respectively to indeterminate values.
 int _acb_vec_is_zero(acb_srcptr vec, slong len)
 int _acb_vec_is_real(acb_srcptr v, slong len)
 int _acb_vec_is_finite(acb_srcptr vec, slong len)
+int _acb_vec_is_exact(acb_srcptr vec, slong len)
 
 Return whether all entries are exactly zero, have exactly zero imaginary
-part, respectively are finite.
+part, are finite, respectively are exact (have zero radius).
 :::
 
 ::: function
