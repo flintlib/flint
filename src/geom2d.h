@@ -9,7 +9,7 @@
     (at your option) any later version.  See <https://www.gnu.org/licenses/>.
 */
 
-/* generated using Claude Code (Claude Sonnet 4.6, Claude Opus 4.8) */
+/* generated using Claude Code (Claude Sonnet 4.6, Claude Opus 4.8, Claude Opus 5.5) */
 
 #ifndef GEOM2D_H
 #define GEOM2D_H
@@ -42,6 +42,14 @@ WARN_UNUSED_RESULT int geom2d_in_circle(int * res, gr_srcptr a, gr_srcptr b, gr_
 
 WARN_UNUSED_RESULT int _geom2d_on_segment(int * res, gr_srcptr p, gr_srcptr a, gr_srcptr b, gr_ctx_t ctx);
 WARN_UNUSED_RESULT int geom2d_on_segment(int * res, gr_srcptr p, gr_srcptr a, gr_srcptr b, gr_ctx_t ctx);
+
+WARN_UNUSED_RESULT int _geom2d_cmp_lex(int * res, gr_srcptr a, gr_srcptr b, gr_ctx_t ctx);
+WARN_UNUSED_RESULT int geom2d_cmp_lex(int * res, gr_srcptr a, gr_srcptr b, gr_ctx_t ctx);
+
+WARN_UNUSED_RESULT int geom2d_convex_hull(fmpz_vec_t hull, const gr_vec_t pts, gr_ctx_t ctx);
+
+WARN_UNUSED_RESULT int geom2d_path_is_null_homotopic(int * res, const gr_vec_t path, const gr_vec_t pts, gr_ctx_t ctx);
+WARN_UNUSED_RESULT int geom2d_path_homotopic(int * res, const gr_vec_t path1, const gr_vec_t path2, const gr_vec_t pts, gr_ctx_t ctx);
 
 WARN_UNUSED_RESULT int geom2d_randtest(gr_ptr res, slong n, flint_rand_t state, gr_ctx_t ctx);
 

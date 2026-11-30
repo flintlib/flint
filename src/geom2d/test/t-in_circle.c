@@ -14,8 +14,6 @@
 #include "test_helpers.h"
 #include "geom2d_test_helpers.h"
 
-FLINT_DLL extern gr_static_method_table _ca_methods;
-
 /* the incircle determinant is Im(|p|^2 conj(q) r + |q|^2 conj(r) p + |r|^2 conj(p) q)
    with p = a - d, q = b - d, r = c - d */
 static int

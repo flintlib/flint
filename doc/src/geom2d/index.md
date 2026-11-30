@@ -57,6 +57,53 @@ Sets `res` to $+1$ if `p` is strictly inside the segment $[a, b]$, $0$
 if it is one of the endpoints, $-1$ otherwise.
 :::
 
+::: function
+int _geom2d_cmp_lex(int * res, gr_srcptr a, gr_srcptr b, gr_ctx_t ctx)
+int geom2d_cmp_lex(int * res, gr_srcptr a, gr_srcptr b, gr_ctx_t ctx)
+
+Sets `res` to $-1$, $0$ or $+1$ according as `a` is less than, equal to,
+or greater than `b` in the lexicographic order on
+$(\operatorname{Re} z, \operatorname{Im} z)$.
+:::
+
+## Convex hull {#convex-hull}
+
+::: function
+int geom2d_convex_hull(fmpz_vec_t hull, const gr_vec_t pts, gr_ctx_t ctx)
+
+Sets `hull` to the indices in `pts` of the vertices of the convex hull of
+the points `pts`, in counterclockwise order, starting with the least
+point for `geom2d_cmp_lex`. Points on the edges are not vertices. A
+vertex that occurs several times in `pts` is given by the index of its
+first occurrence. When the points are collinear, the hull has two
+vertices, or one if all points are equal.
+:::
+
+## Homotopy {#homotopy}
+
+A path is a vector of points, the vertices of a polygonal line. The
+functions of this section work in the plane minus the points of the vector
+`pts`. They return `GR_DOMAIN` when a path meets one of these
+points.
+
+::: function
+int geom2d_path_is_null_homotopic(int * res, const gr_vec_t path, const gr_vec_t pts, gr_ctx_t ctx)
+
+Sets `res` to $1$ if the closed polygonal path through the vertices of
+`path` and back to the first one is homotopic to zero, and to $0$
+otherwise.
+:::
+
+::: function
+int geom2d_path_homotopic(int * res, const gr_vec_t path1, const gr_vec_t path2, const gr_vec_t pts, gr_ctx_t ctx)
+
+Sets `res` to $1$ if the paths `path1` and `path2` are homotopic with
+fixed endpoints, and to $0$ otherwise. More precisely, `res` is set to
+$1$ if the closed path formed by `path1` followed by `path2` in reverse
+order is homotopic to zero. When the endpoints of the paths differ, this
+amounts to joining them by line segments.
+:::
+
 ## Random generation {#random}
 
 ::: function

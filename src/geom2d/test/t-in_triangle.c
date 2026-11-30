@@ -14,8 +14,6 @@
 #include "test_helpers.h"
 #include "geom2d_test_helpers.h"
 
-FLINT_DLL extern gr_static_method_table _ca_methods;
-
 TEST_GR_FUNCTION_START(geom2d_in_triangle, state, count_success, count_domain, count_unable)
 {
     for (slong iter = 0; iter < 1000 * flint_test_multiplier(); iter++)
