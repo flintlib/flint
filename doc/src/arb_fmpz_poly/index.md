@@ -1,7 +1,7 @@
 ---
 title: arb_fmpz_poly.h
 header: arb_fmpz_poly.h
-description: Functions for integer polynomials that use real and complex balls: evaluation at balls, certified real and complex root isolation, deflation, and minimal polynomials of Gaussian periods.
+description: Functions for integer polynomials that use real and complex balls: evaluation at balls, certified real and complex root isolation, enclosure of the Mahler measure, deflation, and minimal polynomials of Gaussian periods.
 category: Real and complex numbers
 order: 8
 ---
@@ -171,6 +171,72 @@ the real roots is proved with `acb_poly_validate_real_roots`. See
 [](arb_fmpz_poly/roots).
 :::
 :::
+
+## Mahler measure {#mahler-measure}
+
+The Mahler measure of an integer polynomial $f$ of degree $d$ with
+leading coefficient $a_d$ and complex roots $r_1, \ldots, r_d$ (with
+multiplicity) is
+$M(f) = |a_d| \prod_{i=1}^{d} \max(1, |r_i|)$. It is multiplicative,
+$M(fg) = M(f) M(g)$, and $M(x^d f(1/x)) = M(f)$ when $f(0) \ne 0$.
+
+::: function
+void arb_fmpz_poly_mahler_measure(arb_t res, const fmpz_poly_t f, slong prec)
+
+Sets `res` to a ball containing $M(f)$ with a relative accuracy of at
+least `prec` bits. Here `prec` is a target, as for
+`arb_fmpz_poly_complex_roots`: the working precision is raised
+internally. Any polynomial is accepted, including non-primitive or
+non-squarefree ones, with a negative leading coefficient, and with roots
+at 0 or on the unit circle. The zero polynomial gives the exact value 0
+and a constant $c$ gives the exact value $|c|$.
+
+::: details
+Computes the squarefree decomposition $f = c \prod_k p_k^{e_k}$ once,
+isolates the roots of each $p_k$ with `arb_fmpz_poly_complex_roots`, and
+evaluates $M(f) = |c| \prod_k M(p_k)^{e_k}$ with
+`_arb_fmpz_poly_mahler_measure_roots`. The working precision starts a few
+bits above `prec` and is doubled, with the roots recomputed, until the
+relative accuracy of the result reaches `prec`.
+:::
+:::
+
+::: function
+void _arb_fmpz_poly_mahler_measure_roots(arb_t res, const fmpz_t lc, acb_srcptr roots, slong d, slong prec)
+
+Sets `res` to a ball containing $|\mathit{lc}| \prod_{i < d}
+\max(1, |\mathit{roots}_i|)$, computed at the working precision `prec`;
+its accuracy follows from that of the roots. A root may be listed
+several times, and `d = 0` gives $|\mathit{lc}|$.
+:::
+
+```c example name=arb_fmpz_poly_mahler_measure_lehmer
+#include <flint/fmpz_poly.h>
+#include <flint/arb.h>
+#include <flint/arb_fmpz_poly.h>
+
+int main(void)
+{
+    fmpz_poly_t f;
+    arb_t m;
+
+    fmpz_poly_init(f);
+    arb_init(m);
+
+    /* Lehmer's polynomial */
+    fmpz_poly_set_str(f, "11  1 1 0 -1 -1 -1 -1 -1 0 1 1");
+    arb_fmpz_poly_mahler_measure(m, f, 64);
+    arb_printn(m, 15, 0);
+    flint_printf("\n");
+
+    arb_clear(m);
+    fmpz_poly_clear(f);
+    return 0;
+}
+```
+```output
+[1.17628081825992 +/- 2.50e-15]
+```
 
 ## Special polynomials {#special}
 
