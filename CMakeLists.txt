@@ -292,7 +292,7 @@ set(_BUILD_DIRS
 
     gr              gr_generic      gr_vec          gr_mat
     gr_poly         gr_mpoly        gr_ore_poly     gr_series
-    gr_special      gr_dft
+    gr_special      gr_dft          geom2d
 
     calcium
     fmpz_mpoly_q
