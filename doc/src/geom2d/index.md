@@ -1,25 +1,24 @@
 ---
 title: geom2d.h
 header: geom2d.h
-description: Two-dimensional computational geometry predicates, with points represented as complex numbers in a generic ring.
+description: 2D computational geometry.
 category: Generic rings
 order: 11
 ---
 
 Points in the plane are represented as elements of a generic ring `ctx`
 playing the role of $\mathbb{C}$: the point $(x, y)$ is $x + iy$.
-Supported types include exact types (`fmpzi`, `qqbar`, `ca`), complex
-balls (`acb`), and complex floating-point numbers (`acf`), interpreted as
-exact dyadic numbers.
 
 ## Predicates {#predicates}
 
-The predicates write a sign $-1$, $0$ or $+1$ to `res` and return a
+These predicates write a sign $-1$, $0$ or $+1$ to `res` and return a
 status code ([`gr`](gr#status)). They may return `GR_UNABLE` when the
-sign cannot be decided, for example over balls. The underscore versions
-use the arithmetic of `ctx` and may return incorrect results over
-floating-point types. The versions without underscore are correct for all
-supported types, and only use exact arithmetic when necessary.
+exact result cannot be decided, for example over balls. The versions
+without underscore use a combination of interval and exact arithmetic to
+ensure a correct result. The underscore versions use the arithmetic of
+`ctx` directly; they may return incorrect results over floating-point
+types and they may be slow even in easily decidable cases over some
+exact rings.
 
 ::: function
 int _geom2d_orient(int * res, gr_srcptr a, gr_srcptr b, gr_srcptr c, gr_ctx_t ctx)
@@ -94,12 +93,12 @@ vertices, or one if all points are equal.
 geom2d_delaunay_struct
 geom2d_delaunay_t
 
-A Delaunay triangulation of a finite set of points, stored as a half-edge
-data structure, together with the corresponding Voronoi diagram. All
-indices are of type `slong`. A
-`geom2d_delaunay_t` is an array of one `geom2d_delaunay_struct`. Points
-are designated by their indices in the input vector. Points equal to an
-earlier point are ignored. The fields are:
+A Delaunay triangulation of a finite set of points, stored as a
+half-edge data structure, together with the corresponding Voronoi
+diagram. All indices are of type `slong`. A `geom2d_delaunay_t` is an
+array of one `geom2d_delaunay_struct`. Points are designated by their
+indices in the input vector. Points equal to an earlier point are
+ignored. The fields are:
 
 - `num_points`: the length of the input vector;
 - `num_edges`: the number of edges; edge $e$ consists of the half-edges
@@ -132,18 +131,18 @@ half-edges of each edge stored next to each other as in OpenMesh (CGAL's
 `geom2d_voronoi_cell` use the conventions of the `regions` of SciPy's
 `scipy.spatial.Voronoi`.
 
-The Voronoi vertices correspond to the faces of the Delaunay subdivision,
-in which the triangles with the same circumcircle are merged into a
-convex polygon. They are numbered in the order of the first triangles
-that map to them. The Voronoi ridges are dual to the Delaunay edges: the
-ridge separating the cells of the two points of the edge formed by a
-half-edge $h$ and its opposite half-edge goes from the vertex of the face
-on the left of $h$ to that of the face on its right. When the face on the left of $h$
-is the outer face, the ridge is a ray starting from the vertex on the
-right, in the direction of $i\,(b - a)$ where $a$ and $b$ are the origin
-and the end of $h$. It is a full line when both faces are the outer face.
-When both vertices coincide (on edges inside a merged polygon), the
-ridge reduces to a point.
+The Voronoi vertices correspond to the faces of the Delaunay
+subdivision, in which the triangles with the same circumcircle are
+merged into a convex polygon. They are numbered in the order of the
+first triangles that map to them. The Voronoi ridges are dual to the
+Delaunay edges: the ridge separating the cells of the two points of the
+edge formed by a half-edge $h$ and its opposite half-edge goes from the
+vertex of the face on the left of $h$ to that of the face on its right.
+When the face on the left of $h$ is the outer face, the ridge is a ray
+starting from the vertex on the right, in the direction of $i\,(b - a)$
+where $a$ and $b$ are the origin and the end of $h$. It is a full line
+when both faces are the outer face. When both vertices coincide (on
+edges inside a merged polygon), the ridge reduces to a point.
 
 The half-edges starting at a point $p$, obtained by applying
 `geom2d_delaunay_rotate` repeatedly to `point_edge[p]`, go around $p$
@@ -168,7 +167,6 @@ triangulation of their convex hull with vertices the distinct points of
 `pts` in which no point lies strictly inside the circumcircle of a
 triangle. When four or more points lie on the same empty circle, the
 choice of the triangulation of the polygon they form is unspecified.
-The contents of `D` are unspecified in case of failure.
 :::
 
 ::: function
@@ -209,8 +207,8 @@ no entry $-1$. When the points are collinear, the cell is a half-plane
 (single entry $-1$) or a strip (two entries $-1$), except when there is
 only one distinct point, in which case the cell is the whole plane and
 `res` is empty.
-:::
 
+::: details
 The Voronoi diagram of the corners of a square and of a point inside it.
 The ridges between consecutive corners are rays, and the cell of the
 inner point is bounded.
@@ -276,12 +274,14 @@ cell of point 2: [3, 1, -1]
 cell of point 3: [0, 3, -1]
 cell of point 4: [0, 2, 1, 3]
 ```
+:::
+:::
 
 ## Homotopy {#homotopy}
 
 A path is a vector of points, the vertices of a polygonal line. The
-functions of this section work in the plane minus the points of the vector
-`pts`. They return `GR_DOMAIN` when a path meets one of these
+functions of this section work in the plane minus the points of the
+vector `pts`. They return `GR_DOMAIN` when a path meets one of these
 points.
 
 ::: function
@@ -309,9 +309,7 @@ int geom2d_randtest(gr_ptr res, slong n, flint_rand_t state, gr_ctx_t ctx)
 
 Sets the `n` points of the vector `res` to random values, for testing.
 Collinear, concyclic, and coincident points are generated with significant
-probability, including, for larger `n`, several groups of collinear or
-concyclic points that may share points. Over complex balls, the points are
-exact half of the time.
+probability.
 :::
 
 ## Helper functions {#helpers}
