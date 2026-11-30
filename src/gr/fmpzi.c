@@ -981,16 +981,22 @@ _gr_fmpzi_sgn(fmpzi_t res, const fmpzi_t x, const gr_ctx_t ctx)
 }
 
 int
-_gr_fmpzi_cmp(int * res, const fmpzi_t x, const fmpzi_t y, const gr_ctx_t ctx)
-{
-}
-
-int
 _gr_fmpzi_cmpabs(int * res, const fmpzi_t x, const fmpzi_t y, const gr_ctx_t ctx)
 {
 }
 */
 
+/* generated using Claude Opus 5.5 */
+static int
+_gr_fmpzi_cmp(int * res, const fmpzi_t x, const fmpzi_t y, const gr_ctx_t ctx)
+{
+    if (!fmpz_is_zero(fmpzi_imagref(x)) || !fmpz_is_zero(fmpzi_imagref(y)))
+        return GR_DOMAIN;
+
+    *res = fmpz_cmp(fmpzi_realref(x), fmpzi_realref(y));
+    *res = (*res > 0) - (*res < 0);
+    return GR_SUCCESS;
+}
 
 int _fmpzi_methods_initialized = 0;
 
@@ -1108,10 +1114,10 @@ gr_method_tab_input _fmpzi_methods_input[] =
     {GR_METHOD_RE,              (gr_funcptr) _gr_fmpzi_re},
     {GR_METHOD_IM,              (gr_funcptr) _gr_fmpzi_im},
     {GR_METHOD_CANONICAL_ASSOCIATE,  (gr_funcptr) _gr_fmpzi_canonical_associate},
+    {GR_METHOD_CMP,             (gr_funcptr) _gr_fmpzi_cmp},
 /*
     {GR_METHOD_SGN,             (gr_funcptr) _gr_fmpzi_sgn},
     {GR_METHOD_CSGN,            (gr_funcptr) _gr_fmpzi_csgn},
-    {GR_METHOD_CMP,             (gr_funcptr) _gr_fmpzi_cmp},'
     {GR_METHOD_CMPABS,          (gr_funcptr) _gr_fmpzi_cmpabs},
     {GR_METHOD_VEC_DOT,         (gr_funcptr) _gr_fmpzi_vec_dot},
     {GR_METHOD_VEC_DOT_REV,     (gr_funcptr) _gr_fmpzi_vec_dot_rev},
