@@ -631,6 +631,116 @@ returned. The evaluation uses the generic multivariate Horner scheme
 context (`gr_fmpz_mpoly_evaluate_iter` for a single term).
 :::
 
+## Separation bounds {#separation}
+
+For a polynomial $f \in \mathbb{Z}[x_1, \ldots, x_m]$ and algebraic
+numbers $a_1, \ldots, a_m$, a separation bound is an integer $b$ such that
+$|f(a_1, \ldots, a_m)| < 2^{-b}$ implies $f(a_1, \ldots, a_m) = 0$. With
+it, a ball enclosure of the value decides whether it is zero once its
+radius is small enough.
+
+::: function
+void _qqbar_evaluate_fmpz_mpoly_merge(fmpz_mpoly_t res, const fmpz_mpoly_t f, qqbar_srcptr x, const fmpz_mpoly_ctx_t ctx)
+
+Sets `res` to `f` with the variables of equal or opposite entries
+merged: for every variable $x_j$ used by `f` whose entry `x[j]` equals
+`x[k]` or `-x[k]` for a variable $x_k$ used by `f` with $k < j$,
+$x_j$ is replaced by $x_k$ or $-x_k$, $k$ the least such index. The
+result has the same context and the same value at `x`, and no two
+variables it uses have equal or opposite entries. The entries are
+compared exactly with `qqbar_equal`. The polynomials `res` and `f` may
+be aliased. Throws if an exponent of the result does not fit a `ulong`.
+:::
+
+::: function
+slong qqbar_evaluate_fmpz_mpoly_separation_bits(const fmpz_mpoly_t f, qqbar_srcptr x, slong D, const fmpz_mpoly_ctx_t ctx)
+
+Returns a separation bound $b$ of the value $E$ of `f` at the algebraic
+numbers `x` (one per variable of `ctx`): $|E| < 2^{-b}$ implies $E = 0$.
+The integer $D \ge 1$ must be an upper bound of the degree of a number
+field that contains the entries used by `f`. With $D = 0$, the function
+chooses a proved upper bound of the degree of a field holding the
+entries. Throws if $D < 0$.
+
+The variables of equal or opposite entries are first merged as by
+`_qqbar_evaluate_fmpz_mpoly_merge`, with exact comparisons. If the merged
+polynomial is zero, then $E = 0$ and the function returns `-WORD_MAX`.
+If the bound does not fit an `slong` (or, with $D = 0$, the chosen
+degree does not), the function returns `WORD_MAX`. The bound is
+rigorous at any working precision: every quantity is rounded in the
+direction that makes it larger.
+
+::: details
+With the content $c > 0$ divided out, $f = c Q$, $Q$ is evaluated at
+the entries $a_j$ that remain after merging, with minimal polynomials
+$f_j$ of degree $d_j$ and leading coefficient $c_j$, $N_j$ the degree of
+$Q$ in $x_j$, $\rho_j$ an upper bound of the moduli of the roots of
+$f_j$ and $M(f_j)$ its Mahler measure. Let $D' = D/2$ if some entry is
+not real (the place of the evaluation is then complex) and $D' = D$
+otherwise. The result is $\lceil \min(R, \Lambda) - \log_2 c \rceil$, the least
+of two forms of Liouville's inequality [@Wal2000] (Proposition 3.14, with
+$D/2$ for a complex place as in Exercise 3.5):
+
+* the norm form $R = (D' - 1) \log_2 \max(1, \bar{Q}(\rho)) + D' \sum_j
+  (N_j / d_j) \log_2 c_j$, where $\bar{Q}(\rho)$, the sum of the absolute
+  values of the terms of $Q$ at the $\rho_j$, bounds $|Q|$ at every
+  conjugate of the entries;
+* the inequality with groups of variables and the given place, $\Lambda =
+  (D' - 1) \log_2 \ell(Q) + \sum_G N_G (D' h_G - \log_2 \max(1,
+  \max_{j \in G} |a_j|))$, where $\ell(Q)$ is the sum of the absolute
+  values of the coefficients, $N_G$ the total degree of $Q$ in the
+  variables of the group $G$, and $h_G$ a bound of the height of the
+  point $(1 : a_j : \ldots)$ of the group: $\log_2 M(f_j) / d_j$ for one
+  variable, the least of $\sum_{j \in G} \log_2 M(f_j) / d_j$ and
+  $\sum_{j \in G} \log_2 c_j / d_j + \log_2 \max(1, \max_{j \in G}
+  \rho_j)$ otherwise. The partition into groups is the best one, found
+  by dynamic programming over the subsets, for up to 10 variables, and
+  the better of one variable per group and a single group beyond.
+
+The roots of each distinct minimal polynomial are isolated once with
+`arb_fmpz_poly_complex_roots`. For $D = 0$, the entries sharing one
+minimal polynomial of degree $d$, $k$ of them, contribute a factor $d (d
+- 1) \cdots (d - k + 1)$ to the chosen degree.
+:::
+:::
+
+```c example name=qqbar_evaluate_fmpz_mpoly_separation_bits_a1
+#include <flint/fmpz_mpoly.h>
+#include <flint/qqbar.h>
+
+int main(void)
+{
+    const char * vars[] = {"x1", "x2", "x3"};
+    fmpz_mpoly_ctx_t ctx;
+    fmpz_mpoly_t f;
+    qqbar_ptr x;
+    slong i, b;
+
+    fmpz_mpoly_ctx_init(ctx, 3, ORD_LEX);
+    fmpz_mpoly_init(f, ctx);
+    x = _qqbar_vec_init(3);
+
+    /* x1 x2 - x3 vanishes at (sqrt 2, sqrt 3, sqrt 6), in a field of degree 4 */
+    fmpz_mpoly_set_str_pretty(f, "x1*x2 - x3", vars, ctx);
+    for (i = 0; i < 3; i++)
+    {
+        qqbar_set_ui(x + i, (i == 2) ? 6 : i + 2);
+        qqbar_sqrt(x + i, x + i);
+    }
+
+    b = qqbar_evaluate_fmpz_mpoly_separation_bits(f, x, 4, ctx);
+    flint_printf("%wd\n", b);
+
+    _qqbar_vec_clear(x, 3);
+    fmpz_mpoly_clear(f, ctx);
+    fmpz_mpoly_ctx_clear(ctx);
+    return 0;
+}
+```
+```output
+7
+```
+
 ## Polynomial roots {#roots}
 
 ::: macro

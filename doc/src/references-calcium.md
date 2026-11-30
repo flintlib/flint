@@ -9,3 +9,4 @@
 [Was1997]: L. C. Washington. Introduction to Cyclotomic Fields, second edition. Graduate Texts in Mathematics 83, Springer, 1997. https://doi.org/10.1007/978-1-4612-1934-7
 [FB1992]: H. R. P. Ferguson and D. H. Bailey. A polynomial time, numerically stable integer relation algorithm. RNR Technical Report RNR-91-032, NASA Ames Research Center, 1992.
 [Mah1964]: K. Mahler. An inequality for the discriminant of a polynomial. Michigan Mathematical Journal 11:3 (1964), 257–262. https://doi.org/10.1307/mmj/1028999140
+[Wal2000]: M. Waldschmidt. Diophantine Approximation on Linear Algebraic Groups. Grundlehren der mathematischen Wissenschaften 326, Springer, 2000. https://doi.org/10.1007/978-3-662-11569-5
