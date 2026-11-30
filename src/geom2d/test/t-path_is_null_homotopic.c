@@ -164,7 +164,7 @@ TEST_GR_FUNCTION_START(geom2d_path_is_null_homotopic, state, count_success, coun
             k = n_randint(state, npts);
             status |= gr_set(t, PT(k), ctx);
             status |= gr_add(PT(k), V(j), V((j + 1) % n), ctx);
-            if (n_randint(state, 2) || ctx->which_ring == GR_CTX_COMPLEX_FLOAT_ACF
+            if (n_randint(state, 2) || !(exact || ctx->which_ring == GR_CTX_CC_ACB)
                     || gr_div_si(PT(k), PT(k), 2, ctx) != GR_SUCCESS)
                 status |= gr_set(PT(k), V(j), ctx);
 

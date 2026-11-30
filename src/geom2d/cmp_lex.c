@@ -61,3 +61,40 @@ geom2d_cmp_lex(int * res, gr_srcptr a, gr_srcptr b, gr_ctx_t ctx)
     gr_srcptr v[2] = {a, b};
     return geom2d_predicate_via_acb(res, cmp_lex_pts, v, 2, 1, ctx);
 }
+
+typedef struct
+{
+    gr_srcptr pts;
+    gr_ctx_struct * ctx;
+    int status;
+}
+cmp_ctx_struct;
+
+static int
+cmp_idx(const void * x, const void * y, void * data)
+{
+    cmp_ctx_struct * c = data;
+    slong sz = c->ctx->sizeof_elem;
+    int res = 0;
+
+    if (c->status == GR_SUCCESS)
+        c->status = geom2d_cmp_lex(&res, GR_ENTRY(c->pts, *(const slong *) x, sz),
+                                   GR_ENTRY(c->pts, *(const slong *) y, sz), c->ctx);
+
+    return (c->status == GR_SUCCESS) ? res : 0;
+}
+
+int
+geom2d_sort_lex(slong * idx, const gr_vec_t pts, gr_ctx_t ctx)
+{
+    cmp_ctx_struct c = { .pts = pts->entries, .ctx = ctx, .status = GR_SUCCESS };
+    slong i, len = pts->length;
+
+    for (i = 0; i < len; i++)
+        idx[i] = i;
+
+    if (len > 1)
+        flint_merge_sort(idx, len, sizeof(slong), cmp_idx, &c);
+
+    return c.status;
+}

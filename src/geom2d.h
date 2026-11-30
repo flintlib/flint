@@ -28,6 +28,24 @@ extern "C" {
 
 #define GEOM2D_MAX_PTS 4
 
+typedef struct
+{
+    slong num_points;
+    slong num_edges;
+    slong num_triangles;
+    slong num_vertices;
+    slong * origin;
+    slong * next;
+    slong * prev;
+    slong * triangle;
+    slong * point_edge;
+    slong * triangle_edge;
+    slong * triangle_vertex;
+}
+geom2d_delaunay_struct;
+
+typedef geom2d_delaunay_struct geom2d_delaunay_t[1];
+
 typedef int (*geom2d_pred_func)(int * res, gr_srcptr * pts, gr_ctx_t ctx);
 
 WARN_UNUSED_RESULT int geom2d_predicate_via_acb(int * res, geom2d_pred_func pred, gr_srcptr * pts, slong npts, slong deg, gr_ctx_t ctx);
@@ -45,8 +63,37 @@ WARN_UNUSED_RESULT int geom2d_on_segment(int * res, gr_srcptr p, gr_srcptr a, gr
 
 WARN_UNUSED_RESULT int _geom2d_cmp_lex(int * res, gr_srcptr a, gr_srcptr b, gr_ctx_t ctx);
 WARN_UNUSED_RESULT int geom2d_cmp_lex(int * res, gr_srcptr a, gr_srcptr b, gr_ctx_t ctx);
+WARN_UNUSED_RESULT int geom2d_sort_lex(slong * idx, const gr_vec_t pts, gr_ctx_t ctx);
+
+WARN_UNUSED_RESULT int geom2d_circumcenter(gr_ptr res, gr_srcptr a, gr_srcptr b, gr_srcptr c, gr_ctx_t ctx);
 
 WARN_UNUSED_RESULT int geom2d_convex_hull(fmpz_vec_t hull, const gr_vec_t pts, gr_ctx_t ctx);
+
+void geom2d_delaunay_init(geom2d_delaunay_t D);
+void geom2d_delaunay_clear(geom2d_delaunay_t D);
+
+WARN_UNUSED_RESULT int geom2d_delaunay(geom2d_delaunay_t D, const gr_vec_t pts, gr_ctx_t ctx);
+
+GEOM2D_INLINE slong
+geom2d_delaunay_dest(const geom2d_delaunay_t D, slong h)
+{
+    return D->origin[h ^ 1];
+}
+
+GEOM2D_INLINE slong
+geom2d_delaunay_rotate(const geom2d_delaunay_t D, slong h)
+{
+    return D->prev[h] ^ 1;
+}
+
+GEOM2D_INLINE slong
+geom2d_delaunay_vertex(const geom2d_delaunay_t D, slong h)
+{
+    return (D->triangle[h] < 0) ? -1 : D->triangle_vertex[D->triangle[h]];
+}
+
+WARN_UNUSED_RESULT int geom2d_voronoi_vertices(gr_vec_t res, const geom2d_delaunay_t D, const gr_vec_t pts, gr_ctx_t ctx);
+void geom2d_voronoi_cell(fmpz_vec_t res, const geom2d_delaunay_t D, slong p);
 
 WARN_UNUSED_RESULT int geom2d_path_is_null_homotopic(int * res, const gr_vec_t path, const gr_vec_t pts, gr_ctx_t ctx);
 WARN_UNUSED_RESULT int geom2d_path_homotopic(int * res, const gr_vec_t path1, const gr_vec_t path2, const gr_vec_t pts, gr_ctx_t ctx);

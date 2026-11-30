@@ -40,7 +40,14 @@ TEST_GR_FUNCTION_START(geom2d_convex_hull, state, count_success, count_domain, c
             default: gr_ctx_init_complex_acb(ctx, 2 + n_randint(state, 200)); break;
         }
 
-        n = n_randint(state, 12);
+        /* sometimes more points over rings with fast predicates */
+        if ((ctx->which_ring == GR_CTX_FMPZI || ctx->which_ring == GR_CTX_COMPLEX_FLOAT_ACF
+                    || ctx->which_ring == GR_CTX_CC_ACB)
+                && n_randint(state, 8) == 0)
+            n = n_randint(state, n_randint(state, 8) ? 200 : 1000);
+        else
+            n = n_randint(state, 12);
+
         gr_vec_init(pts, n, ctx);
         fmpz_vec_init(hull, n_randint(state, 3));
         hull_idx = flint_malloc((n + 1) * sizeof(slong));

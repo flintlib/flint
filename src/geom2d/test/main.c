@@ -13,25 +13,31 @@
 
 /* Include functions *********************************************************/
 
+#include "t-circumcenter.c"
 #include "t-convex_hull.c"
+#include "t-delaunay.c"
 #include "t-in_circle.c"
 #include "t-in_triangle.c"
 #include "t-on_segment.c"
 #include "t-orient.c"
 #include "t-path_homotopic.c"
 #include "t-path_is_null_homotopic.c"
+#include "t-voronoi.c"
 
 /* Array of test functions ***************************************************/
 
 test_struct tests[] =
 {
+    TEST_FUNCTION(geom2d_circumcenter),
     TEST_FUNCTION(geom2d_convex_hull),
+    TEST_FUNCTION(geom2d_delaunay),
     TEST_FUNCTION(geom2d_in_circle),
     TEST_FUNCTION(geom2d_in_triangle),
     TEST_FUNCTION(geom2d_on_segment),
     TEST_FUNCTION(geom2d_orient),
     TEST_FUNCTION(geom2d_path_homotopic),
     TEST_FUNCTION(geom2d_path_is_null_homotopic),
+    TEST_FUNCTION(geom2d_voronoi),
 };
 
 /* main function *************************************************************/
