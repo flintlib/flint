@@ -653,6 +653,17 @@ be aliased. Throws if an exponent of the result does not fit a `ulong`.
 :::
 
 ::: function
+slong _qqbar_evaluate_fmpz_mpoly_separation_bits(const fmpz_mpoly_t f, qqbar_srcptr x, slong D, slong max_assignments, const fmpz_mpoly_ctx_t ctx)
+
+As `qqbar_evaluate_fmpz_mpoly_separation_bits`, with the maximum of the
+merged polynomial over the assignments of the entries to roots (see the
+details below) computed when the number of assignments is at most
+`max_assignments`; with `max_assignments` at most 0 it is never
+computed. The cost of the maximum is one ball evaluation of the
+polynomial per assignment.
+:::
+
+::: function
 slong qqbar_evaluate_fmpz_mpoly_separation_bits(const fmpz_mpoly_t f, qqbar_srcptr x, slong D, const fmpz_mpoly_ctx_t ctx)
 
 Returns a separation bound $b$ of the value $E$ of `f` at the algebraic
@@ -668,7 +679,11 @@ polynomial is zero, then $E = 0$ and the function returns `-WORD_MAX`.
 If the bound does not fit an `slong` (or, with $D = 0$, the chosen
 degree does not), the function returns `WORD_MAX`. The bound is
 rigorous at any working precision: every quantity is rounded in the
-direction that makes it larger.
+direction that makes it larger. The function calls
+`_qqbar_evaluate_fmpz_mpoly_separation_bits` with a limit of
+assignments fixed in the library, currently 2: each assignment costs a
+ball evaluation of the polynomial, while the bits the maximum removes
+only shorten the last refinement of the entries in a zero test.
 
 ::: details
 With the content $c > 0$ divided out, $f = c Q$, $Q$ is evaluated at
@@ -677,14 +692,25 @@ $f_j$ of degree $d_j$ and leading coefficient $c_j$, $N_j$ the degree of
 $Q$ in $x_j$, $\rho_j$ an upper bound of the moduli of the roots of
 $f_j$ and $M(f_j)$ its Mahler measure. Let $D' = D/2$ if some entry is
 not real (the place of the evaluation is then complex) and $D' = D$
-otherwise. The result is $\lceil \min(R, \Lambda) - \log_2 c \rceil$, the least
-of two forms of Liouville's inequality [@Wal2000] (Proposition 3.14, with
-$D/2$ for a complex place as in Exercise 3.5):
+otherwise. The result is $\lceil \min(R, R_{\max}, \Lambda) - \log_2 c
+\rceil$, the least of three forms of Liouville's inequality [@Wal2000]
+(Proposition 3.14, with $D/2$ for a complex place as in Exercise 3.5):
 
 * the norm form $R = (D' - 1) \log_2 \max(1, \bar{Q}(\rho)) + D' \sum_j
   (N_j / d_j) \log_2 c_j$, where $\bar{Q}(\rho)$, the sum of the absolute
   values of the terms of $Q$ at the $\rho_j$, bounds $|Q|$ at every
   conjugate of the entries;
+* the same norm form $R_{\max}$ with $B$ in place of $\bar{Q}(\rho)$, $B$
+  an upper bound of the maximum of $|Q(b)|$ over the assignments $b$ of
+  the entries to roots of their minimal polynomials, injective on the
+  entries that share one minimal polynomial. An embedding of the field
+  sends each entry to a root of its minimal polynomial and distinct
+  entries to distinct roots; the entries left by the merging are
+  distinct, so every conjugate of the entries is an assignment and $B$
+  bounds $|Q|$ at each of them. There are $\prod_f d_f (d_f - 1) \cdots
+  (d_f - k_f + 1)$ assignments, $k_f$ the number of entries with the
+  minimal polynomial $f$ of degree $d_f$; $R_{\max}$ is computed only
+  when this number is at most the limit of assignments;
 * the inequality with groups of variables and the given place, $\Lambda =
   (D' - 1) \log_2 \ell(Q) + \sum_G N_G (D' h_G - \log_2 \max(1,
   \max_{j \in G} |a_j|))$, where $\ell(Q)$ is the sum of the absolute
@@ -698,9 +724,10 @@ $D/2$ for a complex place as in Exercise 3.5):
   the better of one variable per group and a single group beyond.
 
 The roots of each distinct minimal polynomial are isolated once with
-`arb_fmpz_poly_complex_roots`. For $D = 0$, the entries sharing one
-minimal polynomial of degree $d$, $k$ of them, contribute a factor $d (d
-- 1) \cdots (d - k + 1)$ to the chosen degree.
+`arb_fmpz_poly_complex_roots`; their enclosures give the $\rho_j$, the
+Mahler measures and the balls of the assignments. For $D = 0$, the
+entries sharing one minimal polynomial of degree $d$, $k$ of them,
+contribute a factor $d (d - 1) \cdots (d - k + 1)$ to the chosen degree.
 :::
 :::
 

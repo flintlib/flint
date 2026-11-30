@@ -136,7 +136,7 @@ _check_fixed(const char * name, const char * fstr, qqbar_srcptr x, slong n,
         flint_abort();
     }
 
-    b = qqbar_evaluate_fmpz_mpoly_separation_bits(f, x, D, ctx);
+    b = _qqbar_evaluate_fmpz_mpoly_separation_bits(f, x, D, WORD_MAX, ctx);
 
     if (exact ? (b != expected) : (b > expected))
     {
@@ -156,7 +156,7 @@ TEST_FUNCTION_START(qqbar_evaluate_fmpz_mpoly_separation_bits, state)
 
     for (iter = 0; iter < 2000 * flint_test_multiplier(); iter++)
     {
-        slong i, j, n, D, b0, b1;
+        slong i, j, n, D, b0, b1, b2, b3;
         fmpz_mpoly_ctx_t ctx;
         fmpz_mpoly_t f, g;
         qqbar_ptr x;
@@ -194,6 +194,8 @@ TEST_FUNCTION_START(qqbar_evaluate_fmpz_mpoly_separation_bits, state)
 
         b0 = qqbar_evaluate_fmpz_mpoly_separation_bits(f, x, 0, ctx);
         b1 = qqbar_evaluate_fmpz_mpoly_separation_bits(f, x, D, ctx);
+        b2 = _qqbar_evaluate_fmpz_mpoly_separation_bits(f, x, 0, WORD_MAX, ctx);
+        b3 = _qqbar_evaluate_fmpz_mpoly_separation_bits(f, x, 0, 0, ctx);
 
         _qqbar_evaluate_fmpz_mpoly_merge(g, f, x, ctx);
 
@@ -201,16 +203,21 @@ TEST_FUNCTION_START(qqbar_evaluate_fmpz_mpoly_separation_bits, state)
 
         if (fmpz_mpoly_is_zero(g, ctx))
         {
-            if (b0 != -WORD_MAX || b1 != -WORD_MAX)
+            if (b0 != -WORD_MAX || b1 != -WORD_MAX || b2 != -WORD_MAX || b3 != -WORD_MAX)
                 fail = 1;
         }
-        else if (b0 == -WORD_MAX || b1 == -WORD_MAX)
+        else if (b0 == -WORD_MAX || b1 == -WORD_MAX || b2 == -WORD_MAX || b3 == -WORD_MAX)
         {
             fail = 2;
         }
+        else if (b2 > b0 || b0 > b3)
+        {
+            /* the public function lies between no limit and limit 0 */
+            fail = 4;
+        }
         else if (qqbar_evaluate_fmpz_mpoly(E, f, x, 100, 2000, ctx) && !qqbar_is_zero(E))
         {
-            if (!_check_bound(E, b0) || !_check_bound(E, b1))
+            if (!_check_bound(E, b0) || !_check_bound(E, b1) || !_check_bound(E, b2))
                 fail = 3;
         }
 
@@ -224,7 +231,7 @@ TEST_FUNCTION_START(qqbar_evaluate_fmpz_mpoly_separation_bits, state)
                 flint_printf("x%wd = ", i + 1); qqbar_print(x + i); flint_printf("\n\n");
             }
             flint_printf("E = "); qqbar_print(E); flint_printf("\n\n");
-            flint_printf("D = %wd, b0 = %wd, b1 = %wd\n\n", D, b0, b1);
+            flint_printf("D = %wd, b0 = %wd, b1 = %wd, b2 = %wd, b3 = %wd\n\n", D, b0, b1, b2, b3);
             flint_abort();
         }
 
@@ -236,8 +243,9 @@ TEST_FUNCTION_START(qqbar_evaluate_fmpz_mpoly_separation_bits, state)
         flint_free(used);
     }
 
-    /* fixed values: at most the ceiling of the bound evaluated in floating
-       point on the same formulas */
+    /* fixed values, with the maximum over the assignments: at most the
+       ceiling of the bound evaluated in floating point by the same
+       formulas */
     {
         qqbar_ptr x = _qqbar_vec_init(3);
 
@@ -248,13 +256,13 @@ TEST_FUNCTION_START(qqbar_evaluate_fmpz_mpoly_separation_bits, state)
         qqbar_set_ui(x + 2, 6);
         qqbar_sqrt(x + 2, x + 2);
 
-        _check_fixed("a1", "x1*x2 - x3", x, 3, 4, 7, 0);
-        _check_fixed("a3.g2.a1", "-40*x1^3 - 24*x1^2*x2 + 48*x1*x3 + 80*x1 - 48*x2",
-            x, 3, 4, 16, 0);
+        _check_fixed("sqrt 2 sqrt 3 - sqrt 6", "x1*x2 - x3", x, 3, 4, 7, 0);
+        _check_fixed("cubic in sqrt 2, sqrt 3, sqrt 6, content 8",
+            "-40*x1^3 - 24*x1^2*x2 + 48*x1*x3 + 80*x1 - 48*x2", x, 3, 4, 14, 0);
 
         qqbar_set_ui(x + 1, 3);
         qqbar_sub(x + 1, x + 1, x + 0);
-        _check_fixed("a6", "3 - x1 - x2", x, 2, 2, 4, 0);
+        _check_fixed("3 - sqrt 2 - (3 - sqrt 2)", "3 - x1 - x2", x, 2, 2, 2, 0);
 
         qqbar_neg(x + 1, x + 0);
         _check_fixed("sqrt 2 - sqrt 2", "x1 + x2", x, 2, 0, -WORD_MAX, 1);

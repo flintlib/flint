@@ -9,6 +9,7 @@
     (at your option) any later version.  See <https://www.gnu.org/licenses/>.
 */
 
+#include <stdlib.h>
 #include "ulong_extras.h"
 #include "fmpz.h"
 #include "fmpz_vec.h"
@@ -25,6 +26,13 @@
 
 /* The best partition of the variables into groups costs 3^u steps. */
 #define SEP_GROUP_LIMIT 10
+
+/* The largest number of assignments of the entries to roots over which the
+   public function takes the maximum of |Q|. Each assignment costs one ball
+   evaluation of Q, while the bits the maximum removes only shorten the
+   last refinement of the entries and the final evaluation of Q in a zero
+   test, whose cost grows slowly with the precision. */
+#define QQBAR_SEPARATION_MAX_ASSIGNMENTS 2
 
 static void
 _arb_set_upper(arb_t x)
@@ -103,21 +111,178 @@ _group_cost(arb_t res, const slong * members, slong len, const fmpz_t NG,
     arb_clear(pmax);
 }
 
+static int
+_slong_cmp(const void * a, const void * b)
+{
+    slong x = *(const slong *) a, y = *(const slong *) b;
+    return (x > y) - (x < y);
+}
+
+/* The least root index at least start of the entry p that no earlier entry
+   of its group takes in the assignment a; d when there is none. The entries
+   of a group come at or after its first entry pidx[p]. */
+static slong
+_next_free_root(const slong * a, const slong * pidx, slong p, slong start,
+    slong d)
+{
+    slong r, q;
+
+    for (r = start; r < d; r++)
+    {
+        for (q = pidx[p]; q < p; q++)
+            if (pidx[q] == pidx[p] && a[q] == r)
+                break;
+        if (q == p)
+            return r;
+    }
+
+    return d;
+}
+
+/* Sets res to an upper bound of max |Q(b)| over the assignments b of the u
+   used entries to roots of their minimal polynomials, injective on the
+   entries of one group (pidx). Q has the coefficients Qs and the exponents
+   E (T rows of u entries, each fitting an slong); roots[pidx[i]] holds the
+   deg[pidx[i]] root enclosures of the entry i. Each entry gets the powers of
+   its roots at the distinct nonzero exponents of its column only, so that
+   the memory does not grow with the degree of a sparse Q. */
+static void
+_max_over_assignments(arf_t res, const fmpz * Qs, const fmpz * E, slong T,
+    slong u, const slong * pidx, acb_ptr const * roots, const slong * deg)
+{
+    slong i, k, t, p, q, len, lo, hi, d;
+    slong * ex, * idx, * m, * a;
+    acb_ptr * pows;
+    acb_ptr coeffs;
+    acb_t val, term;
+    arb_t s;
+    arf_t ub;
+
+    m = flint_malloc(FLINT_MAX(u, 1) * sizeof(slong));
+    a = flint_malloc(FLINT_MAX(u, 1) * sizeof(slong));
+    pows = flint_malloc(FLINT_MAX(u, 1) * sizeof(acb_ptr));
+    ex = flint_malloc(FLINT_MAX(T, 1) * sizeof(slong));
+    idx = flint_malloc(FLINT_MAX(T * u, 1) * sizeof(slong));
+    coeffs = _acb_vec_init(T);
+
+    for (t = 0; t < T; t++)
+        acb_set_round_fmpz(coeffs + t, Qs + t, SEP_PREC);
+
+    for (i = 0; i < u; i++)
+    {
+        acb_srcptr r = roots[pidx[i]];
+        d = deg[pidx[i]];
+
+        len = 0;
+        for (t = 0; t < T; t++)
+            if (!fmpz_is_zero(E + t * u + i))
+                ex[len++] = fmpz_get_si(E + t * u + i);
+        qsort(ex, len, sizeof(slong), _slong_cmp);
+        m[i] = 0;
+        for (k = 0; k < len; k++)
+            if (k == 0 || ex[k] != ex[k - 1])
+                ex[m[i]++] = ex[k];
+
+        /* idx: the position of the exponent of the term in ex, -1 for 0 */
+        for (t = 0; t < T; t++)
+        {
+            if (fmpz_is_zero(E + t * u + i))
+            {
+                idx[t * u + i] = -1;
+                continue;
+            }
+            k = fmpz_get_si(E + t * u + i);
+            lo = 0;
+            hi = m[i] - 1;
+            while (lo < hi)
+            {
+                slong mid = lo + (hi - lo) / 2;
+                if (ex[mid] < k)
+                    lo = mid + 1;
+                else
+                    hi = mid;
+            }
+            idx[t * u + i] = lo;
+        }
+
+        pows[i] = _acb_vec_init(FLINT_MAX(d * m[i], 1));
+        for (p = 0; p < d; p++)
+            for (k = 0; k < m[i]; k++)
+                acb_pow_ui(pows[i] + p * m[i] + k, r + p, ex[k], SEP_PREC);
+    }
+
+    acb_init(val);
+    acb_init(term);
+    arb_init(s);
+    arf_init(ub);
+    arf_zero(res);
+
+    for (p = 0; p < u; p++)
+        a[p] = _next_free_root(a, pidx, p, 0, deg[pidx[p]]);
+
+    for (;;)
+    {
+        acb_zero(val);
+        for (t = 0; t < T; t++)
+        {
+            acb_set(term, coeffs + t);
+            for (i = 0; i < u; i++)
+                if (idx[t * u + i] >= 0)
+                    acb_mul(term, term, pows[i] + a[i] * m[i] + idx[t * u + i], SEP_PREC);
+            acb_add(val, val, term, SEP_PREC);
+        }
+
+        /* the upper end of the ball, so that res bounds the exact value */
+        acb_abs(s, val, SEP_PREC);
+        arb_get_ubound_arf(ub, s, SEP_PREC);
+        if (arf_cmp(ub, res) > 0)
+            arf_set(res, ub);
+
+        /* the next assignment: the last entry that can take a larger free
+           root does, the entries after it take their least free roots */
+        for (p = u - 1; p >= 0; p--)
+        {
+            a[p] = _next_free_root(a, pidx, p, a[p] + 1, deg[pidx[p]]);
+            if (a[p] < deg[pidx[p]])
+                break;
+        }
+        if (p < 0)
+            break;
+        for (q = p + 1; q < u; q++)
+            a[q] = _next_free_root(a, pidx, q, 0, deg[pidx[q]]);
+    }
+
+    for (i = 0; i < u; i++)
+        _acb_vec_clear(pows[i], FLINT_MAX(deg[pidx[i]] * m[i], 1));
+    _acb_vec_clear(coeffs, T);
+    acb_clear(val);
+    acb_clear(term);
+    arb_clear(s);
+    arf_clear(ub);
+    flint_free(m);
+    flint_free(a);
+    flint_free(pows);
+    flint_free(ex);
+    flint_free(idx);
+}
+
 slong
-qqbar_evaluate_fmpz_mpoly_separation_bits(const fmpz_mpoly_t f,
-    qqbar_srcptr x, slong D, const fmpz_mpoly_ctx_t ctx)
+_qqbar_evaluate_fmpz_mpoly_separation_bits(const fmpz_mpoly_t f,
+    qqbar_srcptr x, slong D, slong max_assignments, const fmpz_mpoly_ctx_t ctx)
 {
     slong n = ctx->minfo->nvars;
     slong i, j, k, t, T, u, result;
-    slong * U, * pidx, * members;
+    slong * U, * pidx, * members, * deg;
     int * used;
-    int nonreal;
+    int nonreal, overflow;
+    ulong count;
     fmpz_mpoly_t g;
-    fmpz * e, * E, * N, * Qc;
+    fmpz * e, * E, * N, * Qc, * Qs;
     fmpz ** ep;
     fmpz_t c, L, NG;
+    acb_ptr * roots;
     arb_ptr rho, logrho, h, lch, place;
-    arb_t Dp, Dp1, R, Lv, groups, s, v, one;
+    arb_t Dp, Dp1, R, Lv, groups, s, v, one, lcs;
     arf_t bound;
 
     if (D < 0)
@@ -160,33 +325,36 @@ qqbar_evaluate_fmpz_mpoly_separation_bits(const fmpz_mpoly_t f,
         }
     }
 
-    if (D == 0)
+    /* The number of assignments of the used entries to roots of their
+       minimal polynomials, injective on the entries of one polynomial:
+       d (d - 1) ... (d - k + 1) for each polynomial of degree d with k
+       entries, which are pairwise distinct after the merging, so k <= d. */
+    count = 1;
+    overflow = 0;
+    for (i = 0; i < u && !overflow; i++)
     {
-        /* The entries left by the merging are pairwise distinct; k distinct
-           roots of an irreducible polynomial of degree d generate a field
-           of degree at most d (d - 1) ... (d - k + 1), and the compositum
-           of fields has degree at most the product of their degrees. */
-        ulong Dr = 1;
-        int overflow = 0;
+        slong d;
 
-        for (i = 0; i < u && !overflow; i++)
+        if (pidx[i] != i)
+            continue;
+
+        d = qqbar_degree(x + U[i]);
+        for (k = i; k < u && !overflow; k++)
         {
-            slong d;
-
-            if (pidx[i] != i)
-                continue;
-
-            d = qqbar_degree(x + U[i]);
-            for (k = i; k < u && !overflow; k++)
+            if (pidx[k] == i)
             {
-                if (pidx[k] == i)
-                {
-                    overflow = n_mul_checked(&Dr, Dr, (ulong) d) || Dr > (ulong) WORD_MAX;
-                    d--;
-                }
+                overflow = n_mul_checked(&count, count, (ulong) d) || count > (ulong) WORD_MAX;
+                d--;
             }
         }
+    }
 
+    if (D == 0)
+    {
+        /* k distinct roots of an irreducible polynomial of degree d generate
+           a field of degree at most d (d - 1) ... (d - k + 1), and the
+           compositum of fields has degree at most the product of their
+           degrees: the number of assignments bounds the degree. */
         if (overflow)
         {
             flint_free(used);
@@ -197,7 +365,7 @@ qqbar_evaluate_fmpz_mpoly_separation_bits(const fmpz_mpoly_t f,
             return WORD_MAX;
         }
 
-        D = Dr;
+        D = count;
     }
 
     /* A non-real entry makes the archimedean place of the evaluation
@@ -221,6 +389,7 @@ qqbar_evaluate_fmpz_mpoly_separation_bits(const fmpz_mpoly_t f,
     arb_init(s);
     arb_init(v);
     arb_init(one);
+    arb_init(lcs);
     arf_init(bound);
     fmpz_init(c);
     fmpz_init(L);
@@ -237,10 +406,11 @@ qqbar_evaluate_fmpz_mpoly_separation_bits(const fmpz_mpoly_t f,
     T = g->length;
     _fmpz_vec_content(c, g->coeffs, T);
     Qc = _fmpz_vec_init(T);
+    Qs = _fmpz_vec_init(T);
     for (t = 0; t < T; t++)
     {
-        fmpz_divexact(Qc + t, g->coeffs + t, c);
-        fmpz_abs(Qc + t, Qc + t);
+        fmpz_divexact(Qs + t, g->coeffs + t, c);
+        fmpz_abs(Qc + t, Qs + t);
         fmpz_add(L, L, Qc + t);
     }
 
@@ -267,6 +437,8 @@ qqbar_evaluate_fmpz_mpoly_separation_bits(const fmpz_mpoly_t f,
     h = _arb_vec_init(FLINT_MAX(u, 1));
     lch = _arb_vec_init(FLINT_MAX(u, 1));
     place = _arb_vec_init(FLINT_MAX(u, 1));
+    roots = flint_calloc(FLINT_MAX(u, 1), sizeof(acb_ptr));
+    deg = flint_malloc(FLINT_MAX(u, 1) * sizeof(slong));
 
     for (i = 0; i < u; i++)
     {
@@ -276,21 +448,23 @@ qqbar_evaluate_fmpz_mpoly_separation_bits(const fmpz_mpoly_t f,
         {
             const fmpz_poly_struct * p = QQBAR_POLY(x + U[i]);
             slong d = qqbar_degree(x + U[i]);
-            acb_ptr roots = _acb_vec_init(d);
+
+            deg[i] = d;
+            roots[i] = _acb_vec_init(d);
 
             /* rho bounds the moduli of all the roots of f_j, as the
                embeddings send a_j to any of them */
-            arb_fmpz_poly_complex_roots(roots, p, 0, SEP_PREC);
+            arb_fmpz_poly_complex_roots(roots[i], p, 0, SEP_PREC);
             for (k = 0; k < d; k++)
             {
-                acb_abs(s, roots + k, SEP_PREC);
+                acb_abs(s, roots[i] + k, SEP_PREC);
                 arb_max(rho + i, rho + i, s, SEP_PREC);
             }
             _arb_set_upper(rho + i);
             _log2_max_one_upper(logrho + i, rho + i);
 
             /* h(a_j) = log2 M(f_j) / d_j */
-            _arb_fmpz_poly_mahler_measure_roots(h + i, p->coeffs + d, roots, d, SEP_PREC);
+            _arb_fmpz_poly_mahler_measure_roots(h + i, p->coeffs + d, roots[i], d, SEP_PREC);
             arb_log_base_ui(h + i, h + i, 2, SEP_PREC);
             arb_div_si(h + i, h + i, d, SEP_PREC);
             _arb_set_upper(h + i);
@@ -299,11 +473,10 @@ qqbar_evaluate_fmpz_mpoly_separation_bits(const fmpz_mpoly_t f,
             arb_log_base_ui(lch + i, lch + i, 2, SEP_PREC);
             arb_div_si(lch + i, lch + i, d, SEP_PREC);
             _arb_set_upper(lch + i);
-
-            _acb_vec_clear(roots, d);
         }
         else
         {
+            deg[i] = deg[pidx[i]];
             arb_set(rho + i, rho + pidx[i]);
             arb_set(logrho + i, logrho + pidx[i]);
             arb_set(h + i, h + pidx[i]);
@@ -340,14 +513,51 @@ qqbar_evaluate_fmpz_mpoly_separation_bits(const fmpz_mpoly_t f,
     _arb_set_upper(R);
     _log2_max_one_upper(R, R);
     arb_mul(R, R, Dp1, SEP_PREC);
-    arb_zero(v);
     for (i = 0; i < u; i++)
     {
         arb_mul_fmpz(s, lch + i, N + i, SEP_PREC);
-        arb_add(v, v, s, SEP_PREC);
+        arb_add(lcs, lcs, s, SEP_PREC);
     }
-    arb_addmul(R, Dp, v, SEP_PREC);
+    arb_addmul(R, Dp, lcs, SEP_PREC);
     _arb_set_upper(R);
+
+    /* (R) with B the maximum of |Q| over the assignments of the entries to
+       roots of their minimal polynomials, injective on the entries of one
+       polynomial. An embedding sends each entry to a root of its minimal
+       polynomial and distinct entries to distinct roots; the entries left
+       by the merging are distinct, so every embedding is an assignment and
+       B bounds |Q| at each of them. A degree N_j beyond an slong already
+       puts R and the Liouville bound out of the range of the result, so
+       the maximum is skipped then. */
+    if (max_assignments > 0 && !overflow && count <= (ulong) max_assignments)
+    {
+        int small = 1;
+
+        for (i = 0; i < u; i++)
+            if (!fmpz_fits_si(N + i))
+                small = 0;
+
+        if (small)
+        {
+            arf_t B;
+            arb_t Rmax;
+
+            arf_init(B);
+            arb_init(Rmax);
+
+            _max_over_assignments(B, Qs, E, T, u, pidx, roots, deg);
+            arb_set_arf(Rmax, B);
+            _log2_max_one_upper(Rmax, Rmax);
+            arb_mul(Rmax, Rmax, Dp1, SEP_PREC);
+            arb_addmul(Rmax, Dp, lcs, SEP_PREC);
+            _arb_set_upper(Rmax);
+            if (arb_lt(Rmax, R))
+                arb_set(R, Rmax);
+
+            arf_clear(B);
+            arb_clear(Rmax);
+        }
+    }
 
     /* Liouville: (D' - 1) log2 L(Q) + the least cost of a partition of the
        used variables into groups */
@@ -450,7 +660,8 @@ qqbar_evaluate_fmpz_mpoly_separation_bits(const fmpz_mpoly_t f,
     arb_add(Lv, Lv, groups, SEP_PREC);
     _arb_set_upper(Lv);
 
-    /* b = min(R, Lv) - log2 c, the content entering by a lower bound */
+    /* b = min(R, Rmax, Lv) - log2 c (R holds the least of the two forms of
+       (R)), the content entering by a lower bound */
     if (arb_lt(Lv, R))
         arb_set(R, Lv);
     arb_set_fmpz(s, c);
@@ -479,10 +690,16 @@ qqbar_evaluate_fmpz_mpoly_separation_bits(const fmpz_mpoly_t f,
     _arb_vec_clear(h, FLINT_MAX(u, 1));
     _arb_vec_clear(lch, FLINT_MAX(u, 1));
     _arb_vec_clear(place, FLINT_MAX(u, 1));
+    for (i = 0; i < u; i++)
+        if (pidx[i] == i)
+            _acb_vec_clear(roots[i], deg[i]);
+    flint_free(roots);
+    flint_free(deg);
     _fmpz_vec_clear(E, FLINT_MAX(T * u, 1));
     _fmpz_vec_clear(N, FLINT_MAX(u, 1));
     _fmpz_vec_clear(e, FLINT_MAX(n, 1));
     _fmpz_vec_clear(Qc, T);
+    _fmpz_vec_clear(Qs, T);
     flint_free(ep);
     arb_clear(Dp);
     arb_clear(Dp1);
@@ -492,6 +709,7 @@ qqbar_evaluate_fmpz_mpoly_separation_bits(const fmpz_mpoly_t f,
     arb_clear(s);
     arb_clear(v);
     arb_clear(one);
+    arb_clear(lcs);
     arf_clear(bound);
     fmpz_clear(c);
     fmpz_clear(L);
@@ -503,4 +721,12 @@ qqbar_evaluate_fmpz_mpoly_separation_bits(const fmpz_mpoly_t f,
     fmpz_mpoly_clear(g, ctx);
 
     return result;
+}
+
+slong
+qqbar_evaluate_fmpz_mpoly_separation_bits(const fmpz_mpoly_t f,
+    qqbar_srcptr x, slong D, const fmpz_mpoly_ctx_t ctx)
+{
+    return _qqbar_evaluate_fmpz_mpoly_separation_bits(f, x, D,
+        QQBAR_SEPARATION_MAX_ASSIGNMENTS, ctx);
 }
