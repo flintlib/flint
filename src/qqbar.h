@@ -323,6 +323,7 @@ void _qqbar_evaluate_fmpz_poly(qqbar_t res, const fmpz * poly, slong len, const 
 void qqbar_evaluate_fmpz_poly(qqbar_t res, const fmpz_poly_t poly, const qqbar_t x);
 int qqbar_evaluate_fmpz_mpoly(qqbar_t res, const fmpz_mpoly_t f, qqbar_srcptr x, slong deg_limit, slong bits_limit, const fmpz_mpoly_ctx_t ctx);
 void _qqbar_evaluate_fmpz_mpoly_merge(fmpz_mpoly_t res, const fmpz_mpoly_t f, qqbar_srcptr x, const fmpz_mpoly_ctx_t ctx);
+slong _qqbar_evaluate_fmpz_mpoly_separation_bits(const fmpz_mpoly_t f, qqbar_srcptr x, slong D, slong max_assignments, const fmpz_mpoly_ctx_t ctx);
 slong qqbar_evaluate_fmpz_mpoly_separation_bits(const fmpz_mpoly_t f, qqbar_srcptr x, slong D, const fmpz_mpoly_ctx_t ctx);
 
 #define QQBAR_ROOTS_IRREDUCIBLE 1

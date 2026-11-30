@@ -172,5 +172,47 @@ TEST_FUNCTION_START(qqbar_evaluate_fmpz_mpoly_merge, state)
         flint_free(used);
     }
 
+    /* the representative is the least index, the sign follows the entry:
+       x1^3 x2 + x3 at (a, -a, a) is -x1^4 + x1 */
+    {
+        const char * vars[] = {"x1", "x2", "x3"};
+        fmpz_mpoly_ctx_t ctx;
+        fmpz_mpoly_t f, g, h;
+        qqbar_ptr x;
+
+        fmpz_mpoly_ctx_init(ctx, 3, ORD_LEX);
+        fmpz_mpoly_init(f, ctx);
+        fmpz_mpoly_init(g, ctx);
+        fmpz_mpoly_init(h, ctx);
+        x = _qqbar_vec_init(3);
+
+        qqbar_set_ui(x + 0, 2);
+        qqbar_sqrt(x + 0, x + 0);
+        qqbar_neg(x + 1, x + 0);
+        qqbar_set(x + 2, x + 0);
+
+        if (fmpz_mpoly_set_str_pretty(f, "x1^3*x2 + x3", vars, ctx) != 0
+            || fmpz_mpoly_set_str_pretty(h, "-x1^4 + x1", vars, ctx) != 0)
+        {
+            flint_printf("FAIL: cannot parse the fixed polynomials\n");
+            flint_abort();
+        }
+
+        _qqbar_evaluate_fmpz_mpoly_merge(g, f, x, ctx);
+
+        if (!fmpz_mpoly_equal(g, h, ctx))
+        {
+            flint_printf("FAIL (fixed)\n");
+            flint_printf("g = "); fmpz_mpoly_print_pretty(g, vars, ctx); flint_printf("\n\n");
+            flint_abort();
+        }
+
+        fmpz_mpoly_clear(f, ctx);
+        fmpz_mpoly_clear(g, ctx);
+        fmpz_mpoly_clear(h, ctx);
+        fmpz_mpoly_ctx_clear(ctx);
+        _qqbar_vec_clear(x, 3);
+    }
+
     TEST_FUNCTION_END(state);
 }
