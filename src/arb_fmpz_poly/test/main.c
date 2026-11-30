@@ -15,6 +15,7 @@
 #include "t-evaluate_acb.c"
 #include "t-evaluate_arb.c"
 #include "t-gauss_period_minpoly.c"
+#include "t-mahler_measure.c"
 #include "t-real_roots.c"
 #include "t-refine_root_arb.c"
 
@@ -26,6 +27,7 @@ test_struct tests[] =
     TEST_FUNCTION(arb_fmpz_poly_evaluate_acb),
     TEST_FUNCTION(arb_fmpz_poly_evaluate_arb),
     TEST_FUNCTION(arb_fmpz_poly_gauss_period_minpoly),
+    TEST_FUNCTION(arb_fmpz_poly_mahler_measure),
     TEST_FUNCTION(arb_fmpz_poly_real_roots),
     TEST_FUNCTION(arb_fmpz_poly_refine_root_arb),
 };
