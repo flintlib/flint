@@ -19,13 +19,49 @@
    than the zero test it completes. */
 #define QQBAR_IS_ZERO_MAX_WORK 10000
 
-/* The first working precision; the precision doubles from it. */
+/* The first working precision. */
 #define IS_ZERO_START_PREC 64
 
-/* Once the separation bound b is known, a ball whose radius is of order
-   2^-prec times the magnitude of the terms cannot fall below 2^-b for prec
-   below b: the next precision is at least b plus this margin. */
+/* The factor of the precision from one step to the next, unless the step
+   lands earlier on the predicted precision. A larger factor takes fewer
+   passes to reach a precision far above the start, at the price of a last
+   pass at up to this factor times the precision needed. */
+#define IS_ZERO_GROWTH 4
+
+/* The bits added to the predicted precision, so that the ball at that
+   precision falls below 2^-b despite the rounding of the prediction. */
 #define IS_ZERO_BOUND_MARGIN 32
+
+/* Exponents and bounds beyond this size are clamped to it before they are
+   added, so that the sum of two of them fits a word. */
+#define IS_ZERO_CLAMP (WORD_MAX / 4)
+
+/* The precision at which a ball containing 0 is expected to fall below
+   2^-b, from a ball at precision prec of modulus m. The radius of a ball at
+   precision p is of order 2^-p times the magnitude of the terms, so passing
+   from prec to p divides it by about 2^(p - prec): with m <= 2^e, the
+   precision prec + e + b brings it near 2^-b. When the exponent of m is not
+   available, b alone is used, as no ball below b bits can prove a zero.
+   For prec < prec_max, the result is in (prec, prec_max], and prec_max
+   when b alone gives nothing above prec. */
+static slong
+_is_zero_predicted_prec(slong prec, slong b, const mag_t m, slong prec_max)
+{
+    slong c, e, d;
+
+    c = FLINT_MAX(FLINT_MIN(b, IS_ZERO_CLAMP), -IS_ZERO_CLAMP);
+
+    if (mag_is_finite(m) && fmpz_fits_si(MAG_EXPREF(m)))
+    {
+        e = fmpz_get_si(MAG_EXPREF(m));
+        e = FLINT_MAX(FLINT_MIN(e, IS_ZERO_CLAMP), -IS_ZERO_CLAMP);
+        d = FLINT_MAX(e + c, 0) + IS_ZERO_BOUND_MARGIN;
+        return (d >= prec_max - prec) ? prec_max : prec + d;
+    }
+
+    d = c + IS_ZERO_BOUND_MARGIN;
+    return (d <= prec || d >= prec_max) ? prec_max : d;
+}
 
 truth_t
 _qqbar_evaluate_fmpz_mpoly_is_zero_enclosure(const fmpz_mpoly_t f,
@@ -109,9 +145,11 @@ _qqbar_evaluate_fmpz_mpoly_is_zero_enclosure(const fmpz_mpoly_t f,
         if (prec >= prec_max)
             break;
 
-        next = (prec > prec_max / 2) ? prec_max : 2 * prec;
-        if (b != WORD_MAX && next < b + IS_ZERO_BOUND_MARGIN)
-            next = b + IS_ZERO_BOUND_MARGIN;
+        /* a step that would pass the predicted precision stops on it */
+        next = (prec > prec_max / IS_ZERO_GROWTH) ? prec_max
+            : IS_ZERO_GROWTH * prec;
+        if (b != WORD_MAX)
+            next = FLINT_MIN(next, _is_zero_predicted_prec(prec, b, m, prec_max));
         prec = FLINT_MIN(next, prec_max);
     }
 

@@ -256,6 +256,13 @@ TEST_FUNCTION_START(qqbar_evaluate_fmpz_mpoly_is_zero_enclosure, state)
             "-40*x1^3 - 24*x1^2*x2 + 48*x1*x3 + 80*x1 - 48*x2", x, 3, 4,
             1000, 0, T_TRUE);
 
+        /* zeros whose first ball containing 0 is above 2^-b: the precision
+           lands on the predicted one, directly or after a growth step */
+        _check_fixed_is_zero("(sqrt 2 sqrt 3 - sqrt 6)^20", "(x1*x2 - x3)^20", x, 3, 4,
+            1000, 0, T_TRUE);
+        _check_fixed_is_zero("(sqrt 2 sqrt 3 - sqrt 6)(sqrt 2 + sqrt 3 + sqrt 6)^30",
+            "(x1*x2 - x3)*(x1 + x2 + x3)^30", x, 3, 4, 1000, 0, T_TRUE);
+
         qqbar_set_ui(x + 1, 3);
         qqbar_sub(x + 1, x + 1, x + 0);
         _check_fixed_is_zero("3 - sqrt 2 - (3 - sqrt 2)", "3 - x1 - x2", x, 2, 2,
