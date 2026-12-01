@@ -2050,6 +2050,19 @@ static int GRCB(conj)(DCB(ptr) res, DCB(srcptr) x, gr_ctx_t ctx) { DCB(_conj_inl
 static int GRCB(re)(DCB(ptr) res, DCB(srcptr) x, gr_ctx_t ctx) { GRB(set)(&res->re, &x->re, ctx); DB(_zero_inline)(&res->im); return GR_SUCCESS; }
 static int GRCB(im)(DCB(ptr) res, DCB(srcptr) x, gr_ctx_t ctx) { GRB(set)(&res->re, &x->im, ctx); DB(_zero_inline)(&res->im); return GR_SUCCESS; }
 
+/* only real numbers are ordered (as for acb) */
+static int GRCB(cmp)(int * res, DCB(srcptr) x, DCB(srcptr) y, gr_ctx_t ctx)
+{
+    if (!DB(_is_zero_inline)(&x->im) || !DB(_is_zero_inline)(&y->im))
+    {
+        *res = 0;
+        if (DB(_contains_zero_inline)(&x->im) && DB(_contains_zero_inline)(&y->im))
+            return GR_UNABLE;
+        return GR_DOMAIN;
+    }
+    return GRB(cmp)(res, &x->re, &y->re, ctx);
+}
+
 static void GRCB(vec_init)(DCB(ptr) vec, slong len, gr_ctx_t ctx)
 {
     slong i;
@@ -2199,6 +2212,7 @@ gr_method_tab_input DCBV(gr_methods_input)[] =
     {GR_METHOD_RE,              (gr_funcptr) GRCB(re)},
     {GR_METHOD_IM,              (gr_funcptr) GRCB(im)},
     {GR_METHOD_I,               (gr_funcptr) GRCB(i)},
+    {GR_METHOD_CMP,             (gr_funcptr) GRCB(cmp)},
     {GR_METHOD_VEC_INIT,        (gr_funcptr) GRCB(vec_init)},
     {GR_METHOD_VEC_CLEAR,       (gr_funcptr) GRCB(vec_clear)},
     {GR_METHOD_VEC_SET,         (gr_funcptr) GRCB(vec_set)},

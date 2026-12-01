@@ -382,7 +382,7 @@ _t_c_special(int n, int flags)
     arb_t t;
     fmpz_t f;
     char * s;
-    int ball = (flags & DFLOAT_BALL) != 0;
+    int c, ball = (flags & DFLOAT_BALL) != 0;
     double * d;
 
     GR_MUST_SUCCEED(gr_ctx_init_dfloat(ctx, n, flags));
@@ -488,6 +488,18 @@ _t_c_special(int n, int flags)
         _t_c_set(x, ctx, 0.0, 0.0, D_INF, 0.0);          /* i W: 0 + [0 +/- inf] i */
         C_CHECK(gr_is_zero(x, ctx) == T_UNKNOWN, "is_zero(i W)");
         C_CHECK(gr_exp(z, x, ctx) == GR_SUCCESS && d[n] <= 1.0 + 1e-12 && d[2 * n + 1] <= 1.0 + 1e-12, "exp(i W)");
+
+        /* comparisons: real balls only */
+        _t_c_set(x, ctx, 2.0, 0.0, 0.0, 0.0);
+        _t_c_set(y, ctx, 3.0, 0.5, 0.0, 0.0);
+        C_CHECK(gr_cmp(&c, x, y, ctx) == GR_SUCCESS && c == -1, "cmp");
+        C_CHECK(gr_cmp(&c, x, x, ctx) == GR_SUCCESS && c == 0, "cmp (equal)");
+        _t_c_set(y, ctx, 2.5, 0.5, 0.0, 0.0);
+        C_CHECK(gr_cmp(&c, y, x, ctx) == GR_UNABLE, "cmp (overlap)");
+        _t_c_set(y, ctx, 3.0, 0.0, 0.0, 0.5);
+        C_CHECK(gr_cmp(&c, x, y, ctx) == GR_UNABLE, "cmp (maybe real)");
+        _t_c_set(y, ctx, 3.0, 0.0, 1.0, 0.5);
+        C_CHECK(gr_cmp(&c, x, y, ctx) == GR_DOMAIN, "cmp (complex)");
 
         /* conversions: real parts from/to the real rings */
         _t_c_set(x, ctx, 2.0, 0.0, 0.0, 0.0);
