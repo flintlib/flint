@@ -13,7 +13,7 @@
 
 #include "test_helpers.h"
 #include "gr_vec.h"
-#include "geom2d.h"
+#include "geom2d_test_helpers.h"
 
 #define PT(i) gr_vec_entry_ptr(pts, (i), ctx)
 #define V(i) gr_vec_entry_ptr(loop, (i), ctx)
@@ -25,18 +25,19 @@ TEST_GR_FUNCTION_START(geom2d_path_homotopic, state, count_success, count_domain
 {
     for (slong iter = 0; iter < 1000 * flint_test_multiplier(); iter++)
     {
-        int status = GR_SUCCESS, st, r1, r2, ok;
+        int status = GR_SUCCESS, st, r1, r2, ok, dyadic;
         const char * fail = NULL;
         gr_ctx_t ctx;
         gr_vec_t pts, loop, path1, path2, path3;
         slong npts, n, i, j, k, inside;
 
-        switch (n_randint(state, 8))
+        switch (n_randint(state, 10))
         {
             case 0: gr_ctx_init_random(ctx, state); break;
             case 1: gr_ctx_init_fmpzi(ctx); break;
             case 2: gr_ctx_init_complex_qqbar(ctx); break;
             case 3: gr_ctx_init_complex_float_acf(ctx, 2 + n_randint(state, 200)); break;
+            case 4: case 5: geom2d_test_ctx_init_dfloat(ctx, state); break;
             default: gr_ctx_init_complex_acb(ctx, 2 + n_randint(state, 200)); break;
         }
 
@@ -51,6 +52,7 @@ TEST_GR_FUNCTION_START(geom2d_path_homotopic, state, count_success, count_domain
 
         gr_vec_set_length(path3, npts + n, ctx);
         status |= geom2d_randtest(path3->entries, npts + n, state, ctx);
+        dyadic = geom2d_test_is_dyadic(path3->entries, npts + n, ctx);
         for (i = 0; i < npts; i++)
             status |= gr_set(PT(i), P3(i), ctx);
         for (i = 0; i < n; i++)
@@ -71,8 +73,7 @@ TEST_GR_FUNCTION_START(geom2d_path_homotopic, state, count_success, count_domain
         status |= st;
 
         if ((st & GR_UNABLE) && (ctx->which_ring == GR_CTX_FMPZI
-                || ctx->which_ring == GR_CTX_COMPLEX_ALGEBRAIC_QQBAR
-                || ctx->which_ring == GR_CTX_COMPLEX_FLOAT_ACF))
+                || ctx->which_ring == GR_CTX_COMPLEX_ALGEBRAIC_QQBAR || dyadic))
             fail = "unexpected failure";
 
         st = geom2d_path_is_null_homotopic(&r2, loop, pts, ctx);

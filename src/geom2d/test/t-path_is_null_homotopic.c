@@ -13,7 +13,7 @@
 
 #include "test_helpers.h"
 #include "gr_vec.h"
-#include "geom2d.h"
+#include "geom2d_test_helpers.h"
 
 #define PT(i) gr_vec_entry_ptr(pts, (i), ctx)
 #define V(i) gr_vec_entry_ptr(loop, (i), ctx)
@@ -23,19 +23,20 @@ TEST_GR_FUNCTION_START(geom2d_path_is_null_homotopic, state, count_success, coun
 {
     for (slong iter = 0; iter < 1000 * flint_test_multiplier(); iter++)
     {
-        int status = GR_SUCCESS, st, r1, r2, ok, exact;
+        int status = GR_SUCCESS, st, r1, r2, ok, exact, dyadic;
         const char * fail = NULL;
         gr_ctx_t ctx;
         gr_vec_t pts, loop, work;
         gr_ptr t;
         slong npts, n, i, j, k;
 
-        switch (n_randint(state, 8))
+        switch (n_randint(state, 10))
         {
             case 0: gr_ctx_init_random(ctx, state); break;
             case 1: gr_ctx_init_fmpzi(ctx); break;
             case 2: gr_ctx_init_complex_qqbar(ctx); break;
             case 3: gr_ctx_init_complex_float_acf(ctx, 2 + n_randint(state, 200)); break;
+            case 4: case 5: geom2d_test_ctx_init_dfloat(ctx, state); break;
             default: gr_ctx_init_complex_acb(ctx, 2 + n_randint(state, 200)); break;
         }
         exact = (gr_ctx_is_exact(ctx) == T_TRUE);
@@ -47,6 +48,7 @@ TEST_GR_FUNCTION_START(geom2d_path_is_null_homotopic, state, count_success, coun
         gr_vec_init(work, npts + n, ctx);
         t = gr_heap_init(ctx);
         status |= geom2d_randtest(work->entries, npts + n, state, ctx);
+        dyadic = geom2d_test_is_dyadic(work->entries, npts + n, ctx);
         for (i = 0; i < npts; i++)
             status |= gr_set(PT(i), W(i), ctx);
         for (i = 0; i < n; i++)
@@ -56,8 +58,7 @@ TEST_GR_FUNCTION_START(geom2d_path_is_null_homotopic, state, count_success, coun
         status |= st;
 
         if ((st & GR_UNABLE) && (ctx->which_ring == GR_CTX_FMPZI
-                || ctx->which_ring == GR_CTX_COMPLEX_ALGEBRAIC_QQBAR
-                || ctx->which_ring == GR_CTX_COMPLEX_FLOAT_ACF))
+                || ctx->which_ring == GR_CTX_COMPLEX_ALGEBRAIC_QQBAR || dyadic))
             fail = "unexpected failure";
         if (st == GR_SUCCESS && (npts == 0 || n == 0) && r1 != 1)
             fail = "trivial case";
@@ -164,7 +165,7 @@ TEST_GR_FUNCTION_START(geom2d_path_is_null_homotopic, state, count_success, coun
             k = n_randint(state, npts);
             status |= gr_set(t, PT(k), ctx);
             status |= gr_add(PT(k), V(j), V((j + 1) % n), ctx);
-            if (n_randint(state, 2) || !(exact || ctx->which_ring == GR_CTX_CC_ACB)
+            if (n_randint(state, 2) || !(exact || geom2d_test_is_ball(ctx))
                     || gr_div_si(PT(k), PT(k), 2, ctx) != GR_SUCCESS)
                 status |= gr_set(PT(k), V(j), ctx);
 

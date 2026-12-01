@@ -48,7 +48,7 @@ typedef geom2d_delaunay_struct geom2d_delaunay_t[1];
 
 typedef int (*geom2d_pred_func)(int * res, gr_srcptr * pts, gr_ctx_t ctx);
 
-WARN_UNUSED_RESULT int geom2d_predicate_via_acb(int * res, geom2d_pred_func pred, gr_srcptr * pts, slong npts, slong deg, gr_ctx_t ctx);
+WARN_UNUSED_RESULT int geom2d_predicate(int * res, geom2d_pred_func pred, gr_srcptr * pts, slong npts, slong deg, gr_ctx_t ctx);
 
 WARN_UNUSED_RESULT int _geom2d_orient(int * res, gr_srcptr a, gr_srcptr b, gr_srcptr c, gr_ctx_t ctx);
 WARN_UNUSED_RESULT int geom2d_orient(int * res, gr_srcptr a, gr_srcptr b, gr_srcptr c, gr_ctx_t ctx);

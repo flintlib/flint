@@ -315,12 +315,15 @@ probability.
 ## Helper functions {#helpers}
 
 ::: function
-int geom2d_predicate_via_acb(int * res, geom2d_pred_func pred, gr_srcptr * pts, slong npts, slong deg, gr_ctx_t ctx)
+int geom2d_predicate(int * res, geom2d_pred_func pred, gr_srcptr * pts, slong npts, slong deg, gr_ctx_t ctx)
 
 Evaluates `pred` on the `npts` points `pts` (at most `GEOM2D_MAX_PTS`)
-in the same way as the predicates without underscore. The predicate must
-only compare polynomials of degree at most `deg` in the coordinates of the
-points, computed without division.
+in the same way as the predicates without underscore: on enclosures of
+the points in [`acb`](acb) at the precision of `ctx` (for
+[`dfloat`](dfloat) points, in dfloat balls of increasing precision), then
+exactly when the points are dyadic numbers, and finally in `ctx` itself
+when it is exact. The predicate must only compare polynomials of degree
+at most `deg` in the coordinates of the points, computed without division.
 :::
 
 ::: function

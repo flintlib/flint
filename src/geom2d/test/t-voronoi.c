@@ -15,7 +15,7 @@
 #include "fmpz.h"
 #include "fmpz_vec.h"
 #include "gr_vec.h"
-#include "geom2d.h"
+#include "geom2d_test_helpers.h"
 
 #define P(i) gr_vec_entry_ptr(pts, (i), ctx)
 #define W(i) gr_vec_entry_ptr(cvert, (i), ctx)
@@ -37,12 +37,13 @@ TEST_GR_FUNCTION_START(geom2d_voronoi, state, count_success, count_domain, count
         geom2d_delaunay_t D;
         slong n, len, ninf, nout, p = 0, q, i, j, h, t;
 
-        switch (n_randint(state, 8))
+        switch (n_randint(state, 10))
         {
             case 0: gr_ctx_init_random(ctx, state); break;
             case 1: case 2: gr_ctx_init_fmpzi(ctx); break;
             case 3: case 4: gr_ctx_init_complex_qqbar(ctx); break;
             case 5: gr_ctx_init_complex_float_acf(ctx, 2 + n_randint(state, 200)); break;
+            case 6: case 7: geom2d_test_ctx_init_dfloat(ctx, state); break;
             default: gr_ctx_init_complex_acb(ctx, 2 + n_randint(state, 200)); break;
         }
         exact = (ctx->which_ring == GR_CTX_FMPZI
@@ -89,7 +90,7 @@ TEST_GR_FUNCTION_START(geom2d_voronoi, state, count_success, count_domain, count
                     st |= gr_sub(u, P(D->origin[h]), W(D->triangle_vertex[t]), ctx);
                     st |= gr_abs2(r2, u, ctx);
                     if (st == GR_SUCCESS && (gr_ctx_is_exact(ctx) == T_TRUE
-                                             || ctx->which_ring == GR_CTX_CC_ACB)
+                                             || geom2d_test_is_ball(ctx))
                             && gr_equal(r1, r2, ctx) == T_FALSE)
                         fail = "geom2d_voronoi_vertices: circumcenter";
                 }

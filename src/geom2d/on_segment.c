@@ -13,6 +13,7 @@
 
 #include "qqbar.h"
 #include "geom2d.h"
+#include "geom2d/impl.h"
 
 
 int
@@ -97,9 +98,48 @@ on_segment_pts(int * res, gr_srcptr * v, gr_ctx_t ctx)
     return _geom2d_on_segment(res, v[0], v[1], v[2], ctx);
 }
 
+/* the same tests on d1b enclosures of the coordinates */
+static int
+on_segment_d1b(int * res, const d1b_struct * p, const d1b_struct * a,
+               const d1b_struct * b)
+{
+    int cra, crb, cia, cib, o, st_re, st_im;
+
+    st_re = d1b_cmp(&cra, p, a) | d1b_cmp(&crb, p, b);
+    st_im = d1b_cmp(&cia, p + 1, a + 1) | d1b_cmp(&cib, p + 1, b + 1);
+
+    if ((st_re == GR_SUCCESS && cra * crb > 0) || (st_im == GR_SUCCESS && cia * cib > 0))
+    {
+        *res = -1;
+        return GR_SUCCESS;
+    }
+
+    if ((st_re | st_im) != GR_SUCCESS)
+        return GR_UNABLE;
+
+    if ((cra == 0 && cia == 0) || (crb == 0 && cib == 0))
+    {
+        *res = 0;
+        return GR_SUCCESS;
+    }
+
+    if (_geom2d_orient_d1b(&o, a, b, p) != GR_SUCCESS)
+        return GR_UNABLE;
+
+    *res = (o == 0) ? 1 : -1;
+    return GR_SUCCESS;
+}
+
 int
 geom2d_on_segment(int * res, gr_srcptr p, gr_srcptr a, gr_srcptr b, gr_ctx_t ctx)
 {
     gr_srcptr v[3] = {p, a, b};
-    return geom2d_predicate_via_acb(res, on_segment_pts, v, 3, 2, ctx);
+    d1b_struct z[6];
+    /* not for acb or acf points: converting them costs more than the filter saves */
+    int filtered = _geom2d_get_d1b(z, v, 3, 0, ctx);
+
+    if (filtered && on_segment_d1b(res, z, z + 2, z + 4) == GR_SUCCESS)
+        return GR_SUCCESS;
+
+    return _geom2d_predicate(res, on_segment_pts, v, 3, 2, filtered, ctx);
 }

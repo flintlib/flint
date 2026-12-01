@@ -12,6 +12,7 @@
 /* generated using Claude Code (Claude Sonnet 4.6, Claude Opus 4.8, Claude Opus 5.5) */
 
 #include "geom2d.h"
+#include "geom2d/impl.h"
 
 /* Sign of the incircle determinant
 
@@ -78,10 +79,60 @@ in_circle_pts(int * res, gr_srcptr * v, gr_ctx_t ctx)
     return _geom2d_in_circle(res, v[0], v[1], v[2], v[3], ctx);
 }
 
+/* the same determinant on d1b enclosures of the coordinates */
+static int
+in_circle_d1b(int * res, const d1b_struct * a, const d1b_struct * b,
+              const d1b_struct * c, const d1b_struct * d)
+{
+    d1b_t px, py, qx, qy, rx, ry, m, t, u, det;
+
+    d1b_sub(px, a, d);
+    d1b_sub(py, a + 1, d + 1);
+    d1b_sub(qx, b, d);
+    d1b_sub(qy, b + 1, d + 1);
+    d1b_sub(rx, c, d);
+    d1b_sub(ry, c + 1, d + 1);
+
+    d1b_mul(m, qx, ry);
+    d1b_mul(u, qy, rx);
+    d1b_sub(m, m, u);
+    d1b_sqr(t, px);
+    d1b_sqr(u, py);
+    d1b_add(t, t, u);
+    d1b_mul(det, t, m);
+
+    d1b_mul(m, rx, py);
+    d1b_mul(u, ry, px);
+    d1b_sub(m, m, u);
+    d1b_sqr(t, qx);
+    d1b_sqr(u, qy);
+    d1b_add(t, t, u);
+    d1b_mul(t, t, m);
+    d1b_add(det, det, t);
+
+    d1b_mul(m, px, qy);
+    d1b_mul(u, py, qx);
+    d1b_sub(m, m, u);
+    d1b_sqr(t, rx);
+    d1b_sqr(u, ry);
+    d1b_add(t, t, u);
+    d1b_mul(t, t, m);
+    d1b_add(det, det, t);
+
+    d1b_zero(t);
+    return d1b_cmp(res, det, t);
+}
+
 int
 geom2d_in_circle(int * res, gr_srcptr a, gr_srcptr b, gr_srcptr c, gr_srcptr d,
                  gr_ctx_t ctx)
 {
     gr_srcptr v[4] = {a, b, c, d};
-    return geom2d_predicate_via_acb(res, in_circle_pts, v, 4, 4, ctx);
+    d1b_struct z[8];
+    int filtered = _geom2d_get_d1b(z, v, 4, 1, ctx);
+
+    if (filtered && in_circle_d1b(res, z, z + 2, z + 4, z + 6) == GR_SUCCESS)
+        return GR_SUCCESS;
+
+    return _geom2d_predicate(res, in_circle_pts, v, 4, 4, filtered, ctx);
 }

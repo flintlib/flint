@@ -26,7 +26,7 @@ TEST_GR_FUNCTION_START(geom2d_on_segment, state, count_success, count_domain, co
         gr_ptr vec, p, a, b, t;
         truth_t degenerate;
 
-        switch (n_randint(state, 16))
+        switch (n_randint(state, 20))
         {
             case 0: gr_ctx_init_random(ctx, state); break;
             case 1: gr_ctx_init_fmpzi(ctx); break;
@@ -35,6 +35,8 @@ TEST_GR_FUNCTION_START(geom2d_on_segment, state, count_success, count_domain, co
             case 5: gr_ctx_init_complex_ca(ctx); break;
             case 6: case 7: case 8:
                 gr_ctx_init_complex_float_acf(ctx, 2 + n_randint(state, 200)); break;
+            case 9: case 10: case 11: case 12:
+                geom2d_test_ctx_init_dfloat(ctx, state); break;
             default: gr_ctx_init_complex_acb(ctx, 2 + n_randint(state, 200)); break;
         }
 
@@ -68,7 +70,7 @@ TEST_GR_FUNCTION_START(geom2d_on_segment, state, count_success, count_domain, co
                 || ctx->which_ring == GR_CTX_COMPLEX_ALGEBRAIC_QQBAR
                 || geom2d_test_is_dyadic(vec, 3, ctx)))
             fail = "unexpected failure";
-        if (st == GR_SUCCESS && (gr_ctx_is_exact(ctx) == T_TRUE || ctx->which_ring == GR_CTX_CC_ACB)
+        if (st == GR_SUCCESS && (gr_ctx_is_exact(ctx) == T_TRUE || geom2d_test_is_ball(ctx))
                 && _geom2d_on_segment(&r2, p, a, b, ctx) == GR_SUCCESS && r1 != r2)
             fail = "underscore version";
 

@@ -12,6 +12,7 @@
 /* generated using Claude Opus 5.5 */
 
 #include "acb.h"
+#include "dfloat.h"
 #include "geom2d.h"
 
 /* the Gaussian integers of norm 25 */
@@ -149,6 +150,21 @@ geom2d_randtest(gr_ptr res, slong n, flint_rand_t state, gr_ctx_t ctx)
     if (ctx->which_ring == GR_CTX_CC_ACB && exact)
         for (i = 0; i < n; i++)
             acb_get_mid((acb_ptr) res + i, (acb_srcptr) res + i);
+
+    if ((ctx->which_ring == GR_CTX_DFLOAT_BALL
+                || ctx->which_ring == GR_CTX_DFLOAT_COMPLEX_BALL) && exact)
+    {
+        slong m = DFLOAT_CTX_N(ctx);
+
+        for (i = 0; i < n; i++)
+        {
+            double * x = GR_ENTRY(res, i, ctx->sizeof_elem);
+
+            x[m] = 0.0;
+            if (ctx->which_ring == GR_CTX_DFLOAT_COMPLEX_BALL)
+                x[2 * m + 1] = 0.0;
+        }
+    }
 
     return status;
 }

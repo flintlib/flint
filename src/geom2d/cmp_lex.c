@@ -13,6 +13,7 @@
 
 #include "qqbar.h"
 #include "geom2d.h"
+#include "geom2d/impl.h"
 
 int
 _geom2d_cmp_lex(int * res, gr_srcptr a, gr_srcptr b, gr_ctx_t ctx)
@@ -59,7 +60,15 @@ int
 geom2d_cmp_lex(int * res, gr_srcptr a, gr_srcptr b, gr_ctx_t ctx)
 {
     gr_srcptr v[2] = {a, b};
-    return geom2d_predicate_via_acb(res, cmp_lex_pts, v, 2, 1, ctx);
+    d1b_struct z[4];
+    /* not for acb or acf points: converting them costs more than the filter saves */
+    int filtered = _geom2d_get_d1b(z, v, 2, 0, ctx);
+
+    if (filtered && d1b_cmp(res, z, z + 2) == GR_SUCCESS
+            && (*res != 0 || d1b_cmp(res, z + 1, z + 3) == GR_SUCCESS))
+        return GR_SUCCESS;
+
+    return _geom2d_predicate(res, cmp_lex_pts, v, 2, 1, filtered, ctx);
 }
 
 typedef struct

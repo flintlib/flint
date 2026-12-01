@@ -12,7 +12,7 @@
 /* generated using Claude Opus 5.5 */
 
 #include "test_helpers.h"
-#include "geom2d.h"
+#include "geom2d_test_helpers.h"
 
 TEST_GR_FUNCTION_START(geom2d_circumcenter, state, count_success, count_domain, count_unable)
 {
@@ -24,12 +24,13 @@ TEST_GR_FUNCTION_START(geom2d_circumcenter, state, count_success, count_domain, 
         gr_ptr vec, a, b, c, z, w, r1, r2, x;
         slong i;
 
-        switch (n_randint(state, 8))
+        switch (n_randint(state, 10))
         {
             case 0: gr_ctx_init_random(ctx, state); break;
             case 1: gr_ctx_init_fmpzi(ctx); break;
             case 2: case 3: gr_ctx_init_complex_qqbar(ctx); break;
             case 4: gr_ctx_init_complex_float_acf(ctx, 2 + n_randint(state, 200)); break;
+            case 5: case 6: geom2d_test_ctx_init_dfloat(ctx, state); break;
             default: gr_ctx_init_complex_acb(ctx, 2 + n_randint(state, 200)); break;
         }
 
@@ -64,7 +65,7 @@ TEST_GR_FUNCTION_START(geom2d_circumcenter, state, count_success, count_domain, 
                 status |= gr_sub(w, z, GR_ENTRY(vec, i, ctx->sizeof_elem), ctx);
                 status |= gr_abs2(r2, w, ctx);
                 if (status == GR_SUCCESS && (gr_ctx_is_exact(ctx) == T_TRUE
-                                             || ctx->which_ring == GR_CTX_CC_ACB)
+                                             || geom2d_test_is_ball(ctx))
                         && gr_equal(r1, r2, ctx) == T_FALSE)
                     fail = "distance";
             }

@@ -15,7 +15,7 @@
 #include "fmpz.h"
 #include "fmpz_vec.h"
 #include "gr_vec.h"
-#include "geom2d.h"
+#include "geom2d_test_helpers.h"
 
 #define P(i) gr_vec_entry_ptr(pts, (i), ctx)
 #define H(i) P(hull_idx[i])
@@ -31,18 +31,19 @@ TEST_GR_FUNCTION_START(geom2d_convex_hull, state, count_success, count_domain, c
         fmpz_vec_t hull;
         slong n, len, i, j, * hull_idx, * count;
 
-        switch (n_randint(state, 8))
+        switch (n_randint(state, 10))
         {
             case 0: gr_ctx_init_random(ctx, state); break;
             case 1: gr_ctx_init_fmpzi(ctx); break;
             case 2: gr_ctx_init_complex_qqbar(ctx); break;
             case 3: gr_ctx_init_complex_float_acf(ctx, 2 + n_randint(state, 200)); break;
+            case 4: case 5: geom2d_test_ctx_init_dfloat(ctx, state); break;
             default: gr_ctx_init_complex_acb(ctx, 2 + n_randint(state, 200)); break;
         }
 
         /* sometimes more points over rings with fast predicates */
         if ((ctx->which_ring == GR_CTX_FMPZI || ctx->which_ring == GR_CTX_COMPLEX_FLOAT_ACF
-                    || ctx->which_ring == GR_CTX_CC_ACB)
+                    || geom2d_test_is_ball(ctx) || geom2d_test_is_dfloat(ctx))
                 && n_randint(state, 8) == 0)
             n = n_randint(state, n_randint(state, 8) ? 200 : 1000);
         else
@@ -63,7 +64,7 @@ TEST_GR_FUNCTION_START(geom2d_convex_hull, state, count_success, count_domain, c
 
         if (status != GR_SUCCESS && (ctx->which_ring == GR_CTX_FMPZI
                 || ctx->which_ring == GR_CTX_COMPLEX_ALGEBRAIC_QQBAR
-                || ctx->which_ring == GR_CTX_COMPLEX_FLOAT_ACF))
+                || geom2d_test_is_dyadic(pts->entries, n, ctx)))
             fail = "unexpected failure";
 
         if (status == GR_SUCCESS && ((len == 0) != (n == 0) || len > n))

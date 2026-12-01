@@ -26,7 +26,7 @@ TEST_GR_FUNCTION_START(geom2d_in_triangle, state, count_success, count_domain, c
         gr_ctx_t ctx;
         gr_ptr vec, p, a, b, c, t;
 
-        switch (n_randint(state, 16))
+        switch (n_randint(state, 20))
         {
             case 0: gr_ctx_init_random(ctx, state); break;
             case 1: gr_ctx_init_fmpzi(ctx); break;
@@ -35,6 +35,8 @@ TEST_GR_FUNCTION_START(geom2d_in_triangle, state, count_success, count_domain, c
             case 5: gr_ctx_init_complex_ca(ctx); break;
             case 6: case 7: case 8:
                 gr_ctx_init_complex_float_acf(ctx, 2 + n_randint(state, 200)); break;
+            case 9: case 10: case 11: case 12:
+                geom2d_test_ctx_init_dfloat(ctx, state); break;
             default: gr_ctx_init_complex_acb(ctx, 2 + n_randint(state, 200)); break;
         }
         exact = (gr_ctx_is_exact(ctx) == T_TRUE);
