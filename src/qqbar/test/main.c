@@ -40,6 +40,8 @@
 #include "t-evaluate_fmpz_mpoly.c"
 #include "t-evaluate_fmpz_mpoly_merge.c"
 #include "t-evaluate_fmpz_mpoly_separation_bits.c"
+#include "t-evaluate_fmpz_mpoly_is_zero_enclosure.c"
+#include "t-evaluate_fmpq_mpoly_is_zero_enclosure.c"
 #include "t-exp_pi_i.c"
 #include "t-express_in_field.c"
 #include "t-floor.c"
@@ -107,6 +109,8 @@ test_struct tests[] =
     TEST_FUNCTION(qqbar_evaluate_fmpz_mpoly),
     TEST_FUNCTION(qqbar_evaluate_fmpz_mpoly_merge),
     TEST_FUNCTION(qqbar_evaluate_fmpz_mpoly_separation_bits),
+    TEST_FUNCTION(qqbar_evaluate_fmpz_mpoly_is_zero_enclosure),
+    TEST_FUNCTION(qqbar_evaluate_fmpq_mpoly_is_zero_enclosure),
     TEST_FUNCTION(qqbar_exp_pi_i),
     TEST_FUNCTION(qqbar_express_in_field),
     TEST_FUNCTION(qqbar_floor),

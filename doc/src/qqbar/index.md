@@ -768,6 +768,102 @@ int main(void)
 7
 ```
 
+## Zero test {#zero-test}
+
+::: function
+truth_t qqbar_evaluate_fmpz_mpoly_is_zero_enclosure(const fmpz_mpoly_t f, qqbar_srcptr x, slong D, slong prec_max, const fmpz_mpoly_ctx_t ctx)
+truth_t qqbar_evaluate_fmpq_mpoly_is_zero_enclosure(const fmpq_mpoly_t f, qqbar_srcptr x, slong D, slong prec_max, const fmpq_mpoly_ctx_t ctx)
+
+Decides whether the value $E$ of `f` at the algebraic numbers `x` (one
+per variable of `ctx`) is zero, by ball enclosures of $E$ and a
+separation bound, without computing $E$ as an algebraic number. Returns
+`T_TRUE` if $E = 0$, `T_FALSE` if $E \ne 0$, and `T_UNKNOWN` if the
+working precision would exceed `prec_max` bits before either answer is
+proved; a working precision of at least 2 bits is used. The answers
+`T_TRUE` and `T_FALSE` are proved; `T_UNKNOWN` only says that the cap on
+the precision was reached. The degree bound `D` is as for
+`qqbar_evaluate_fmpz_mpoly_separation_bits`: an upper bound of the degree
+of a number field that contains the entries, or 0 to let the function
+choose one. Throws if $D < 0$.
+
+The `fmpq_mpoly` version returns `T_TRUE` for the zero polynomial and
+otherwise tests the numerator `f->zpoly`, as $f$ is its product by a
+nonzero rational content.
+:::
+
+::: function
+truth_t _qqbar_evaluate_fmpz_mpoly_is_zero_enclosure(const fmpz_mpoly_t f, qqbar_srcptr x, slong D, slong prec_max, slong max_work, const fmpz_mpoly_ctx_t ctx)
+
+As `qqbar_evaluate_fmpz_mpoly_is_zero_enclosure`, where `max_work` is
+the number of term evaluations (assignments times terms of the merged
+polynomial) up to which the maximum over the assignments of
+`_qqbar_evaluate_fmpz_mpoly_separation_bits` is computed once the cap on
+the precision is reached with a ball that contains zero. With
+`max_work` at most 0 it is never computed.
+
+::: details
+The variables of equal or opposite entries are merged first as by
+`_qqbar_evaluate_fmpz_mpoly_merge`; a zero merged polynomial gives
+`T_TRUE`. The merged polynomial is then evaluated with
+`fmpz_mpoly_evaluate_acb` at enclosures of the entries from
+`qqbar_get_acb`, at one working precision for all the entries, starting
+at 64 bits (or at `prec_max` if smaller) and doubling, the last step
+being at `prec_max` exactly. A ball that excludes zero gives `T_FALSE`.
+At the first ball that contains zero, the separation bound $b$ is
+computed by `_qqbar_evaluate_fmpz_mpoly_separation_bits` without the
+maximum over the assignments; from then on, a ball whose modulus is
+below $2^{-b}$ gives `T_TRUE`. The radius of a ball at precision $p$ is
+of the order of $2^{-p}$ times the magnitude of the terms, so no step
+below $b$ bits can prove a zero: the precision then jumps to at least $b
++ 32$, capped by `prec_max`.
+
+When the cap is reached and the last ball still contains zero, the bound
+$b_1$ with the maximum over the assignments is computed, if the number
+of assignments times the number of terms is at most `max_work`; each
+assignment costs one ball evaluation of the polynomial. If $b_1 < b$ and
+the last ball has modulus below $2^{-b_1}$, the answer is `T_TRUE`;
+otherwise `T_UNKNOWN`. The public function uses the limit 10000: up to
+it, the maximum costs no more than the zero test it completes.
+:::
+:::
+
+```c example name=qqbar_evaluate_fmpz_mpoly_is_zero_enclosure_a1
+#include <flint/fmpz_mpoly.h>
+#include <flint/gr.h>
+#include <flint/qqbar.h>
+
+int main(void)
+{
+    const char * vars[] = {"x1", "x2", "x3"};
+    fmpz_mpoly_ctx_t ctx;
+    fmpz_mpoly_t f;
+    qqbar_ptr x;
+    slong i;
+
+    fmpz_mpoly_ctx_init(ctx, 3, ORD_LEX);
+    fmpz_mpoly_init(f, ctx);
+    x = _qqbar_vec_init(3);
+
+    /* x1 x2 - x3 vanishes at (sqrt 2, sqrt 3, sqrt 6), in a field of degree 4 */
+    fmpz_mpoly_set_str_pretty(f, "x1*x2 - x3", vars, ctx);
+    for (i = 0; i < 3; i++)
+    {
+        qqbar_set_ui(x + i, (i == 2) ? 6 : i + 2);
+        qqbar_sqrt(x + i, x + i);
+    }
+
+    truth_println(qqbar_evaluate_fmpz_mpoly_is_zero_enclosure(f, x, 4, 1000, ctx));
+
+    _qqbar_vec_clear(x, 3);
+    fmpz_mpoly_clear(f, ctx);
+    fmpz_mpoly_ctx_clear(ctx);
+    return 0;
+}
+```
+```output
+T_TRUE
+```
+
 ## Polynomial roots {#roots}
 
 ::: macro
