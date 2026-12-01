@@ -33,11 +33,14 @@ TEST_GR_FUNCTION_START(geom2d_circumcenter, state, count_success, count_domain, 
             default: gr_ctx_init_complex_acb(ctx, 2 + n_randint(state, 200)); break;
         }
 
-        vec = gr_heap_init_vec(3, ctx);
+        vec = gr_heap_init_vec(7, ctx);
         a = GR_ENTRY(vec, 0, ctx->sizeof_elem);
         b = GR_ENTRY(vec, 1, ctx->sizeof_elem);
         c = GR_ENTRY(vec, 2, ctx->sizeof_elem);
-        GR_TMP_INIT4(z, w, r1, r2, ctx);
+        z = GR_ENTRY(vec, 3, ctx->sizeof_elem);
+        w = GR_ENTRY(vec, 4, ctx->sizeof_elem);
+        r1 = GR_ENTRY(vec, 5, ctx->sizeof_elem);
+        r2 = GR_ENTRY(vec, 6, ctx->sizeof_elem);
 
         status |= geom2d_randtest(vec, 3, state, ctx);
         st = geom2d_circumcenter(z, a, b, c, ctx);
@@ -88,8 +91,7 @@ TEST_GR_FUNCTION_START(geom2d_circumcenter, state, count_success, count_domain, 
         count_domain += ((status & GR_DOMAIN) != 0);
         count_unable += ((status & GR_UNABLE) != 0);
 
-        GR_TMP_CLEAR4(z, w, r1, r2, ctx);
-        gr_heap_clear_vec(vec, 3, ctx);
+        gr_heap_clear_vec(vec, 7, ctx);
         gr_ctx_clear(ctx);
     }
 

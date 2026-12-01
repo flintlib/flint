@@ -58,7 +58,9 @@ TEST_GR_FUNCTION_START(geom2d_voronoi, state, count_success, count_domain, count
         gr_vec_init(qpts, n, R);
         gr_vec_init(vert, 0, R);
         gr_vec_init(rad, 0, R);
-        GR_TMP_INIT3(u, r1, r2, ctx);
+        u = gr_heap_init(ctx);
+        r1 = gr_heap_init(ctx);
+        r2 = gr_heap_init(ctx);
         z = gr_heap_init(R);
         d = gr_heap_init(R);
 
@@ -185,7 +187,9 @@ TEST_GR_FUNCTION_START(geom2d_voronoi, state, count_success, count_domain, count
         count_domain += ((status & GR_DOMAIN) != 0);
         count_unable += ((status & GR_UNABLE) != 0);
 
-        GR_TMP_CLEAR3(u, r1, r2, ctx);
+        gr_heap_clear(u, ctx);
+        gr_heap_clear(r1, ctx);
+        gr_heap_clear(r2, ctx);
         gr_heap_clear(z, R);
         gr_heap_clear(d, R);
         gr_vec_clear(pts, ctx);
