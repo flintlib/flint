@@ -27,8 +27,9 @@
 /* The vec4n operations used by the radix-2^56 shift-and-add loops of
    mp_real (loads and stores, add, sub, bitwise and/or, shifts by a
    common count, the lane shift) and, with AVX2 or NEON, the 32 x 32 ->
-   64-bit products of nmod_vec and nmod_poly and the sum modulo n <= 2^31,
-   lane by lane against scalar references, with the backend that
+   64-bit products (used on AVX2 by nmod_vec and by the Karatsuba of
+   nmod_poly) and the sum modulo n <= 2^31 (used by that Karatsuba), lane
+   by lane against scalar references, with the backend that
    machine_vectors.h selects for this build.  Only meaningful with 64-bit
    lanes. */
 

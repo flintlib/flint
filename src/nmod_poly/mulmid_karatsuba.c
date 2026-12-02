@@ -34,12 +34,13 @@
     by the transposed Karatsuba (see _mid_rec).
 
     Blocks. The block length is the shorter length (min(len2, m) for a
-    middle product of m outputs) padded to a multiple of 16. A product cuts
-    the longer operand into blocks; a middle product cuts its outputs, or
-    with few outputs the shorter operand, into blocks. A short last block
-    is computed with shorter blocks over the other dimension when that is
-    cheaper (_split_last_block). The recursion halves the number of blocks
-    of 16, an odd number b into ceil(b/2) and floor(b/2).
+    middle product of m outputs) padded to a multiple of 16 (32 for IFMA's
+    code). A product cuts the longer operand into blocks; a middle product
+    cuts its outputs, or with few outputs the shorter operand, into blocks.
+    A short last block is computed with shorter blocks over the other
+    dimension when that is cheaper (_split_last_block). The recursion
+    halves the number of blocks of 16, an odd number b into ceil(b/2) and
+    floor(b/2).
 
     Leaves (16 x 16 coefficients). A product leaf broadcasts one
     coefficient of b and multiplies it by windows of 4 coefficients of a,
@@ -50,16 +51,17 @@
     leaves in registers. With NEON the leaves multiply by lane instead (see
     _neon_pack4).
 
-    Arithmetic. In one word, all sums and products are taken modulo 2^64
-    without reduction (vec4n_mul, vec4n_mul_signed for the middle products,
-    whose operands are signed), and each output coefficient is reduced once
-    at the end: this is exact under the conditions of
-    _nmod_poly_karatsuba_one_word. Beyond, for n <= 2^30, the same code
-    runs on the longest blocks where it is exact, with reduced levels above
-    them (see _mul_rec_red), and with NEON on 16-bit limbs up to 2^32;
-    otherwise doubles for n < 2^50 (see below). All use machine_vectors.h.
-    With AVX512-IFMA, odd n < 2^52 take 52-bit products on blocks of 32
-    instead, from 2 blocks of 16 (see below and _kara_engine).
+    Arithmetic, by engine (the choice of the engine is described at
+    _kara_engine). In one word, all sums and products are taken modulo
+    2^64 without reduction (vec4n_mul, vec4n_mul_signed for the middle
+    products, whose operands are signed; with NEON, products by lane), and
+    each output coefficient is reduced once at the end. With reduced upper
+    levels, the same code runs on the longest blocks where it is exact, and
+    the levels above add modulo n (see _mul_rec_red); with NEON, the lowest
+    products may split an operand into 16-bit limbs. The doubles reduce as
+    they go (see fp50_ctx). IFMA's code works on blocks of 32 coefficients
+    in 52-bit planes (see ifk_ctx). All but IFMA's code use
+    machine_vectors.h.
 */
 
 #if NMOD_POLY_HAVE_KARATSUBA
@@ -102,13 +104,6 @@ _diff4(const ulong * x, const ulong * y)
 #define KARA_GLEN(n) (KARA_GS * ((n) / 16) + 8)
 #define KARA_PAD16(n) (((n) + 15) & ~WORD(15))
 
-/* the number of leaves of the recursion for b blocks of 16 */
-static slong
-_leaves(slong b)
-{
-    return (b <= 1) ? 1 : 2 * _leaves((b + 1) / 2) + _leaves(b / 2);
-}
-
 /*
     A product cuts the longer operand into blocks of n = PAD16(len2)
     coefficients, and a middle product cuts its outputs (or the shorter
@@ -125,7 +120,8 @@ _split_last_block(slong r, slong n, slong l)
 
     if (r <= 0 || rp >= n)
         return 0;
-    return ((l + rp - 1) / rp) * _leaves(rp / 16) < _leaves(n / 16);
+    return ((l + rp - 1) / rp) * _nmod_poly_karatsuba_leaves(rp / 16)
+        < _nmod_poly_karatsuba_leaves(n / 16);
 }
 
 /* ---- one word, products ------------------------------------------------ */
@@ -640,6 +636,9 @@ _mul_raw(ulong * out, const ulong * a, slong len1, const ulong * b, slong len2,
     slong n = KARA_PAD16(len2), k0, i;
     ulong * w, * ga, * gb, * p, * scr, * pa, * pb;
     TMP_INIT;
+
+    /* the bound of the reduced levels relies on the cap of the entry */
+    FLINT_ASSERT(mod == NULL || _kara_reduced_ok(mod->n, len2, 0));
 
     TMP_START;
     w = KARA_ALIGN64(TMP_ALLOC((2 * KARA_GLEN(n) + 2 * n + 8
@@ -1400,9 +1399,10 @@ fp50_mul(nn_ptr res, nn_srcptr a, slong len1, nn_srcptr b, slong len2,
     one plane as the reduced levels of one word: sums modulo n, the
     combinations on signed words. These stay below 2^60 for 4 levels (a
     level of the products at most quadruples them, one of the middle
-    products doubles them and adds its rows); so the outputs of the levels
-    on blocks of more than 8 nodes are reduced to [0, n) again
-    (_kara_reduce_signed), and the blocks can be of any length.
+    products doubles them and adds a residue for its row of leaves, whose
+    sum _ifk_row_up keeps reduced); so the outputs of the levels on blocks
+    of more than 8 nodes are reduced to [0, n) again (_kara_reduce_signed),
+    and the blocks can be of any length.
 
     The operand b is multiplied by 2^104 mod n first, so that the REDC of
     the outputs (redc52_2_signed) or of the nodes gives the product modulo
@@ -1915,24 +1915,41 @@ _ifk_acc(__m512i * lo, __m512i * hi, const __m512i * tl, const __m512i * th,
     } while (0)
 
 /* r[0 .. 31] = beta[0 .. 31] + MP(x - 32 q, y + 32 q) summed over q < k
-   (as _mid_row_up) */
+   (as _mid_row_up); in one plane, the sum of the k leaves is kept in
+   [0, n), as k grows with the blocks (l / 32 leaves for blocks of 2 l + 32
+   coefficients) */
 FLINT_FORCE_INLINE void
 _ifk_row_up(ulong * r, const ulong * beta, const ulong * x, const ulong * y,
             slong k, const ifk_ctx * C, int planes)
 {
     __m512i lo[4], hi[4], tl[4], th[4];
     slong q;
+    int t;
 
-    IFK_LOAD4(lo, beta, 8 * planes);
     if (planes == 2)
+    {
+        IFK_LOAD4(lo, beta, 16);
         IFK_LOAD4(hi, beta + 8, 16);
+    }
     else
-        IFK_ZERO4(hi);
+        IFK_ZERO4(lo);
     for (q = 0; q < k; q++)
     {
         _ifk_leaf_mid_regs(tl, th, x - 32 * q, y + 32 * q, C);
-        _ifk_acc(lo, hi, tl, th, C, planes);
+        if (planes == 2)
+            _ifk_acc(lo, hi, tl, th, C, 2);
+        else
+            for (t = 0; t < 4; t++)
+            {
+                __m512i v = _mm512_add_epi64(lo[t],
+                        redc52_2_signed(tl[t], th[t], &C->rc));
+
+                lo[t] = _mm512_min_epu64(v, _mm512_sub_epi64(v, C->p));
+            }
     }
+    if (planes == 1)
+        for (t = 0; t < 4; t++)
+            lo[t] = _mm512_add_epi64(lo[t], _mm512_load_si512(beta + 8 * t));
     IFK_STORE4(r, 8 * planes, lo);
     if (planes == 2)
         IFK_STORE4(r + 8, 16, hi);
@@ -2525,6 +2542,9 @@ _mid_raw(ulong * out, const ulong * a, slong len1, const ulong * b, slong len2,
     ulong * w, * x, * y, * r, * scr;
     TMP_INIT;
 
+    /* the bound of the reduced levels relies on the cap of the entry */
+    FLINT_ASSERT(mod == NULL || _kara_reduced_ok(mod->n, len2, 1));
+
     TMP_START;
 
     N = KARA_PAD16(FLINT_MIN(len2, m));
@@ -2718,7 +2738,8 @@ _ifk_split_last_block(slong r, slong n, slong l)
 
     if (r <= 0 || rp >= n)
         return 0;
-    return ((l + rp - 1) / rp) * _leaves(rp / 32) < _leaves(n / 32);
+    return ((l + rp - 1) / rp) * _nmod_poly_karatsuba_leaves(rp / 32)
+        < _nmod_poly_karatsuba_leaves(n / 32);
 }
 
 /* res[0 .. nout - 1] = the first nout coefficients of a b mod n, for
@@ -3028,10 +3049,11 @@ _kara_leaves(slong l, slong s)
     slong n = KARA_PAD16(s), q = l / n, r = l - q * n, rp = KARA_PAD16(r);
 
     if (r == 0)
-        return q * _leaves(n / 16);
+        return q * _nmod_poly_karatsuba_leaves(n / 16);
     if (q > 0 && _split_last_block(r, n, s))
-        return q * _leaves(n / 16) + ((s + rp - 1) / rp) * _leaves(rp / 16);
-    return (q + 1) * _leaves(n / 16);
+        return q * _nmod_poly_karatsuba_leaves(n / 16)
+            + ((s + rp - 1) / rp) * _nmod_poly_karatsuba_leaves(rp / 16);
+    return (q + 1) * _nmod_poly_karatsuba_leaves(n / 16);
 }
 
 static int
@@ -3086,7 +3108,7 @@ _want_fp50(slong len1, slong len2, slong m, int kind,
     if (row == FP_N30H && s < 128 && (kind == _NMOD_POLY_KIND_MID
                 || (kind == _NMOD_POLY_KIND_LOW && !unbalanced))
             && 5 * s * _kara_leaves(l, s)
-               > 6 * l * _leaves(KARA_PAD16(s) / 16))
+               > 6 * l * _nmod_poly_karatsuba_leaves(KARA_PAD16(s) / 16))
         return 0;
 
     pad = _fp_pad(kind, bits, n);
@@ -3153,7 +3175,8 @@ _want_fp50(slong len1, slong len2, slong m, int kind,
     for unbalanced shapes 7 blocks, up to 128); low products of 112-224
     only; no middle products (the limbs take them for n < 2^31). For a
     prime that fft_small transforms directly, up to 128 (64 for unbalanced
-    shapes).
+    shapes). Not for products and low products of up to 6 blocks whose
+    longer side passes s by at most s / 8 (a short last block).
 */
 static int
 _want_limbs(slong len1, slong len2, int kind, slong bits, slong s, slong l,
@@ -3200,6 +3223,12 @@ _want_limbs(slong len1, slong len2, int kind, slong bits, slong s, slong l,
 
     if (ok && s > 32 && _nmod_poly_fft_small_direct(len1, len2, n))
         ok = s <= (unbalanced ? 64 : 128);
+
+    /* products and low products of up to 6 blocks whose longer side ends
+       in a short last block (at most s / 8): (L + r) x L lost 7-33% for
+       L = 32-96 and r = 1-4 on the M4 (Dec 2026) */
+    if (ok && !mid && !unbalanced && b <= 6 && l > s && 8 * (l - s) <= s)
+        ok = 0;
 
     return ok;
 }
@@ -3358,16 +3387,29 @@ _kara_mul_split(nn_ptr res, nn_srcptr a, slong q, slong len1, nn_srcptr b,
 #define _KARA_RUN_CLASSICAL 4
 
 /*
-    The engine for blocks of s coefficients (the shorter operand of a
-    product, the shorter of len2 and the outputs of a middle product, whose
-    outputs are sums of up to len2 products): the first that holds of
-    - with IFMA, its code for odd n from 2 blocks of 16, but where
-      _nmod_poly_ifma_kara_one_word;
-    - the one-word code where it is exact, else its reduced levels
-      (_kara_reduced_ok);
-    - with IFMA, its code for odd n (_kara_ifma_ok);
-    - the doubles for n < 2^50;
-    - the classical code.
+    The engine, for blocks of s coefficients (the shorter operand of a
+    product; the shorter of len2 and the outputs of a middle product, whose
+    outputs are sums of len2 products): the first that holds of
+    1. with AVX512-IFMA, IFMA's code, for odd n with 2^11 <= n < 2^52
+       (_kara_ifma_ok) and s > 16, but not below 12 bits nor where
+       FLINT_NMOD_POLY_IFMA_KARA_ONE_WORD(bits)
+       (_nmod_poly_ifma_kara_one_word), nor at 30 bits where
+       FLINT_NMOD_POLY_IFMA_KARA_ONE_WORD(29) and one word is exact (see
+       impl.h);
+    2. one word, exact (_nmod_poly_karatsuba_one_word: n up to about 2^26
+       for 1024 coefficients, 2^28 for 256, 2^30 for 16, one bit less for
+       middle products);
+    3. one word with reduced upper levels (_kara_reduced_ok): n <= 2^30 and
+       len2 <= 2^17; with NEON also n < 2^32 (2^31 for middle products) and
+       len2 <= 2^14, on 16-bit limbs at the lowest levels;
+    4. with AVX512-IFMA, IFMA's code for the other odd n with
+       2^11 <= n < 2^52;
+    5. the doubles, for n < 2^50 (with FMA, not on aarch64);
+    6. the classical code.
+    _nmod_poly_mulmid_karatsuba_fp50, _reduced and _ifma force 5, 3 and 4
+    where they hold (else the doubles or the classical code). Which shapes
+    the dispatchers send to the Karatsuba is the rule, above and in
+    impl.h.
 */
 static int
 _kara_engine(ulong n, slong s, slong len2, int mid, int force)
@@ -3375,6 +3417,9 @@ _kara_engine(ulong n, slong s, slong len2, int mid, int force)
 #if NMOD_POLY_HAVE_IFMA
     if (force == _KARA_AUTO && s > 16
             && !_nmod_poly_ifma_kara_one_word(FLINT_BIT_COUNT(n))
+            && !(FLINT_BIT_COUNT(n) == 30
+                 && FLINT_NMOD_POLY_IFMA_KARA_ONE_WORD(29)
+                 && _nmod_poly_karatsuba_one_word(n, s, len2, mid))
             && _kara_ifma_ok(n))
         return _KARA_RUN_IFMA;
 #endif

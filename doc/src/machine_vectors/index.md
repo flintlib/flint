@@ -845,7 +845,10 @@ vec4n vec4n_mul_signed(vec4n u, vec4n v)
 Returns the 64-bit products of the low 32 bits of each lane,
 $(u_i \bmod 2^{32})(v_i \bmod 2^{32})$. The signed version reads the
 low 32 bits of each lane as an integer in $[-2^{31}, 2^{31})$ and
-returns the product in two's complement. AVX2 and NEON.
+returns the product in two's complement. AVX2 and NEON; with NEON each
+operand is first narrowed to 32-bit lanes (`xtn`), so that code that can
+keep its operands in 32-bit lanes multiplies them directly instead (as the
+NEON leaves of the Karatsuba of `nmod_poly` do).
 :::
 
 ::: function

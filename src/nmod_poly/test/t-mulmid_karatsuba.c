@@ -563,6 +563,66 @@ TEST_FUNCTION_START(nmod_poly_mulmid_karatsuba, state)
         _nmod_vec_clear(d);
     }
 
+#if FLINT_BITS == 64
+    /* IFMA, deterministic: a middle product of 33 blocks of 32 at the
+       largest prime below 2^52 (nodes of 64): one-plane levels, with a row
+       of 16 leaves and the reduction above 8 nodes, at any multiplier */
+    {
+        nmod_t mod;
+        slong L = 33 * 32;
+        nn_ptr a, b, c, d;
+
+        nmod_init(&mod, UWORD(4503599627370449));
+        a = _nmod_vec_init(2 * L - 1);
+        b = _nmod_vec_init(L);
+        c = _nmod_vec_init(L);
+        d = _nmod_vec_init(L);
+        _kt_randvec(a, 2 * L - 1, state, mod.n);
+        _kt_randvec(b, L, state, mod.n);
+
+        _nmod_poly_mulmid_karatsuba_ifma(c, a, 2 * L - 1, b, L, L - 1,
+                                         2 * L - 1, mod);
+        _nmod_poly_mulmid_classical(d, a, 2 * L - 1, b, L, L - 1, 2 * L - 1,
+                                    mod);
+
+        if (!_nmod_vec_equal(c, d, L))
+        {
+            flint_printf("FAIL (ifma, 33 blocks below 2^52)\n");
+            fflush(stdout);
+            flint_abort();
+        }
+
+        _nmod_vec_clear(a);
+        _nmod_vec_clear(b);
+        _nmod_vec_clear(c);
+        _nmod_vec_clear(d);
+    }
+#endif
+
+#if NMOD_POLY_HAVE_IFMA
+    /* the bounds of flint-mparam.h that _nmod_poly_dispatch relies on to
+       skip tests for short shapes */
+    {
+        slong bits;
+
+        for (bits = 1; bits <= 52; bits++)
+        {
+            if (FLINT_NMOD_POLY_IFMA_LOW_MAX_LEN(bits) < 511
+                    || FLINT_NMOD_POLY_IFMA_LOW_MAX_LEN_DIRECT(bits) < 256
+                    || FLINT_NMOD_POLY_IFMA_KARA_MIN_LEN(bits) < 25
+                    || FLINT_NMOD_POLY_IFMA_KARA_MID_MIN_LEN(bits) < 25
+                    || (FLINT_NMOD_POLY_IFMA_KARA_LOW_MIN_LEN(bits) != 0
+                        && FLINT_NMOD_POLY_IFMA_KARA_LOW_MIN_LEN(bits) < 64))
+            {
+                flint_printf("FAIL (flint-mparam.h bounds at %wd bits)\n",
+                             bits);
+                fflush(stdout);
+                flint_abort();
+            }
+        }
+    }
+#endif
+
     /* the dispatchers, against the classical algorithm, for every bit size
        (the IFMA kernel above 50 bits), often at the moduli where the rules
        change */
@@ -767,6 +827,79 @@ TEST_FUNCTION_START(nmod_poly_mulmid_karatsuba, state)
                         fflush(stdout);
                         flint_abort();
                     }
+                }
+            }
+        }
+    }
+
+    /* the same for the lengths where the rules of IFMA's Karatsuba switch
+       (blocks of 25 to 300 coefficients), on a sample of shapes: balanced,
+       with a short or a long last block, unbalanced; low products of three
+       lengths; middle products of four output counts, trimmed
+       (len1 = len2 + m - 1) */
+    {
+        const ulong ns[] = { UWORD(2049), UWORD(67108859), UWORD(268435459),
+                             UWORD(536870923), UWORD(1) << 28,
+#if FLINT_BITS == 64
+                             UWORD(1515531529), UWORD(1108307720798209),
+                             UWORD(4503599627370449)
+#else
+                             UWORD(1) << 30
+#endif
+                           };
+        slong in, l, len1, len2, m, i, j;
+        int kind, d, e;
+
+        for (in = 0; in < (slong) (sizeof(ns) / sizeof(ulong)); in++)
+        {
+            nmod_t mod;
+
+            nmod_init(&mod, ns[in]);
+
+            for (len2 = 25; len2 <= 300; len2++)
+            for (kind = 0; kind < 4; kind++)
+            for (i = 0; i < 5; i++)
+            for (j = 0; j < 4; j++)
+            {
+                /* the longer operand, or the outputs of a middle product */
+                l = (i == 0) ? len2 : (i == 1) ? len2 + 3
+                  : (i == 2) ? len2 + len2 / 2 : (i == 3) ? 2 * len2 + 1
+                  : 4 * len2 + 5;
+
+                if (kind == _NMOD_POLY_KIND_MUL || kind == _NMOD_POLY_KIND_SQR)
+                {
+                    if (j > 0 || (kind == _NMOD_POLY_KIND_SQR && i > 0))
+                        continue;
+                    len1 = l;
+                    m = len1 + len2 - 1;
+                }
+                else if (kind == _NMOD_POLY_KIND_LOW)
+                {
+                    if (j > 2)
+                        continue;
+                    len1 = l;
+                    m = (j == 0) ? len1 : (j == 1) ? len1 + len2 / 2
+                      : len1 + len2 - 2;
+                }
+                else
+                {
+                    if (i > 0 && j < 3)
+                        continue;
+                    m = (j == 0) ? len2 / 4 : (j == 1) ? len2 / 2
+                      : (j == 2) ? len2 - 1 : l;
+                    len1 = len2 + m - 1;
+                }
+
+                d = _nmod_poly_dispatch(len1, len2, m, kind, NMOD_BITS(mod));
+                e = _nmod_poly_dispatch_n(len1, len2, m, kind, mod);
+
+                if (d != _NMOD_POLY_DISPATCH_BY_N && d != e)
+                {
+                    flint_printf("FAIL (dispatch from the bit size, IFMA's rules):\n");
+                    flint_printf("n = %wu, len1 = %wd, len2 = %wd, m = %wd, kind = %d, %d instead of %d\n",
+                                 mod.n, len1, len2, m, kind, d, e);
+                    fflush(stdout);
+                    flint_abort();
                 }
             }
         }

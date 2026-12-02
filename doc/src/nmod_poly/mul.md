@@ -53,13 +53,18 @@ following ranges, measured with the installed library on x86-64 with
 | 50 | $\le 33$ | — | 34–38 | 39–161 | $\ge 162$ |
 | 64 | $\le 42$ | — | — | 43–93 | $\ge 94$ |
 
-With AVX512-IFMA, the IFMA kernel takes the lengths from 8 to 64-224 (by
-processor and bit size; low products up to 511) for $b \le 52$, and the
-Karatsuba the longer ones up to 512-4096. With AVX2 or NEON, the Karatsuba
-takes most of the lengths from 12 to 320 for $b \le 29$ (640 with NEON; up
-to 1024 or 2048 where `fft_small` needs two primes), 512 at 30 bits (1024
-with NEON), and from 12 to 192 above, up to 512 from about 46 bits (with
-NEON from 32 to 256 at 31 and 32 bits only).
+With AVX512-IFMA, for $b \le 52$, the IFMA kernel takes the lengths from 8
+up to its bound (192 to 511 coefficients by processor and bit size; low
+products up to 511 to 1536, by pieces beyond 511). The Karatsuba takes the
+lengths that nearly fill its blocks from 25 to 256 coefficients (by
+processor and bit size), and every length beyond the kernel's bound, up to
+512 to 4096 where `fft_small` takes over. Without AVX512-IFMA, the
+Karatsuba takes most of the lengths from 12 to 320 for $b \le 29$ (544 on
+Broadwell and Skylake-family cores, 640 with NEON; up to 1024 or 2048 where
+`fft_small` needs two primes), 512 at 30 bits (1024 with NEON), and on
+x86-64 from 12 to 192 above, up to 512 from about 46 bits. With NEON,
+which has no doubles, it takes from 13 up to 320 coefficients at 31 bits
+and 256 at 32 bits (for some block counts), and nothing beyond.
 
 The `fft_small` cutoffs come from tables indexed by the bit size and are
 somewhat higher for squaring. A modulus that is one of the 50-bit primes
@@ -118,7 +123,8 @@ radix $2^{52}$ for odd $n > 2^{26}$, the shorter operand having been
 multiplied by $2^{104}$ modulo $n$ beforehand, and otherwise the reduction
 of the IFMA kernel of `nmod_mat_mul`. Below 8 coefficients the rows are
 faster (except for 52-bit moduli, where they run the slower scalar
-products of 51 to 63 bits), and above $L$, `fft_small`. The bound $L$
+products of 51 to 63 bits), and above $L$, the Karatsuba below or
+`fft_small`. The bound $L$
 depends on the processor (`FLINT_NMOD_POLY_IFMA_MAX_LEN` in
 `flint-mparam.h`) and follows the number of 50-bit primes that `fft_small`
 needs: on Ice Lake, $L = 192$ up to 20 bits (one prime), 511 for 21 to 26
@@ -155,77 +161,84 @@ coefficients from 8 output coefficients, for low products from 14 (12
 from 62 bits), and for every kind from 11 from 62 bits.
 
 When FLINT is built for a processor with AVX2 (x86-64) or NEON (aarch64),
-products modulo $n < 2^{50}$ ($n < 2^{32}$ with NEON) whose shorter
-operand has from about 12 to a few hundred coefficients use Karatsuba's
-algorithm [@KO1962], in place of the rows, the classical algorithm,
-Kronecker substitution and `fft_small`. The shorter length is padded to a
-multiple of 16 and a longer operand is cut into blocks of that length (a
-short last block is computed with shorter blocks). The recursion halves
-the number of blocks of 16, an odd number $b$ into $\lceil b/2 \rceil$ and
-$\lfloor b/2 \rfloor$, down to products of $16 \times 16$ coefficients
-computed in vector registers: one coefficient of an operand, broadcast,
-times 4 consecutive coefficients of the other. A middle product of $m$
-coefficients is computed by the transposed algorithm [@HQZ2004]
-([](algorithms/polynomials/middle-product)), at the cost of a product of
-size $\min(\mathit{len2}, m)$; a low product is a full product of the
-truncated operands.
+products modulo $n < 2^{50}$ ($n < 2^{32}$ with NEON, $n < 2^{52}$ with
+AVX512-IFMA) whose shorter operand has from about 12 to a few hundred
+coefficients (a few thousand with AVX512-IFMA) use Karatsuba's algorithm
+[@KO1962], in place of the rows, the classical algorithm, Kronecker
+substitution and `fft_small`. The shorter length is padded to a multiple of
+16 (of 32 with AVX512-IFMA, below) and a longer operand is cut into blocks
+of that length (a short last block is computed with shorter blocks). The
+recursion halves the number of blocks of 16, an odd number $b$ into
+$\lceil b/2 \rceil$ and $\lfloor b/2 \rfloor$, down to products of
+$16 \times 16$ coefficients computed in vector registers: one coefficient
+of an operand, broadcast, times 4 consecutive coefficients of the other. A
+middle product of $m$ coefficients is computed by the transposed algorithm
+[@HQZ2004] ([](algorithms/polynomials/middle-product)), at the cost of a
+product of size $\min(\mathit{len2}, m)$; a low product is a full product
+of the truncated operands.
 
 Where all its sums fit in a word, the recursion runs on integers modulo
 $2^{64}$ and each output coefficient is reduced once at the end. After $d$
-halvings an operand coefficient is a sum of up to $2^d$ input
-coefficients, which must stay below $2^{32}$ (below $2^{31}$ in absolute
-value for middle products, whose recursion subtracts), and the
-coefficients of the product, sums of $\mathit{len2}$ products, must stay
-below $2^{64}$: this allows $n$ up to $2^{26}$ for 1024 coefficients,
-$2^{28}$ for 256 and $2^{30}$ for 16 (one bit less for middle products).
-Otherwise, for $n \le 2^{30}$, only the upper levels change: the products
-of the longest blocks where one word is exact for operands below $n$ (1024
-coefficients at 26 bits, 16 at 30 bits) are computed as above and reduced,
-the levels above add and subtract their operands modulo $n$ and combine
-their three products in signed words, and the output is reduced at the
-end. With NEON, these levels go on up to $n < 2^{32}$ ($2^{31}$ for middle
-products): their lowest products, of 16 or 32 coefficients, split one
-operand into 16-bit limbs, $ab = ab_0 + 2^{16} ab_1$, each product exact
-in one word. For larger $n$, on x86-64 with FMA, the recursion runs on
-doubles: each product $wb$ is split exactly as $h + l$ by an FMA, $h$ is
-reduced at once with the quotient $\operatorname{round}(w \cdot (b/n))$,
-and the sums are reduced every 8 terms and at each level of the recursion.
-With AVX512-IFMA, odd moduli $n < 2^{52}$ take instead 52-bit products on
-blocks of 32 coefficients, each value kept in two words (its low 52 bits
-and the rest), $b$ multiplied by $2^{104}$ modulo $n$ first and the
-outputs reduced at the end by Montgomery's reduction in radix $2^{52}$;
-where two words would not hold the values, the outputs of the longest
-blocks where they do are reduced and the levels above run on one word as
-the reduced levels above. Below $2^{26}$ the products of the leaves fit in
-52 bits and the leaves compute only their low halves.
+halvings an operand coefficient is a sum of up to $2^d$ input coefficients,
+which must stay below $2^{32}$ (below $2^{31}$ in absolute value for middle
+products, whose recursion subtracts), and the coefficients of the product,
+sums of $\mathit{len2}$ products, must stay below $2^{64}$: this allows $n$
+up to $2^{26}$ for 1024 coefficients, $2^{28}$ for 256 and $2^{30}$ for 16
+(one bit less for middle products). Otherwise, for $n \le 2^{30}$, only the
+upper levels change: the products of the longest blocks where one word is
+exact for operands below $n$ (1024 coefficients at 26 bits, 16 at 30 bits)
+are computed as above and reduced, the levels above add and subtract their
+operands modulo $n$ and combine their three products in signed words, and
+the output is reduced at the end. With NEON, these levels go on up to
+$n < 2^{32}$ ($2^{31}$ for middle products): their lowest products, of 16
+or 32 coefficients, split one operand into 16-bit limbs,
+$ab = ab_0 + 2^{16} ab_1$, each product exact in one word. For larger $n$,
+on x86-64 with FMA, the recursion runs on doubles: each product $wb$ is
+split exactly as $h + l$ by an FMA, $h$ is reduced at once with the
+quotient $\operatorname{round}(w \cdot (b/n))$, and the sums are reduced
+every 8 terms and at each level of the recursion. With AVX512-IFMA, odd
+moduli $2^{11} \le n < 2^{52}$ take instead 52-bit products on blocks of 32
+coefficients, each value kept in two words (its low 52 bits and the rest),
+$b$ multiplied by $2^{104}$ modulo $n$ first and the outputs reduced at the
+end by Montgomery's reduction in radix $2^{52}$; where two words would not
+hold the values, the outputs of the longest blocks where they do are
+reduced and the levels above run on one word as the reduced levels above.
+Below $2^{26}$ the products of the leaves fit in 52 bits and the leaves
+compute only their low halves. Which of these arithmetics runs for given
+$n$ and lengths is described at `_kara_engine` in
+`src/nmod_poly/mulmid_karatsuba.c`.
 
-Roughly, without AVX512-IFMA, the Karatsuba is used from 12 coefficients
-(8 for unbalanced products and squares above 32 bits without AVX-512) up
-to 320 coefficients for moduli of at most 29 bits where `fft_small` needs
-one prime (544 on Broadwell and Skylake-family cores, 640 with NEON;
-squares half of that from 14 bits) and 1024 where it needs two (2048 on
-these cores and with NEON), 512 at 30 bits (1024 with NEON), 192 for
-larger moduli (with NEON, from 32 up to 256 at 31 bits and 192 at 32 bits,
-and not beyond), and 512 from about 46 bits. The rules are stricter for
-moduli of 2 to 7 bits, where Kronecker substitution packs several
-coefficients per word, and for lengths that pad badly (5, 7 or 9 to 11
-blocks, nearly empty last blocks). With AVX512-IFMA the IFMA kernel comes
-first; the Karatsuba takes the longer blocks, from
-`FLINT_NMOD_POLY_IFMA_KARA_MIN_LEN` (64 on Ice Lake and Sapphire Rapids
-servers, 128 on Zen 4 and 224 there up to 26 bits) where they fill blocks
-of 32 (for even moduli the kernel comes first), and at 27 to 30 bits some
-products of one block. It runs IFMA's code for odd moduli up to 52 bits,
-but the one-word code on cores with one 512-bit IFMA unit (such as Zen 4)
-at 27 to 29 bits, where the leaves of IFMA's code compute both 52-bit
-halves of each product and the one-word code is faster. It gives way to
-`fft_small` from 512 or 640 coefficients where `fft_small` needs one prime
-and from 1024 to 4096 otherwise. The exact rules are in
-`src/nmod_poly/impl.h` and `src/nmod_poly/mulmid_karatsuba.c`, with a few
-parameters in `flint-mparam.h`.
+Roughly, without AVX512-IFMA, the Karatsuba is used from 12 coefficients (8
+for unbalanced products and squares above 32 bits without AVX-512) up to
+320 coefficients for moduli of at most 29 bits where `fft_small` needs one
+prime (544 on Broadwell and Skylake-family cores, 640 with NEON; squares
+half of that from 14 bits) and 1024 where it needs two (2048 on these cores
+and with NEON), 512 at 30 bits (1024 with NEON), 192 for larger moduli and
+512 from about 46 bits (with NEON, which has no doubles, from 13 up to 320
+coefficients at 31 bits and 256 at 32 bits, for some block counts, and not
+beyond). The rules are stricter for moduli of 2 to 7 bits, where Kronecker
+substitution packs several coefficients per word, and for lengths that pad
+badly (5, 7 or 9 to 11 blocks, nearly empty last blocks). With AVX512-IFMA
+the IFMA kernel comes first; the Karatsuba takes the longer blocks, from
+`FLINT_NMOD_POLY_IFMA_KARA_MIN_LEN` (65 on Ice Lake servers; 64 on Sapphire
+Rapids, 65 there up to 26 bits; 256 at 52 bits on both; 128 on Zen 4, 224
+there up to 26 bits) where they fill blocks of 32 (for even moduli the
+kernel comes first), and at 27 to 30 bits some products of one block. It
+runs IFMA's code for odd moduli of 12 to 52 bits, but the one-word code on
+cores with one 512-bit IFMA unit (such as Zen 4) at 27 to 29 bits, where
+the leaves of IFMA's code compute both 52-bit halves of each product and
+the one-word code is faster. It gives way to `fft_small` from 512 or 640
+coefficients where `fft_small` needs one prime and from 1024 to 4096
+otherwise. The exact rules are in `src/nmod_poly/impl.h` and
+`src/nmod_poly/mulmid_karatsuba.c`, with a few parameters in
+`flint-mparam.h`.
 
 `nmod_poly_mullow` uses the IFMA kernel under the same conditions, up to
-511 coefficients for a truncated product (256 on Zen 4 for the primes of
-`fft_small`), the Karatsuba as above, and the rows under the same
+`FLINT_NMOD_POLY_IFMA_LOW_MAX_LEN` coefficients for a truncated product,
+by pieces of at most 511 coefficients of the shorter operand beyond 511
+(511 by default, 768 on Sapphire Rapids, 672 to 1536 on Zen 4 and Ice Lake
+by bit size; for the primes of `fft_small` 320 on Zen 4 and 704 on Ice
+Lake), the Karatsuba as above, and the rows under the same
 conditions, its shortest row
 having $\mathit{trunc} - \mathit{len2} + 1$ coefficients, otherwise the
 classical algorithm for truncation lengths below $10 + b^2/10$ (from 16
