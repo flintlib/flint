@@ -151,8 +151,9 @@ _nmod_poly_mulmid_rows_min_len(slong len1, slong len2, slong nlo, slong nhi)
 /*
     Classical products with AVX512-IFMA (_nmod_poly_mulmid_ifma, any window
     of the product, any n): for a shorter operand of
-    _NMOD_POLY_IFMA_MIN_LEN(bits) to at most 511 coefficients, used in place
-    of the rows, of the classical code, of KS and of fft_small. The
+    _NMOD_POLY_IFMA_MIN_LEN(bits) to 511 coefficients (beyond, by pieces of
+    at most 511), used in place of the rows, of the classical code, of KS
+    and of fft_small. The
     function exists in every build (it runs the classical code without
     IFMA), the dispatchers only call it when NMOD_POLY_HAVE_IFMA.
     _nmod_poly_mulmid_ifma_crt is the same, but takes the variant by CRT
@@ -185,8 +186,13 @@ _nmod_poly_mulmid_rows_min_len(slong len1, slong len2, slong nlo, slong nhi)
     Zen 4 crosses about twice as early as Ice Lake from 21 bits on. Modulo
     the 50-bit primes of fft_small, which need no CRT,
     FLINT_NMOD_POLY_IFMA_MAX_LEN_FFT_PRIME. Low products cross later: up to
-    511 coefficients (at the primes of fft_small,
-    FLINT_NMOD_POLY_IFMA_LOW_MAX_LEN_FFT_PRIME). Above 52 bits, the CRT
+    FLINT_NMOD_POLY_IFMA_LOW_MAX_LEN(bits) coefficients, 511 by default
+    (672-1536 on Zen 4 and Ice Lake, where the kernel still beats the
+    Karatsuba beyond 511; at the primes of fft_small,
+    FLINT_NMOD_POLY_IFMA_LOW_MAX_LEN_FFT_PRIME, 320 on Zen 4 and 704 on Ice
+    Lake; at the other primes that fft_small transforms directly,
+    FLINT_NMOD_POLY_IFMA_LOW_MAX_LEN_DIRECT, 416 on Zen 4 and at most 832
+    on Ice Lake, where fft_small is faster beyond). Above 52 bits, the CRT
     variant from FLINT_NMOD_POLY_IFMA_CRT_MIN_LEN (0: never): on Zen 4,
     where vpmullq is fast, it is 1.25-1.5x faster than seven IFMA from 64
     coefficients; on Ice Lake, 1.3-2x slower. The bound above 52 bits is
@@ -200,11 +206,13 @@ _nmod_poly_mulmid_rows_min_len(slong len1, slong len2, slong nlo, slong nhi)
     FLINT_NMOD_POLY_IFMA_MAX_LEN(bits) not modulo the primes that fft_small
     transforms directly (_nmod_poly_fft_small_direct).
 
-    With the Karatsuba (see below), from flint-mparam.h: full and middle
-    products of blocks (the shorter operand, or the outputs of a middle
-    product if fewer) of at least FLINT_NMOD_POLY_IFMA_KARA_MIN_LEN(bits)
-    coefficients go to the Karatsuba, which is faster there, if they fill
-    their blocks (_nmod_poly_karatsuba_ifma_from_bits). Low products only
+    With the Karatsuba (see below), from flint-mparam.h: full products of
+    blocks (the shorter operand) of at least
+    FLINT_NMOD_POLY_IFMA_KARA_MIN_LEN(bits) coefficients, and middle
+    products of blocks (the shorter operand, or the outputs if fewer) of
+    at least FLINT_NMOD_POLY_IFMA_KARA_MID_MIN_LEN(bits), go to the
+    Karatsuba, which is faster there, if they fill their blocks
+    (_nmod_poly_karatsuba_ifma_from_bits). Low products only
     from blocks of FLINT_NMOD_POLY_IFMA_KARA_LOW_MIN_LEN, unbalanced, or
     balanced from 4 times that: the kernel computes only the terms of the
     outputs. At 27-30 bits, where the kernel takes two IFMA per product,
@@ -224,21 +232,25 @@ _nmod_poly_mulmid_rows_min_len(slong len1, slong len2, slong nlo, slong nhi)
 #if !defined(FLINT_NMOD_POLY_IFMA_MAX_LEN) \
     || !defined(FLINT_NMOD_POLY_IFMA_MAX_LEN_FFT_PRIME) \
     || !defined(FLINT_NMOD_POLY_IFMA_LOW_MAX_LEN_FFT_PRIME) \
+    || !defined(FLINT_NMOD_POLY_IFMA_LOW_MAX_LEN) \
+    || !defined(FLINT_NMOD_POLY_IFMA_LOW_MAX_LEN_DIRECT) \
     || !defined(FLINT_NMOD_POLY_IFMA_CRT_MIN_LEN) \
     || !defined(FLINT_NMOD_POLY_IFMA_MIN_LEN_ABOVE_52) \
     || !defined(FLINT_NMOD_POLY_IFMA_BALANCED_MAX_LEN) \
     || !defined(FLINT_NMOD_POLY_IFMA_KARA_MIN_LEN) \
     || !defined(FLINT_NMOD_POLY_IFMA_KARA_BLOCK_MIN_LEN) \
     || !defined(FLINT_NMOD_POLY_IFMA_KARA_LOW_MIN_LEN) \
+    || !defined(FLINT_NMOD_POLY_IFMA_KARA_MID_MIN_LEN) \
     || !defined(FLINT_NMOD_POLY_IFMA_KARA_ONE_WORD) \
     || !defined(FLINT_NMOD_POLY_IFMA_KARA_ONE_PRIME_MAX_LEN) \
     || !defined(FLINT_NMOD_POLY_IFMA_KARA_MUL_MAX_LEN) \
     || !defined(FLINT_NMOD_POLY_IFMA_KARA_SQR_MAX_LEN) \
+    || !defined(FLINT_NMOD_POLY_IFMA_KARA_LOW_MAX_LEN) \
     || !defined(FLINT_NMOD_POLY_IFMA_KARA_MAX_LEN_FFT_PRIME) \
     || !defined(FLINT_NMOD_POLY_KARA_AVX512_RULES) \
     || !defined(FLINT_NMOD_POLY_KARA_ONE_PRIME_MAX_LEN) \
     || !defined(FLINT_NMOD_POLY_KARA_TWO_PRIMES_MAX_LEN)
-# error "flint-mparam.h must define FLINT_NMOD_POLY_IFMA_MAX_LEN, FLINT_NMOD_POLY_IFMA_MAX_LEN_FFT_PRIME, FLINT_NMOD_POLY_IFMA_LOW_MAX_LEN_FFT_PRIME, FLINT_NMOD_POLY_IFMA_CRT_MIN_LEN, FLINT_NMOD_POLY_IFMA_MIN_LEN_ABOVE_52, FLINT_NMOD_POLY_IFMA_BALANCED_MAX_LEN, FLINT_NMOD_POLY_IFMA_KARA_MIN_LEN, FLINT_NMOD_POLY_IFMA_KARA_BLOCK_MIN_LEN, FLINT_NMOD_POLY_IFMA_KARA_LOW_MIN_LEN, FLINT_NMOD_POLY_IFMA_KARA_ONE_WORD, FLINT_NMOD_POLY_IFMA_KARA_ONE_PRIME_MAX_LEN, FLINT_NMOD_POLY_IFMA_KARA_MUL_MAX_LEN, FLINT_NMOD_POLY_IFMA_KARA_SQR_MAX_LEN, FLINT_NMOD_POLY_IFMA_KARA_MAX_LEN_FFT_PRIME, FLINT_NMOD_POLY_KARA_AVX512_RULES, FLINT_NMOD_POLY_KARA_ONE_PRIME_MAX_LEN and FLINT_NMOD_POLY_KARA_TWO_PRIMES_MAX_LEN"
+# error "flint-mparam.h must define FLINT_NMOD_POLY_IFMA_MAX_LEN, FLINT_NMOD_POLY_IFMA_MAX_LEN_FFT_PRIME, FLINT_NMOD_POLY_IFMA_LOW_MAX_LEN_FFT_PRIME, FLINT_NMOD_POLY_IFMA_LOW_MAX_LEN, FLINT_NMOD_POLY_IFMA_LOW_MAX_LEN_DIRECT, FLINT_NMOD_POLY_IFMA_CRT_MIN_LEN, FLINT_NMOD_POLY_IFMA_MIN_LEN_ABOVE_52, FLINT_NMOD_POLY_IFMA_BALANCED_MAX_LEN, FLINT_NMOD_POLY_IFMA_KARA_MIN_LEN, FLINT_NMOD_POLY_IFMA_KARA_BLOCK_MIN_LEN, FLINT_NMOD_POLY_IFMA_KARA_LOW_MIN_LEN, FLINT_NMOD_POLY_IFMA_KARA_MID_MIN_LEN, FLINT_NMOD_POLY_IFMA_KARA_ONE_WORD, FLINT_NMOD_POLY_IFMA_KARA_ONE_PRIME_MAX_LEN, FLINT_NMOD_POLY_IFMA_KARA_MUL_MAX_LEN, FLINT_NMOD_POLY_IFMA_KARA_SQR_MAX_LEN, FLINT_NMOD_POLY_IFMA_KARA_LOW_MAX_LEN, FLINT_NMOD_POLY_IFMA_KARA_MAX_LEN_FFT_PRIME, FLINT_NMOD_POLY_KARA_AVX512_RULES, FLINT_NMOD_POLY_KARA_ONE_PRIME_MAX_LEN and FLINT_NMOD_POLY_KARA_TWO_PRIMES_MAX_LEN"
 #endif
 
 #define _NMOD_POLY_IFMA_MIN_LEN(bits) \
@@ -287,16 +299,19 @@ _nmod_poly_ifma_above_52_in_range(slong len2, slong nout, slong bits,
 /* nout: the number of output coefficients; low: whether the product is a
    low product (mullow). _nmod_poly_ifma_in_range: the conditions on the
    lengths, which depend on the bit size of n only (see the dispatchers).
-   Low products and middle products of few outputs (len2 >= 4 nout) go up
-   to the kernel's 511: for the latter it costs nout len2 products, and for
-   48-96 outputs by 4 nout + r it was 1.25-5.4x faster than the Karatsuba
-   or fft_small on Zen 4 and Ice Lake (Nov 2026) */
+   Middle products of few outputs (len2 >= 4 nout) go up to 511: the
+   kernel costs nout len2 products there, and for 48-96 outputs by
+   4 nout + r it was 1.25-5.4x faster than the Karatsuba or fft_small on
+   Zen 4 and Ice Lake (Nov 2026). Low products go up to
+   FLINT_NMOD_POLY_IFMA_LOW_MAX_LEN(bits), beyond 511 by pieces of the
+   shorter operand (see mulmid_ifma.c). */
 static inline int
 _nmod_poly_ifma_in_range(slong len2, slong nout, slong bits, int low)
 {
 #if NMOD_POLY_HAVE_IFMA
     return len2 >= _NMOD_POLY_IFMA_MIN_LEN(bits)
-        && len2 <= ((low || 4 * nout <= len2) ? 511 : (nout <= 3 * len2)
+        && len2 <= (low ? FLINT_NMOD_POLY_IFMA_LOW_MAX_LEN(bits)
+                    : (4 * nout <= len2) ? 511 : (nout <= 3 * len2)
                     ? FLINT_NMOD_POLY_IFMA_BALANCED_MAX_LEN(bits)
                     : FLINT_NMOD_POLY_IFMA_MAX_LEN(bits));
 #else
@@ -320,6 +335,12 @@ _nmod_poly_want_ifma(slong len1, slong len2, slong nout, nmod_t mod, int low)
     /* the longer balanced shapes (but middle products of fewer outputs
        than len2): not where fft_small transforms n directly */
     if (!low && nout >= len2 && len2 > FLINT_NMOD_POLY_IFMA_MAX_LEN(bits)
+            && _nmod_poly_fft_small_direct(len1, len2, mod.n))
+        return 0;
+
+    /* the longer low products: not where fft_small transforms n directly,
+       on the cores where it is then faster */
+    if (low && len2 > FLINT_NMOD_POLY_IFMA_LOW_MAX_LEN_DIRECT(bits)
             && _nmod_poly_fft_small_direct(len1, len2, mod.n))
         return 0;
 
@@ -587,10 +608,17 @@ _nmod_poly_karatsuba_in_range(slong len2, slong m, int kind, slong bits)
     _nmod_poly_karatsuba_ifma_from_bits for longer blocks, from which the
     rule of the Karatsuba decides (_nmod_poly_want_karatsuba): from
     FLINT_NMOD_POLY_IFMA_KARA_MIN_LEN(bits) coefficients, for blocks of 32
-    filled to 95% (85% from 8 blocks, where the Karatsuba gains more), but
-    not 3 or 5 of them, and 2 only for balanced shapes, which cost too much
-    against the kernel (with the one-word code, blocks of 16, 3 of them
-    filled to 90%).
+    filled to 95% (85% from 8 blocks, where the Karatsuba gains more, but
+    92% for 9 to 11 blocks, which cost about as much as 12), but not 3 or 5
+    of them, and 2 only for balanced shapes, which cost too much against
+    the kernel (with the one-word code, blocks of 16, 3 of them filled to
+    90%). Middle products from FLINT_NMOD_POLY_IFMA_KARA_MID_MIN_LEN(bits)
+    coefficients, for blocks of 32 filled to 88%, 3 and 5 of them too (one
+    block of 32 stays on the kernel: IFMA's code is faster by less than the
+    cost of the path to it). Balanced low products
+    (from 4 FLINT_NMOD_POLY_IFMA_KARA_LOW_MIN_LEN(bits)) not of 257-383
+    coefficients, where the kernel is faster than the one-word code with
+    reduced levels (Zen 4, Nov 2026).
 */
 static inline int
 _nmod_poly_ifma_kara_one_word(slong bits)
@@ -638,15 +666,19 @@ _nmod_poly_karatsuba_ifma_from_bits(slong len1, slong len2, slong m,
     if (bits > 52 || s <= 16)
         return 0;
 
-    /* low products: unbalanced, or balanced from 4 times the bound */
+    /* low products: unbalanced, or balanced from 4 times the bound but
+       not of 257-383 coefficients */
     if (kind == _NMOD_POLY_KIND_LOW)
     {
         lo = FLINT_NMOD_POLY_IFMA_KARA_LOW_MIN_LEN(bits);
-        return lo > 0 && s >= lo && (m >= 2 * s || s >= 4 * lo);
+        return lo > 0 && s >= lo && (m >= 2 * s
+                    || (s >= 4 * lo && (s <= 256 || s >= 384)));
     }
 
     /* below 12 bits, without IFMA's code, from 193 */
-    if (s < ((bits < 12) ? 193 : FLINT_NMOD_POLY_IFMA_KARA_MIN_LEN(bits)))
+    if (s < ((bits < 12) ? 193
+             : mid ? FLINT_NMOD_POLY_IFMA_KARA_MID_MIN_LEN(bits)
+                   : FLINT_NMOD_POLY_IFMA_KARA_MIN_LEN(bits)))
         return 0;
 
     if (_nmod_poly_ifma_kara_one_word(bits))
@@ -656,7 +688,15 @@ _nmod_poly_karatsuba_ifma_from_bits(slong len1, slong len2, slong m,
     }
 
     b = (s + 31) / 32;
+
+    /* middle products: blocks filled to 88%, 3 and 5 of them too */
+    if (mid)
+        return 25 * s >= 22 * 32 * b && (b != 2 || l < 2 * s);
+
+    /* 9 to 11 blocks pad about as 12: the kernel stays faster until they
+       are nearly filled */
     return 20 * s >= ((b < 8) ? 19 : 17) * 32 * b && b != 3 && b != 5
+        && (b < 9 || b > 11 || 25 * s >= 23 * 32 * b)
         && (b != 2 || l < 2 * s);
 #else
     (void) len1;
@@ -812,8 +852,9 @@ _nmod_poly_karatsuba_one_prime_max(int kind, slong bits, slong s, int sizes)
       every kind, since it sets that transform up at each product; with two
       primes, with IFMA 2048 for full products and 1024 for the others,
       without IFMA FLINT_NMOD_POLY_KARA_TWO_PRIMES_MAX_LEN (half of it for
-      squares). Two thirds of that for unbalanced shapes. At 30 bits, where
-      the reduced levels run over nodes of 16 coefficients, 512 (1024 with
+      squares; with NEON, all of it up to 27 bits and five eighths above).
+      Two thirds of that for unbalanced shapes. At 30 bits, where the
+      reduced levels run over nodes of 16 coefficients, 512 (1024 with
       NEON), 256 for the primes transformed directly, half of that for
       unbalanced shapes, and a quarter of
       FLINT_NMOD_POLY_KARA_TWO_PRIMES_MAX_LEN for squares.
@@ -882,7 +923,7 @@ _nmod_poly_want_karatsuba_one_word(slong len1, slong len2, slong m,
 #else
         hi = FLINT_NMOD_POLY_KARA_TWO_PRIMES_MAX_LEN;
         if (kind == _NMOD_POLY_KIND_SQR)
-            hi /= 2;
+            hi = !_NMOD_POLY_NEON ? hi / 2 : (bits <= 27) ? hi : 5 * hi / 8;
 #endif
     }
 
@@ -971,9 +1012,11 @@ _nmod_poly_dispatch(slong len1, slong len2, slong m, int kind, slong bits)
         if (_nmod_poly_karatsuba_ifma_from_bits(len1, len2, m, kind, bits))
             return _NMOD_POLY_DISPATCH_BY_N;
 
-        /* beyond FLINT_NMOD_POLY_IFMA_MAX_LEN (balanced shapes), n decides
+        /* beyond FLINT_NMOD_POLY_IFMA_MAX_LEN (balanced shapes) and
+           FLINT_NMOD_POLY_IFMA_LOW_MAX_LEN_DIRECT (low products), n decides
            (_nmod_poly_want_ifma) */
-        return (!low && m >= len2 && len2 > FLINT_NMOD_POLY_IFMA_MAX_LEN(bits))
+        return ((!low && m >= len2 && len2 > FLINT_NMOD_POLY_IFMA_MAX_LEN(bits))
+                || (low && len2 > FLINT_NMOD_POLY_IFMA_LOW_MAX_LEN_DIRECT(bits)))
             ? _NMOD_POLY_DISPATCH_BY_N : _NMOD_POLY_DISPATCH_IFMA;
     }
 

@@ -3141,29 +3141,67 @@ _want_fp50(slong len1, slong len2, slong m, int kind,
 
 /*
     The rule of the limbs (31 and 32 bits), against fft_small and the other
-    algorithms on the M4 (Nov 2026): from 32 coefficients (64 for balanced
-    low products at 32 bits) up to 256 at 31 bits and 192 at 32 bits
-    (squares 128), 128 for unbalanced shapes; middle products only at 31
-    bits, up to 128 (not measured, as the unbalanced products).
+    algorithms on the M4 (Nov 2026). The limbs pad s to b = ceil(s/16)
+    blocks of 16 and split them in halves; they lose where the halves pad
+    badly: 3 blocks not nearly filled, 5, and 9 to 11. At 31 bits, from 13
+    coefficients (16 for unbalanced shapes; not 17-19, 17-23 for unbalanced
+    shapes, 17-26 and 33-36 for middle products), up to 320 (squares and
+    middle products 256, unbalanced shapes 128); low products from 32, not
+    of 3 or 5 blocks. At 32 bits, where the limbs cost more: 13-16
+    coefficients (16 for unbalanced shapes; not for low products), or 2, 4
+    or 8 blocks filled to 84% (for products also 12 to 16 blocks, up to 256,
+    for unbalanced shapes 7 blocks, up to 128); low products of 112-224
+    only; no middle products (the limbs take them for n < 2^31). For a
+    prime that fft_small transforms directly, up to 128 (64 for unbalanced
+    shapes).
 */
 static int
-_want_limbs(int kind, slong bits, slong s, slong l)
+_want_limbs(slong len1, slong len2, int kind, slong bits, slong s, slong l,
+            ulong n)
 {
-    int unbalanced = (l >= 2 * s);
-    slong lo = 32, hi;
+    int unbalanced = (l >= 2 * s), mid = (kind == _NMOD_POLY_KIND_MID);
+    slong b = (s + 15) / 16;
+    int ok;
 
-    if (unbalanced || kind == _NMOD_POLY_KIND_MID)
-        hi = 128;
-    else if (bits == 31)
-        hi = 256;
+    if (bits == 31)
+    {
+        if (unbalanced)
+            ok = s >= 16 && s <= 128 && (s < 17 || s > 23);
+        else if (mid)
+            ok = ((s >= 13 && s <= 16) || (s >= 27 && s <= 256))
+                && (s < 33 || s > 36);
+        else if (kind == _NMOD_POLY_KIND_LOW)
+            ok = s >= 32 && s <= 320 && b != 3 && b != 5;
+        else
+            ok = s >= 13 && s <= ((kind == _NMOD_POLY_KIND_SQR) ? 256 : 320)
+                && (s < 17 || s > 19) && b != 5 && (b < 9 || b > 11)
+                && (b != 3 || s >= 44);
+    }
     else
     {
-        hi = (kind == _NMOD_POLY_KIND_SQR) ? 128 : 192;
-        if (kind == _NMOD_POLY_KIND_LOW)
-            lo = 64;
+        int filled = (25 * s >= 21 * 16 * b);
+
+        if (mid)
+            ok = 0;
+        else if (s <= 16)
+            ok = s >= 13 && kind != _NMOD_POLY_KIND_LOW
+                && (s == 16 || !unbalanced);
+        else if (unbalanced)
+            ok = s <= 128 && filled
+                && (b == 2 || b == 4 || b == 7 || b == 8);
+        else if (kind == _NMOD_POLY_KIND_LOW)
+            ok = s >= 112 && s <= 224;
+        else if (kind == _NMOD_POLY_KIND_SQR)
+            ok = filled && (b == 2 || b == 4 || b == 8);
+        else
+            ok = s <= 256 && filled
+                && (b == 2 || b == 4 || b == 8 || b >= 12);
     }
 
-    return (bits == 31 || kind != _NMOD_POLY_KIND_MID) && s >= lo && s <= hi;
+    if (ok && s > 32 && _nmod_poly_fft_small_direct(len1, len2, n))
+        ok = s <= (unbalanced ? 64 : 128);
+
+    return ok;
 }
 
 #endif
@@ -3179,39 +3217,44 @@ _want_limbs(int kind, slong bits, slong s, slong l)
     blocks are those where fft_small takes over:
     FLINT_NMOD_POLY_IFMA_KARA_ONE_PRIME_MAX_LEN where it needs one prime by
     the sizes (half of it for squares), else
-    FLINT_NMOD_POLY_IFMA_KARA_MUL_MAX_LEN(bits) and, for squares,
-    FLINT_NMOD_POLY_IFMA_KARA_SQR_MAX_LEN(bits); a quarter of that for a
-    prime n that it transforms directly, and
+    FLINT_NMOD_POLY_IFMA_KARA_MUL_MAX_LEN(bits) and, for squares and low
+    products, FLINT_NMOD_POLY_IFMA_KARA_SQR_MAX_LEN(bits) and
+    FLINT_NMOD_POLY_IFMA_KARA_LOW_MAX_LEN(bits) (the Karatsuba computes the
+    full product, fft_small only the low half),
     FLINT_NMOD_POLY_IFMA_KARA_MAX_LEN_FFT_PRIME for its own 50-bit primes;
-    half of all this for unbalanced shapes. Measured in Nov 2026 on Zen 4,
-    Ice Lake and a Sapphire Rapids VM.
+    half of all this for unbalanced shapes, and then a quarter for a prime
+    n that it transforms directly (other than its own). Measured in Nov
+    2026 on Zen 4, Ice Lake and a Sapphire Rapids VM.
 */
 static int
 _want_ifma(slong len1, slong len2, slong m, int kind, slong bits, slong s,
            slong l, ulong n)
 {
     int sqr = (kind == _NMOD_POLY_KIND_SQR);
+    int fft_prime = (bits == 50 && _nmod_poly_is_fft_small_prime(n));
     slong hi;
 
     if (s < ((kind == _NMOD_POLY_KIND_MID && len2 >= 8 * m) ? 64
              : _nmod_poly_ifma_kara_one_word(bits) ? 20 : 32))
         return 0;
 
-    if (bits == 50 && _nmod_poly_is_fft_small_prime(n))
+    if (fft_prime)
         hi = FLINT_NMOD_POLY_IFMA_KARA_MAX_LEN_FFT_PRIME;
+    else if (2 * bits + FLINT_BIT_COUNT(len2) <= 50)
+        hi = FLINT_NMOD_POLY_IFMA_KARA_ONE_PRIME_MAX_LEN / (sqr ? 2 : 1);
     else
-    {
-        if (2 * bits + FLINT_BIT_COUNT(len2) <= 50)
-            hi = FLINT_NMOD_POLY_IFMA_KARA_ONE_PRIME_MAX_LEN / (sqr ? 2 : 1);
-        else
-            hi = sqr ? FLINT_NMOD_POLY_IFMA_KARA_SQR_MAX_LEN(bits)
-                     : FLINT_NMOD_POLY_IFMA_KARA_MUL_MAX_LEN(bits);
-        if (s > hi / 4 && _nmod_poly_fft_small_direct(len1, len2, n))
-            hi /= 4;
-    }
+        hi = sqr ? FLINT_NMOD_POLY_IFMA_KARA_SQR_MAX_LEN(bits)
+           : (kind == _NMOD_POLY_KIND_LOW)
+           ? FLINT_NMOD_POLY_IFMA_KARA_LOW_MAX_LEN(bits)
+           : FLINT_NMOD_POLY_IFMA_KARA_MUL_MAX_LEN(bits);
 
     if (l >= 2 * s)
         hi /= 2;
+
+    /* after the half: the quarter is tested on the bound of the shape */
+    if (!fft_prime && s > hi / 4
+            && _nmod_poly_fft_small_direct(len1, len2, n))
+        hi /= 4;
 
     return s <= hi && (!(n & 1) || _nmod_poly_ifma_kara_one_word(bits)
                        || _kara_ifma_ok(n));
@@ -3257,7 +3300,7 @@ _nmod_poly_want_karatsuba(slong len1, slong len2, slong m, int kind, ulong n)
 
 #if NMOD_POLY_HAVE_KARATSUBA_LIMBS
     if (bits <= 32)
-        return _want_limbs(kind, bits, s, l);
+        return _want_limbs(len1, len2, kind, bits, s, l, n);
 #endif
 
 #if NMOD_POLY_HAVE_KARATSUBA_FP50
