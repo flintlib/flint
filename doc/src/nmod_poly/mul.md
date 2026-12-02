@@ -55,7 +55,7 @@ following ranges, measured with the installed library on x86-64 with
 
 With AVX512-IFMA, the IFMA kernel takes the lengths from 8 up to its bound
 for $b \le 52$. With AVX2, the Karatsuba takes most of the lengths from 12
-to 320 for $b \le 26$ (up to 1024 or 2048 where `fft_small` needs two
+to 320 for $b \le 30$ (up to 1024 or 2048 where `fft_small` needs two
 primes; without AVX512-IFMA on Broadwell and Skylake-family cores, 544
 up to 20 bits and 2048) and from 12 to 192 above, up to 512 from about 46
 bits.
@@ -177,21 +177,26 @@ value for middle products, whose recursion subtracts), and the
 coefficients of the product, sums of $\mathit{len2}$ products, must stay
 below $2^{64}$: this allows $n$ up to $2^{26}$ for 1024 coefficients,
 $2^{28}$ for 256 and $2^{30}$ for 16 (one bit less for middle products).
-Otherwise, with FMA, the recursion runs on doubles: each product $wb$ is
-split exactly as $h + l$ by an FMA, $h$ is reduced at once with the
-quotient $\operatorname{round}(w \cdot (b/n))$, and the sums are reduced
-every 8 terms and at each level of the recursion.
+Otherwise, for $n \le 2^{30}$, only the upper levels change: the products
+of the longest blocks where one word is exact for operands below $n$ (1024
+coefficients at 26 bits, 16 at 30 bits) are computed as above and
+reduced, the levels above add and subtract their operands modulo $n$ and
+combine their three products in signed words, and the output is reduced
+at the end. For larger $n$, with FMA, the recursion runs on doubles: each
+product $wb$ is split exactly as $h + l$ by an FMA, $h$ is reduced at
+once with the quotient $\operatorname{round}(w \cdot (b/n))$, and the
+sums are reduced every 8 terms and at each level of the recursion.
 
 Roughly, the Karatsuba is used from 12 coefficients (8 for unbalanced
 products and squares above 32 bits without AVX-512) up to 320 coefficients
-for moduli of at most 26 bits (1024 or 2048 where `fft_small` needs two
+for moduli of at most 30 bits (1024 or 2048 where `fft_small` needs two
 primes; without AVX512-IFMA on Broadwell and Skylake-family cores, 544 up
 to 20 bits and 2048), 192 for larger moduli, and 512 from
 about 46 bits. The rules are stricter for moduli of 2 to 7 bits, where
 Kronecker substitution packs several coefficients per word, and for
 lengths that pad badly (5, 7 or 9 to 11 blocks, nearly empty last blocks).
 With AVX512-IFMA the IFMA kernel comes first; the Karatsuba takes, where
-it computes in one word, the longer blocks (above
+one word is exact, the longer blocks (above
 `FLINT_NMOD_POLY_IFMA_KARA_MAX_LEN`: 192 up to 26 bits; above, 24 on Zen 4
 and 48 on Sapphire Rapids) and at 27 to 30 bits some products of one
 block. The exact rules are in `src/nmod_poly/impl.h` and

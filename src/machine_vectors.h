@@ -741,6 +741,14 @@ FLINT_FORCE_INLINE vec4n vec4n_addmod_limited(vec4n a, vec4n b, vec4n n)
     return _mm256_blendv_epi8(t, s, m);
 }
 
+/* for n <= 2^31: a + b < 2^32 fits in the low halves of the lanes, and is
+   reduced by a minimum on 32-bit lanes (the high halves stay zero) */
+FLINT_FORCE_INLINE vec4n vec4n_addmod_31(vec4n a, vec4n b, vec4n n)
+{
+    vec4n s = vec4n_add(a, b);
+    return _mm256_min_epu32(s, _mm256_sub_epi32(s, n));
+}
+
 FLINT_FORCE_INLINE vec4n vec4n_addmod(vec4n a, vec4n b, vec4n n)
 {
     vec4n tt = vec4n_set_n(0x8000000000000000);
@@ -760,7 +768,8 @@ FLINT_FORCE_INLINE vec4n vec4n_addmod(vec4n a, vec4n b, vec4n n)
 }
 
 /* the products of the low 32 bits of the lanes, as unsigned 64-bit integers
- * (vec4n_mul) or as signed ones, modulo 2^64 (vec4n_mul_signed); AVX2 only */
+ * (vec4n_mul) or as signed ones, modulo 2^64 (vec4n_mul_signed); AVX2 and
+ * NEON only */
 FLINT_FORCE_INLINE vec4n vec4n_mul(vec4n u, vec4n v)
 {
     return _mm256_mul_epu32(u, v);
@@ -2429,6 +2438,25 @@ FLINT_FORCE_INLINE vec2n vec2n_addmod_limited(vec2n a, vec2n b, vec2n n) {
     return vec2n_sub(s, vandq_u64(n, mask));
 }
 
+/* (a + b) % n for n <= 2^31, as vec4n_addmod_31 on AVX2 */
+FLINT_FORCE_INLINE vec2n vec2n_addmod_31(vec2n a, vec2n b, vec2n n) {
+    uint32x4_t s = vreinterpretq_u32_u64(vaddq_u64(a, b));
+
+    return vreinterpretq_u64_u32(vminq_u32(s, vsubq_u32(s, vreinterpretq_u32_u64(n))));
+}
+
+/* the products of the low 32 bits of the lanes, unsigned or signed, as
+   vec4n_mul and vec4n_mul_signed (xtn, then umull or smull) */
+FLINT_FORCE_INLINE vec2n vec2n_mul(vec2n a, vec2n b) {
+    return vmull_u32(vmovn_u64(a), vmovn_u64(b));
+}
+
+FLINT_FORCE_INLINE vec2n vec2n_mul_signed(vec2n a, vec2n b) {
+    return vreinterpretq_u64_s64(vmull_s32(
+                vreinterpret_s32_u32(vmovn_u64(a)),
+                vreinterpret_s32_u32(vmovn_u64(b))));
+}
+
 /* vec4n -- NEON/ARM64 *********************************************/
 
 FLINT_FORCE_INLINE vec4d vec4n_convert_limited_vec4d(vec4n a) {
@@ -2534,6 +2562,9 @@ EXTEND_VEC_DEF2(vec2n, vec4n, _add)
 EXTEND_VEC_DEF2(vec2n, vec4n, _sub)
 EXTEND_VEC_DEF3(vec2n, vec4n, _addmod)
 EXTEND_VEC_DEF3(vec2n, vec4n, _addmod_limited)
+EXTEND_VEC_DEF3(vec2n, vec4n, _addmod_31)
+EXTEND_VEC_DEF2(vec2n, vec4n, _mul)
+EXTEND_VEC_DEF2(vec2n, vec4n, _mul_signed)
 
 /* vec8n -- NEON/ARM64 *********************************************/
 

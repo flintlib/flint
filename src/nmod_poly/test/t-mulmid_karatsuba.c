@@ -335,6 +335,109 @@ TEST_FUNCTION_START(nmod_poly_mulmid_karatsuba, state)
         _nmod_vec_clear(d);
     }
 
+    /* the reduced levels, forced for any n <= 2^30, any window: n near
+       2^30, at the bound of one word for nodes of 16 to 1024 coefficients
+       (middle products: a bit less), a power of 2, or any */
+    for (iter = 0; iter < 500 * flint_test_multiplier(); iter++)
+    {
+        nmod_t mod;
+        nn_ptr a, b, c, d;
+        slong la, lb, len, nlo, nhi, i, max;
+        ulong n;
+        int square;
+
+        max = n_randint(state, 4) ? 80 : n_randint(state, 4) ? 300 : 2100;
+        la = _kt_len(state, max);
+        lb = n_randint(state, 4) ? _kt_len(state, max) : la + _kt_len(state, 3 * max);
+        if (n_randint(state, 2))
+            FLINT_SWAP(slong, la, lb);
+        len = la + lb - 1;
+
+        switch (n_randint(state, 5))
+        {
+            case 0: nlo = 0; nhi = len; break;
+            case 1: nlo = 0; nhi = 1 + n_randint(state, len); break;
+            case 2: nlo = FLINT_MIN(la, lb) - 1; nhi = FLINT_MAX(la, lb); break;
+            case 3:
+                nlo = n_randint(state, len);
+                nhi = nlo + 1 + _kt_len(state, 48);
+                nhi = FLINT_MIN(nhi, len);
+                break;
+            default:
+                nlo = n_randint(state, len);
+                nhi = nlo + 1 + n_randint(state, len - nlo);
+        }
+
+#if FLINT_BITS == 64
+        switch (n_randint(state, 4))
+        {
+            case 0:
+                n = (UWORD(1) << 30) - n_randint(state, 4);
+                break;
+            case 1:
+            {
+                slong k = n_randint(state, 7);
+                int mid = n_randint(state, 2);
+
+                n = FLINT_MIN((UWORD(1) << (mid ? 31 : 32)) >> k,
+                              n_sqrt(UWORD_MAX >> (4 + k)) + 1);
+                n = FLINT_MIN(n + n_randint(state, 3) - 1, UWORD(1) << 30);
+                break;
+            }
+            case 2:
+                n = UWORD(1) << n_randint(state, 31);
+                break;
+            default:
+                n = n_randtest_bits(state, 1 + n_randint(state, 30));
+        }
+#else
+        n = n_randtest_not_zero(state);
+#endif
+        nmod_init(&mod, FLINT_MAX(n, 1));
+
+        square = (la == lb && nlo == 0 && n_randint(state, 4) == 0);
+
+        a = _nmod_vec_init(la + 16);
+        b = _nmod_vec_init(lb + 16);
+        c = _nmod_vec_init(nhi - nlo + 1);
+        d = _nmod_vec_init(nhi - nlo);
+
+        _kt_randvec(a, la, state, mod.n);
+        _kt_randvec(b, lb, state, mod.n);
+        for (i = 0; i < 16; i++)
+        {
+            a[la + i] = UWORD_MAX - i;
+            b[lb + i] = UWORD_MAX - i;
+        }
+        c[nhi - nlo] = 12345;
+
+        if (square)
+        {
+            _nmod_poly_mulmid_karatsuba_reduced(c, a, la, a, la, nlo, nhi, mod);
+            _nmod_poly_mulmid_classical(d, a, la, a, la, nlo, nhi, mod);
+        }
+        else
+        {
+            _nmod_poly_mulmid_karatsuba_reduced(c, a, la, b, lb, nlo, nhi, mod);
+            _nmod_poly_mulmid_classical(d, a, la, b, lb, nlo, nhi, mod);
+        }
+
+        if (!_nmod_vec_equal(c, d, nhi - nlo) || c[nhi - nlo] != 12345)
+        {
+            for (i = 0; i < nhi - nlo && c[i] == d[i]; i++) ;
+            flint_printf("FAIL (reduced):\n");
+            flint_printf("n = %wu, la = %wd, lb = %wd, nlo = %wd, nhi = %wd, square = %d, first difference at %wd\n",
+                         mod.n, la, lb, nlo, nhi, square, i);
+            fflush(stdout);
+            flint_abort();
+        }
+
+        _nmod_vec_clear(a);
+        _nmod_vec_clear(b);
+        _nmod_vec_clear(c);
+        _nmod_vec_clear(d);
+    }
+
     /* the dispatchers, against the classical algorithm, for every bit size
        (the IFMA kernel above 50 bits), often at the moduli where the rules
        change */
@@ -475,7 +578,7 @@ TEST_FUNCTION_START(nmod_poly_mulmid_karatsuba, state)
     /* the same, exhaustively for short lengths at the moduli where the
        rules change */
     {
-        ulong ns[16];
+        ulong ns[20];
         slong nn = 0, in, len1, len2, m, j;
         int kind, d, e;
 
@@ -484,6 +587,11 @@ TEST_FUNCTION_START(nmod_poly_mulmid_karatsuba, state)
         ns[nn++] = (UWORD(1) << 30) - 1;
         ns[nn++] = UWORD(1) << 30;
 #if FLINT_BITS == 64
+        /* one word for 32 and 64 coefficients */
+        ns[nn++] = UWORD(759250125);
+        ns[nn++] = UWORD(759250126);
+        ns[nn++] = UWORD(1) << 29;
+        ns[nn++] = (UWORD(1) << 29) + 1;
         ns[nn++] = UWORD(1515531528);
         ns[nn++] = UWORD(1515531529);
         ns[nn++] = (UWORD(1) << 32) + 1;

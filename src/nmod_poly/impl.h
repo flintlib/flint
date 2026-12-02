@@ -344,11 +344,13 @@ void _nmod_poly_mulmid_ifma_ptr(nn_ptr res, nn_srcptr poly1, slong len1, nn_srcp
 
 /*
     Karatsuba with AVX2 (_nmod_poly_mulmid_karatsuba, any window of the
-    product, see mulmid_karatsuba.c). Two arithmetics: one word where its
-    sums fit (_nmod_poly_karatsuba_one_word), else doubles for n < 2^50
-    (with FMA). The function exists in every build: without AVX2, or for
-    n >= 2^50, it runs the classical code. _nmod_poly_mulmid_karatsuba_fp50
-    forces the doubles (for the tests).
+    product, see mulmid_karatsuba.c). Three arithmetics: one word where its
+    sums fit (_nmod_poly_karatsuba_one_word), else one word with reduced
+    upper levels for n <= 2^30, else doubles for n < 2^50 (with FMA). The
+    function exists in every build: without AVX2, or for n >= 2^50, it runs
+    the classical code. _nmod_poly_mulmid_karatsuba_fp50 and
+    _nmod_poly_mulmid_karatsuba_reduced force the doubles and the reduced
+    levels (for the tests).
 */
 #if FLINT_BITS == 64 && defined(__AVX2__) \
         && !defined(FLINT_MACHINE_VECTORS_FORCE_GENERIC) \
@@ -368,6 +370,7 @@ void _nmod_poly_mulmid_ifma_ptr(nn_ptr res, nn_srcptr poly1, slong len1, nn_srcp
 
 void _nmod_poly_mulmid_karatsuba(nn_ptr res, nn_srcptr poly1, slong len1, nn_srcptr poly2, slong len2, slong nlo, slong nhi, nmod_t mod);
 void _nmod_poly_mulmid_karatsuba_fp50(nn_ptr res, nn_srcptr poly1, slong len1, nn_srcptr poly2, slong len2, slong nlo, slong nhi, nmod_t mod);
+void _nmod_poly_mulmid_karatsuba_reduced(nn_ptr res, nn_srcptr poly1, slong len1, nn_srcptr poly2, slong len2, slong nlo, slong nhi, nmod_t mod);
 
 /*
     Whether the one-word arithmetic is exact for blocks of len coefficients
@@ -771,9 +774,9 @@ _nmod_poly_karatsuba_one_prime_max(int kind, slong bits, slong s, int sizes)
 }
 
 /*
-    The rule in one word (n < 2^30, where _nmod_poly_karatsuba_one_word
-    holds); the dispatchers call it with n = 0, and then it returns -1
-    where the answer depends on n.
+    The rule in one word (n < 2^30, exact or with reduced levels); the
+    dispatchers call it with n = 0, and then it returns -1 where the answer
+    depends on n.
     - Shortest blocks: 12 (13 for squares below 12 bits); below 4 bits, only
       balanced full products and middle products, no squares.
     - Below 14 bits: _nmod_poly_karatsuba_small_moduli_ok.
@@ -871,8 +874,9 @@ _nmod_poly_want_karatsuba_one_word(slong len1, slong len2, slong m,
        the other algorithms, the IFMA kernel, the Karatsuba, or "n decides"
        (the functions _kernels);
     3. then _nmod_poly_dispatch_n decides from n: the parity above 52 bits,
-       the primes of fft_small, whether one word holds, and the rule of the
-       doubles, which changes at n = 1515531528 (the functions _kernels_n).
+       the primes of fft_small, whether one word is exact (before the IFMA
+       kernel), and the rule of the doubles, which changes at
+       n = 1515531528 (the functions _kernels_n).
     The tests check that steps 2 and 3 agree where step 2 decides. In step
     3 the IFMA kernel is called through _nmod_poly_mulmid_ifma_ptr, with mod
     by pointer: with mod by value, gcc 14 and 15 store n and ninv separately
@@ -894,18 +898,19 @@ _nmod_poly_want_karatsuba_one_word(slong len1, slong len2, slong m,
 #define _NMOD_POLY_DISPATCH_KARATSUBA 2
 #define _NMOD_POLY_DISPATCH_BY_N 3
 
-/* the one-word Karatsuba from the bit size of n: 1, 0, or -1 if n decides */
+/* the one-word Karatsuba from the bit size of n: 1, 0, or -1 if n decides;
+   exact: only where one word is exact (before the IFMA kernel) */
 static inline int
 _nmod_poly_dispatch_one_word(slong len1, slong len2, slong m, int kind,
-                             slong bits)
+                             slong bits, int exact)
 {
     int mid = (kind == _NMOD_POLY_KIND_MID);
 
     if (!_nmod_poly_karatsuba_in_range(len2, m, kind, bits))
         return 0;
 
-    if (!_nmod_poly_karatsuba_one_word_bits(bits, mid ? FLINT_MIN(len2, m)
-                                                      : len2, len2, mid))
+    if (exact && !_nmod_poly_karatsuba_one_word_bits(bits,
+                            mid ? FLINT_MIN(len2, m) : len2, len2, mid))
         return -1;
 
     return _nmod_poly_want_karatsuba_one_word(len1, len2, m, kind, bits, 0);
@@ -938,7 +943,7 @@ _nmod_poly_dispatch(slong len1, slong len2, slong m, int kind, slong bits)
 
         if (_nmod_poly_karatsuba_before_ifma_bits(len1, len2, m, kind, bits))
         {
-            r = _nmod_poly_dispatch_one_word(len1, len2, m, kind, bits);
+            r = _nmod_poly_dispatch_one_word(len1, len2, m, kind, bits, 1);
 
             if (r != 0)
                 return (r > 0) ? _NMOD_POLY_DISPATCH_KARATSUBA
@@ -957,7 +962,7 @@ _nmod_poly_dispatch(slong len1, slong len2, slong m, int kind, slong bits)
                 && _nmod_poly_karatsuba_in_range(len2, m, kind, bits))
             ? _NMOD_POLY_DISPATCH_BY_N : _NMOD_POLY_DISPATCH_OTHER;
 
-    r = _nmod_poly_dispatch_one_word(len1, len2, m, kind, bits);
+    r = _nmod_poly_dispatch_one_word(len1, len2, m, kind, bits, 0);
 
     return (r > 0) ? _NMOD_POLY_DISPATCH_KARATSUBA
          : (r == 0) ? _NMOD_POLY_DISPATCH_OTHER : _NMOD_POLY_DISPATCH_BY_N;
