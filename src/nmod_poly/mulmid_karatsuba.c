@@ -26,8 +26,8 @@
 #endif
 
 /*
-    Karatsuba with AVX2 (see impl.h for when it is used): coefficients nlo
-    to nhi - 1 of the product, for any window.
+    Karatsuba with AVX2 or NEON, and AVX512-IFMA (see impl.h for when it is
+    used): coefficients nlo to nhi - 1 of the product, for any window.
 
     Windows. Full and low products (nlo = 0) are full products of the
     operands truncated to nhi. Other windows are middle products, computed
@@ -47,7 +47,8 @@
     that leave the block read zeros, as the operands of products are copied
     into blocks of 16 with 4 zeros on each side ("gapped"). A middle-product
     leaf has 4 accumulators. Nodes of 32 coefficients combine their three
-    leaves in registers.
+    leaves in registers. With NEON the leaves multiply by lane instead (see
+    _neon_pack4).
 
     Arithmetic. In one word, all sums and products are taken modulo 2^64
     without reduction (vec4n_mul, vec4n_mul_signed for the middle products,
@@ -55,8 +56,10 @@
     at the end: this is exact under the conditions of
     _nmod_poly_karatsuba_one_word. Beyond, for n <= 2^30, the same code
     runs on the longest blocks where it is exact, with reduced levels above
-    them (see _mul_rec_red); otherwise doubles for n < 2^50 (see below).
-    All use machine_vectors.h.
+    them (see _mul_rec_red), and with NEON on 16-bit limbs up to 2^32;
+    otherwise doubles for n < 2^50 (see below). All use machine_vectors.h.
+    With AVX512-IFMA, odd n < 2^52 take 52-bit products on blocks of 32
+    instead, from 2 blocks of 16 (see below and _kara_engine).
 */
 
 #if NMOD_POLY_HAVE_KARATSUBA
@@ -80,7 +83,13 @@ _diff4(const ulong * x, const ulong * y)
 
 /* without this, gcc computes all the products of a leaf first and spills
    them, or keeps the loaded windows in stack temporaries */
-#if defined(__GNUC__)
+#if defined(__GNUC__) && defined(__aarch64__)
+/* a vec4n is a pair of 128-bit registers there */
+# define KARA_BARRIER4(a0, a1, a2, a3) \
+    __asm__ volatile("" : "+w"(a0.e1), "+w"(a0.e2), "+w"(a1.e1), "+w"(a1.e2), \
+                          "+w"(a2.e1), "+w"(a2.e2), "+w"(a3.e1), "+w"(a3.e2) \
+                     : : "memory")
+#elif defined(__GNUC__)
 # define KARA_BARRIER4(a0, a1, a2, a3) \
     __asm__ volatile("" : "+x"(a0), "+x"(a1), "+x"(a2), "+x"(a3) : : "memory")
 #else
@@ -121,6 +130,93 @@ _split_last_block(slong r, slong n, slong l)
 
 /* ---- one word, products ------------------------------------------------ */
 
+#if defined(__aarch64__)
+
+/*
+    NEON: the operands of a leaf are packed to 32-bit lanes and multiplied
+    by lane (umlal, smlal by element), so that no window is loaded or
+    narrowed per product. Product leaf: the pairs (a[2p], a[2p + 1]) for
+    the even rows j of b, (a[2p - 1], a[2p]) for the odd ones (a shifted by
+    one lane), 136 multiply-accumulates for 256 products; middle-product
+    leaf: the same two layouts of a[0 .. 30], 128.
+*/
+
+/* a[0 .. 3] to 32-bit lanes */
+FLINT_FORCE_INLINE uint32x4_t
+_neon_pack4(const ulong * a)
+{
+    return vuzp1q_u32(vreinterpretq_u32_u64(vld1q_u64((const uint64_t *) a)),
+                      vreinterpretq_u32_u64(vld1q_u64((const uint64_t *) a + 2)));
+}
+
+/* acc += pair p of V[0 .. 3] (two lanes each) times lane L of B */
+#define NEON_PAIR_U(acc, V, p, B, L) \
+    acc = ((p) & 1) ? vmlal_high_laneq_u32(acc, V[(p) / 2], B, L) \
+                    : vmlal_laneq_u32(acc, vget_low_u32(V[(p) / 2]), B, L)
+
+#define NEON_ROW_EVEN(j) \
+    { \
+        const int jh = (j) / 2; \
+        NEON_PAIR_U(c[jh + 0], A, 0, B[(j) / 4], (j) % 4); \
+        NEON_PAIR_U(c[jh + 1], A, 1, B[(j) / 4], (j) % 4); \
+        NEON_PAIR_U(c[jh + 2], A, 2, B[(j) / 4], (j) % 4); \
+        NEON_PAIR_U(c[jh + 3], A, 3, B[(j) / 4], (j) % 4); \
+        NEON_PAIR_U(c[jh + 4], A, 4, B[(j) / 4], (j) % 4); \
+        NEON_PAIR_U(c[jh + 5], A, 5, B[(j) / 4], (j) % 4); \
+        NEON_PAIR_U(c[jh + 6], A, 6, B[(j) / 4], (j) % 4); \
+        NEON_PAIR_U(c[jh + 7], A, 7, B[(j) / 4], (j) % 4); \
+    }
+
+#define NEON_ROW_ODD(j) \
+    { \
+        const int jh = ((j) - 1) / 2; \
+        NEON_PAIR_U(c[jh + 0], S, 0, B[(j) / 4], (j) % 4); \
+        NEON_PAIR_U(c[jh + 1], S, 1, B[(j) / 4], (j) % 4); \
+        NEON_PAIR_U(c[jh + 2], S, 2, B[(j) / 4], (j) % 4); \
+        NEON_PAIR_U(c[jh + 3], S, 3, B[(j) / 4], (j) % 4); \
+        NEON_PAIR_U(c[jh + 4], S, 4, B[(j) / 4], (j) % 4); \
+        NEON_PAIR_U(c[jh + 5], S, 5, B[(j) / 4], (j) % 4); \
+        NEON_PAIR_U(c[jh + 6], S, 6, B[(j) / 4], (j) % 4); \
+        NEON_PAIR_U(c[jh + 7], S, 7, B[(j) / 4], (j) % 4); \
+        NEON_PAIR_U(c[jh + 8], S, 8, B[(j) / 4], (j) % 4); \
+    }
+
+/* acc[t] = coefficients 4t to 4t + 3 of a[0..15] b[0..15], for t < 8 */
+FLINT_FORCE_INLINE void
+_leaf_mul_acc(vec4n * acc, const ulong * a, const ulong * b)
+{
+    const uint32x4_t Z = vdupq_n_u32(0);
+    uint32x4_t A[4], S[5], B[4];
+    uint64x2_t c[16];
+    int t;
+
+    for (t = 0; t < 4; t++)
+    {
+        A[t] = _neon_pack4(a + 4 * t);
+        B[t] = _neon_pack4(b + 4 * t);
+    }
+    S[0] = vextq_u32(Z, A[0], 3);
+    S[1] = vextq_u32(A[0], A[1], 3);
+    S[2] = vextq_u32(A[1], A[2], 3);
+    S[3] = vextq_u32(A[2], A[3], 3);
+    S[4] = vextq_u32(A[3], Z, 3);
+    for (t = 0; t < 16; t++)
+        c[t] = vdupq_n_u64(0);
+
+    NEON_ROW_EVEN(0) NEON_ROW_ODD(1) NEON_ROW_EVEN(2) NEON_ROW_ODD(3)
+    NEON_ROW_EVEN(4) NEON_ROW_ODD(5) NEON_ROW_EVEN(6) NEON_ROW_ODD(7)
+    NEON_ROW_EVEN(8) NEON_ROW_ODD(9) NEON_ROW_EVEN(10) NEON_ROW_ODD(11)
+    NEON_ROW_EVEN(12) NEON_ROW_ODD(13) NEON_ROW_EVEN(14) NEON_ROW_ODD(15)
+
+    for (t = 0; t < 8; t++)
+    {
+        acc[t].e1 = c[2 * t];
+        acc[t].e2 = c[2 * t + 1];
+    }
+}
+
+#else
+
 /* acc[t] = coefficients 4t to 4t + 3 of a[0..15] b[0..15], for t < 8; a is
    a block of a gapped operand */
 #define KARA_MUL_T(t, j, acc) \
@@ -154,6 +250,8 @@ _leaf_mul_acc(vec4n * acc, const ulong * a, const ulong * b)
     acc[0] = a0; acc[1] = a1; acc[2] = a2; acc[3] = a3;
     acc[4] = a4; acc[5] = a5; acc[6] = a6; acc[7] = a7;
 }
+
+#endif
 
 /* c[0..31] = a[0..15] b[0..15] (c[31] = 0), c 32-byte aligned */
 FLINT_FORCE_INLINE void
@@ -298,18 +396,22 @@ _mul_combine(ulong * c, const ulong * p1, slong h, slong l)
     }
 }
 
-/* gapped block s = x + y mod n, x and y in [0, n), n <= 2^31 */
+/* gapped block s = x + y mod n, x and y in [0, n), n <= 2^31, or any n
+   if lim */
 FLINT_FORCE_INLINE void
-_gap_add16_red(ulong * s, const ulong * x, const ulong * y, vec4n N)
+_gap_add16_red(ulong * s, const ulong * x, const ulong * y, vec4n N, int lim)
 {
     const vec4n z = vec4n_zero();
     int i;
 
     vec4n_store_aligned(s - 4, z);
     for (i = 0; i < 16; i += 4)
-        vec4n_store_aligned(s + i,
-                vec4n_addmod_31(vec4n_load_aligned(x + i),
-                                vec4n_load_aligned(y + i), N));
+    {
+        vec4n u = vec4n_load_aligned(x + i), v = vec4n_load_aligned(y + i);
+
+        vec4n_store_aligned(s + i, lim ? vec4n_addmod_limited(u, v, N)
+                                       : vec4n_addmod_31(u, v, N));
+    }
     vec4n_store_aligned(s + 16, z);
 }
 
@@ -330,6 +432,8 @@ _mul_level(ulong * c, const ulong * a, const ulong * b, slong n, ulong * scr,
     ulong * sa = scr + 4, * sb = scr + KARA_GLEN(h) + 4;
     ulong * p1 = scr + 2 * KARA_GLEN(h), * rest = p1 + 2 * h;
     vec4n N = red ? vec4n_set_n(mod->n) : vec4n_zero();
+    int lim = NMOD_POLY_HAVE_KARATSUBA_LIMBS && red
+              && mod->n > (UWORD(1) << 31);
     slong k;
 
     for (k = 0; k < hb; k++)
@@ -337,9 +441,9 @@ _mul_level(ulong * c, const ulong * a, const ulong * b, slong n, ulong * scr,
         if (k < lb && red)
         {
             _gap_add16_red(sa + KARA_GS * k, a + KARA_GS * k,
-                           a + KARA_GS * (k + hb), N);
+                           a + KARA_GS * (k + hb), N, lim);
             _gap_add16_red(sb + KARA_GS * k, b + KARA_GS * k,
-                           b + KARA_GS * (k + hb), N);
+                           b + KARA_GS * (k + hb), N, lim);
         }
         else if (k < lb)
         {
@@ -401,13 +505,23 @@ _mul_rec(ulong * c, const ulong * a, const ulong * b, slong n, ulong * scr)
     product, or of len2 / N + 2 for a middle product by blocks of N
     outputs, stays below 2^61, and a multiple of n of at least 2^62 added
     makes it nonnegative for the final reduction (_kara_reduce_signed).
+
+    With NEON (NMOD_POLY_HAVE_KARATSUBA_LIMBS), they go on for n < 2^32
+    (products) and n < 2^31 (middle products, whose leaves multiply signed
+    32-bit lanes), with nodes on 16-bit limbs of the second operand:
+    a b = a b0 + 2^16 a b1 for b = b0 + 2^16 b1, each product exact in one
+    word as long as the sums of a stay below 2^32 (2^31) (_limb_node_ok):
+    nodes of 32 coefficients for products with n <= 2^31, of 16 otherwise.
+    Their outputs, below 2n < 2^33, grow as above, and the entry takes
+    these levels for at most 2^14 coefficients.
 */
 
-/* as _mul_rec_scratch, the splits going down to 16 (32 may be split) */
+/* as _mul_rec_scratch, the splits going down to 16 (32 may be split), and
+   with limbs room for a node of at most 32 */
 static slong
 _mul_rec_red_scratch(slong n)
 {
-    slong s = 0, h;
+    slong s = NMOD_POLY_HAVE_KARATSUBA_LIMBS ? 2 * KARA_GLEN(32) + 64 : 0, h;
 
     while (n > 16)
     {
@@ -418,6 +532,51 @@ _mul_rec_red_scratch(slong n)
 
     return s;
 }
+
+#if NMOD_POLY_HAVE_KARATSUBA_LIMBS
+
+/* whether a node of len <= 32 coefficients on 16-bit limbs is exact: the
+   sums of a below 2^32 (2^31 for middle products), as in
+   _nmod_poly_karatsuba_one_word; the outputs stay below 2^53 */
+FLINT_FORCE_INLINE int
+_limb_node_ok(ulong n, slong len, int mid)
+{
+    slong d = FLINT_BIT_COUNT((len + 15) / 16 - 1);
+
+    return n <= ((UWORD(1) << (mid ? 31 : 32)) >> d);
+}
+
+/* the node of a product (b gapped): a b = a b0 + 2^16 a b1, both exact,
+   reduced lazily */
+static void
+_mul_node_limbs(ulong * c, const ulong * a, const ulong * b, slong n,
+                ulong * scr, const nmod_t * mod)
+{
+    slong G = KARA_GLEN(n), i;
+    ulong * b0 = scr, * b1 = scr + G, * t = b1 + G;
+    const ulong * bg = b - 4;
+    const vec4n M16 = vec4n_set_n(0xffff);
+
+    FLINT_ASSERT(n <= 32);
+
+    for (i = 0; i < G; i += 4)
+    {
+        vec4n x = vec4n_load_aligned(bg + i);
+
+        vec4n_store_aligned(b0 + i, vec4n_bit_and(x, M16));
+        vec4n_store_aligned(b1 + i, vec4n_bit_shift_right(x, 16));
+    }
+    _mul_rec(c, a, b0 + 4, n, NULL);
+    _mul_rec(t, a, b1 + 4, n, NULL);
+    _nmod_vec_reduce_lazy(c, c, 2 * n, *mod);
+    _nmod_vec_reduce_lazy(t, t, 2 * n, *mod);
+    for (i = 0; i < 2 * n; i += 4)
+        vec4n_store_aligned(c + i, vec4n_add(vec4n_load_aligned(c + i),
+                vec4n_bit_shift_left(vec4n_load_aligned(t + i), 16)));
+    _nmod_vec_reduce_lazy(c, c, 2 * n, *mod);
+}
+
+#endif
 
 /* as _mul_rec, operands in [0, n), outputs congruent to a b modulo n,
    signed (see above) */
@@ -430,15 +589,24 @@ _mul_rec_red(ulong * c, const ulong * a, const ulong * b, slong n,
         _mul_rec(c, a, b, n, scr);
         _nmod_vec_reduce_lazy(c, c, 2 * n, *mod);
     }
+#if NMOD_POLY_HAVE_KARATSUBA_LIMBS
+    else if (mod->n > (UWORD(1) << 30) && _limb_node_ok(mod->n, n, 0))
+        _mul_node_limbs(c, a, b, n, scr, mod);
+#endif
     else
         _mul_level(c, a, b, n, scr, mod, 1);
 }
 
-/* whether the entry takes the reduced levels (see above) */
+/* whether the entry takes the reduced levels (see above) for a shorter
+   operand of len2 coefficients */
 FLINT_FORCE_INLINE int
-_kara_reduced_ok(ulong n, slong len2)
+_kara_reduced_ok(ulong n, slong len2, int mid)
 {
-    return n <= (UWORD(1) << 30) && len2 <= (WORD(1) << 17);
+    if (n <= (UWORD(1) << 30))
+        return len2 <= (WORD(1) << 17);
+
+    return NMOD_POLY_HAVE_KARATSUBA_LIMBS && n < (UWORD(1) << (mid ? 31 : 32))
+        && len2 <= (WORD(1) << 14);
 }
 
 /* the signed outputs of the reduced levels to [0, n): a multiple of n of at
@@ -506,6 +674,83 @@ _mul_raw(ulong * out, const ulong * a, slong len1, const ulong * b, slong len2,
 /* MP(a, b) for n coefficients: r[k] = sum_{i < n} a[k + n - 1 - i] b[i] for
    k < n, a having 2n - 1 coefficients */
 
+#if defined(__aarch64__)
+
+#define NEON_PAIR_S(acc, V, p, B, L) \
+    acc = ((p) & 1) ? vmlal_high_laneq_s32(acc, V[(p) / 2], B, L) \
+                    : vmlal_laneq_s32(acc, vget_low_s32(V[(p) / 2]), B, L)
+
+/* outputs 2t, 2t + 1 take a[15 - i + 2t], a[16 - i + 2t]: pair
+   (15 - i) / 2 + t of P for odd i, pair (16 - i) / 2 + t of S for even i */
+#define NEON_MID_I(i) \
+    { \
+        const int q0 = ((i) & 1) ? (15 - (i)) / 2 : (16 - (i)) / 2; \
+        if ((i) & 1) \
+        { \
+            NEON_PAIR_S(r[0], P, q0 + 0, B[(i) / 4], (i) % 4); \
+            NEON_PAIR_S(r[1], P, q0 + 1, B[(i) / 4], (i) % 4); \
+            NEON_PAIR_S(r[2], P, q0 + 2, B[(i) / 4], (i) % 4); \
+            NEON_PAIR_S(r[3], P, q0 + 3, B[(i) / 4], (i) % 4); \
+            NEON_PAIR_S(r[4], P, q0 + 4, B[(i) / 4], (i) % 4); \
+            NEON_PAIR_S(r[5], P, q0 + 5, B[(i) / 4], (i) % 4); \
+            NEON_PAIR_S(r[6], P, q0 + 6, B[(i) / 4], (i) % 4); \
+            NEON_PAIR_S(r[7], P, q0 + 7, B[(i) / 4], (i) % 4); \
+        } \
+        else \
+        { \
+            NEON_PAIR_S(r[0], S, q0 + 0, B[(i) / 4], (i) % 4); \
+            NEON_PAIR_S(r[1], S, q0 + 1, B[(i) / 4], (i) % 4); \
+            NEON_PAIR_S(r[2], S, q0 + 2, B[(i) / 4], (i) % 4); \
+            NEON_PAIR_S(r[3], S, q0 + 3, B[(i) / 4], (i) % 4); \
+            NEON_PAIR_S(r[4], S, q0 + 4, B[(i) / 4], (i) % 4); \
+            NEON_PAIR_S(r[5], S, q0 + 5, B[(i) / 4], (i) % 4); \
+            NEON_PAIR_S(r[6], S, q0 + 6, B[(i) / 4], (i) % 4); \
+            NEON_PAIR_S(r[7], S, q0 + 7, B[(i) / 4], (i) % 4); \
+        } \
+    }
+
+/* acc[t] += coefficients 4t to 4t + 3 of MP(a, b) for 16 coefficients,
+   t < 4; the operands are signed, below 2^31 in absolute value, stored in
+   words in two's complement (their low 32 bits are packed) */
+FLINT_FORCE_INLINE void
+_leaf_mid_acc(vec4n * acc, const ulong * a, const ulong * b)
+{
+    int32x4_t P[8], S[8], B[4];
+    int64x2_t r[8];
+    int t;
+
+    /* a[0 .. 30] in P (P[7] = (a28, a29, a30, 0)); S[k] = a[4k - 1 .. 4k + 2]
+       (a[-1] = 0) */
+    for (t = 0; t < 7; t++)
+        P[t] = vreinterpretq_s32_u32(_neon_pack4(a + 4 * t));
+    P[7] = vreinterpretq_s32_u32(vuzp1q_u32(
+            vreinterpretq_u32_u64(vld1q_u64((const uint64_t *) a + 28)),
+            vreinterpretq_u32_u64(vsetq_lane_u64(a[30], vdupq_n_u64(0), 0))));
+    S[0] = vextq_s32(vdupq_n_s32(0), P[0], 3);
+    for (t = 1; t < 8; t++)
+        S[t] = vextq_s32(P[t - 1], P[t], 3);
+    for (t = 0; t < 4; t++)
+        B[t] = vreinterpretq_s32_u32(_neon_pack4(b + 4 * t));
+    for (t = 0; t < 4; t++)
+    {
+        r[2 * t] = vreinterpretq_s64_u64(acc[t].e1);
+        r[2 * t + 1] = vreinterpretq_s64_u64(acc[t].e2);
+    }
+
+    NEON_MID_I(0) NEON_MID_I(1) NEON_MID_I(2) NEON_MID_I(3)
+    NEON_MID_I(4) NEON_MID_I(5) NEON_MID_I(6) NEON_MID_I(7)
+    NEON_MID_I(8) NEON_MID_I(9) NEON_MID_I(10) NEON_MID_I(11)
+    NEON_MID_I(12) NEON_MID_I(13) NEON_MID_I(14) NEON_MID_I(15)
+
+    for (t = 0; t < 4; t++)
+    {
+        acc[t].e1 = vreinterpretq_u64_s64(r[2 * t]);
+        acc[t].e2 = vreinterpretq_u64_s64(r[2 * t + 1]);
+    }
+}
+
+#else
+
 /* acc[t] += coefficients 4t to 4t + 3 of MP(a, b) for 16 coefficients,
    t < 4; the operands are signed, below 2^31 in absolute value, stored in
    words in two's complement (vec4n_mul_signed reads their low 32 bits) */
@@ -533,6 +778,8 @@ _leaf_mid_acc(vec4n * acc, const ulong * a, const ulong * b)
 
     acc[0] = a0; acc[1] = a1; acc[2] = a2; acc[3] = a3;
 }
+
+#endif
 
 FLINT_FORCE_INLINE void
 _leaf_mid(ulong * r, const ulong * a, const ulong * b)
@@ -1106,10 +1353,616 @@ fp50_mul(nn_ptr res, nn_srcptr a, slong len1, nn_srcptr b, slong len2,
 
 #endif
 
+/* ---- IFMA (n odd, 2^11 <= n < 2^52) ------------------------------------ */
+
+#if NMOD_POLY_HAVE_IFMA
+
+#include "impl_ifma.h"
+
+/*
+    With AVX512-IFMA, for n odd with 2^11 <= n < 2^52, the recursion works
+    on blocks of 32 coefficients, split as in _mul_rec (h = 32 ceil(m/2)
+    for m blocks), without gaps: the product leaf reads the edges of its
+    blocks with masked loads. A value V = lo + 2^52 hi is kept in two
+    planes of signed words, by vectors of 8 outputs: lo at c + 16 t and hi
+    at c + 16 t + 8 for the outputs 8 t to 8 t + 7 (2 words per output).
+
+    Leaves. A product leaf, 32 x 32 coefficients: for each shift s < 8,
+    the vectors a[8v - s .. 8v - s + 7] (v <= 4, masked at both ends) times
+    b[8u + s] (u < 4) go to the outputs of vector u + v, 156 products of
+    vectors, 312 IFMA (lo and hi). A middle-product leaf, 32 outputs of 63
+    by 32 coefficients: for each shift s < 8, the vectors
+    a[31 - s + 8w ..] (-3 <= w <= 3) times b[8q + s] (q < 4) go to the
+    outputs of vector q + w, 128 products of vectors, 256 IFMA. For
+    n < 2^26 the operands of the leaves stay below 2^26, so that their
+    products fit in 52 bits: the leaves run IFMA lo only, lo then holding
+    sums below 2^57 (and hi zero).
+
+    Sums. The operand sums are exact while they stay below 2^52 (2^26 for
+    the leaves in lo only), else reduced modulo n (min(s, s - n)); the
+    differences of the middle products are always reduced. The
+    combinations run on both planes, lo renormalized to [0, 2^52) with its
+    carry in hi.
+
+    Bounds. With d levels above the leaves |V| < 32 4^d n^2, and two planes
+    keep |hi| < 2^61 for the REDC while 64 4^d (n - 1)^2 < 2^113 (also for
+    the sum of two overlapping blocks of an unbalanced product). Beyond,
+    the outputs of the nodes, the longest blocks where this holds
+    (_ifk_node), are reduced to [0, n) by REDC, and the levels above run on
+    one plane as the reduced levels of one word: sums modulo n, the
+    combinations on signed words, which stay below 2^61 for at most 4
+    levels (_kara_ifma_ok).
+
+    The operand b is multiplied by 2^104 mod n first, so that the REDC of
+    the outputs (redc52_2_signed) or of the nodes gives the product modulo
+    n.
+*/
+
+#define KARA_PAD32(n) (((n) + 31) & ~WORD(31))
+
+typedef struct
+{
+    __m512i p;              /* n in each lane */
+    slong node;             /* the longest blocks in two planes */
+    int exact;              /* the operand sums exact within the nodes */
+    int lo_only;            /* the leaves in IFMA lo only */
+    redc52_consts rc;
+    const nmod_t * mod;
+}
+ifk_ctx;
+
+/* the nodes: 32 2^d for the largest d <= 15 with 64 4^d (n - 1)^2 < 2^113
+   (at least 64 for n < 2^52) */
+static slong
+_ifk_node(ulong n)
+{
+    ulong hi, lo;
+    slong bits;
+
+    umul_ppmm(hi, lo, n - 1, n - 1);
+    bits = (hi != 0) ? FLINT_BITS + FLINT_BIT_COUNT(hi) : FLINT_BIT_COUNT(lo);
+
+    /* (n - 1)^2 < 2^bits <= 2^(107 - 2d) */
+    return WORD(32) << FLINT_MIN((107 - bits) / 2, 15);
+}
+
+/* whether the IFMA code takes n and blocks of len coefficients: n odd,
+   2^11 <= n < 2^52 (redc52_2_signed), at most 4 levels above the nodes */
+static int
+_kara_ifma_ok(ulong n, slong len)
+{
+    return (n & 1) && n >= (UWORD(1) << 11) && n < (UWORD(1) << 52)
+        && KARA_PAD32(len) <= 16 * _ifk_node(n);
+}
+
+/* for blocks of N coefficients */
+static void
+_ifk_init(ifk_ctx * C, slong N, const nmod_t * mod)
+{
+    slong d;
+
+    C->p = _mm512_set1_epi64(mod->n);
+    C->node = _ifk_node(mod->n);
+    C->lo_only = (mod->n < (UWORD(1) << 26));
+    /* the levels in two planes; (n - 1) 2^d < 2^54 by _ifk_node */
+    d = FLINT_BIT_COUNT(FLINT_MIN(N, C->node) / 32 - 1);
+    C->exact = (((mod->n - 1) << d) >> (C->lo_only ? 26 : 52)) == 0;
+    redc52_consts_init(&C->rc, mod->n);
+    C->mod = mod;
+}
+
+/* lo += the low 52 bits of the products x y, and hi += their high 52 bits
+   unless lo_only */
+#define IFK_FMA(lo, hi, x, y) \
+    do { \
+        (lo) = IFMA_LO((lo), (x), (y)); \
+        if (!lo_only) \
+            (hi) = IFMA_HI((hi), (x), (y)); \
+    } while (0)
+
+#define IFK_MUL_U(u, s) \
+    do { \
+        B = _mm512_set1_epi64(b[8 * (u) + (s)]); \
+        IFK_FMA(lo[(u) + 0], hi[(u) + 0], A[0], B); \
+        IFK_FMA(lo[(u) + 1], hi[(u) + 1], A[1], B); \
+        IFK_FMA(lo[(u) + 2], hi[(u) + 2], A[2], B); \
+        IFK_FMA(lo[(u) + 3], hi[(u) + 3], A[3], B); \
+        if ((s) > 0) \
+            IFK_FMA(lo[(u) + 4], hi[(u) + 4], A[4], B); \
+    } while (0)
+
+#define IFK_MUL_S(s) \
+    do { \
+        A[0] = _mm512_maskz_loadu_epi64((__mmask8) (0xff << (s)), a - (s)); \
+        A[1] = _mm512_loadu_si512(a + 8 - (s)); \
+        A[2] = _mm512_loadu_si512(a + 16 - (s)); \
+        A[3] = _mm512_loadu_si512(a + 24 - (s)); \
+        A[4] = _mm512_maskz_loadu_epi64((__mmask8) ((1 << (s)) - 1), \
+                                        a + 32 - (s)); \
+        IFK_MUL_U(0, s); \
+        IFK_MUL_U(1, s); \
+        IFK_MUL_U(2, s); \
+        IFK_MUL_U(3, s); \
+    } while (0)
+
+/* the planes of c[0 .. 63] = a[0 .. 31] b[0 .. 31] (c[63] = 0); the masked
+   loads start up to 7 words before a */
+FLINT_FORCE_INLINE void
+_ifk_leaf_mul(ulong * c, const ulong * a, const ulong * b, int lo_only)
+{
+    __m512i lo[8], hi[8], A[5], B;
+    int t;
+
+    for (t = 0; t < 8; t++)
+        lo[t] = hi[t] = _mm512_setzero_si512();
+
+    IFK_MUL_S(0); IFK_MUL_S(1); IFK_MUL_S(2); IFK_MUL_S(3);
+    IFK_MUL_S(4); IFK_MUL_S(5); IFK_MUL_S(6); IFK_MUL_S(7);
+
+    for (t = 0; t < 8; t++)
+    {
+        _mm512_store_si512(c + 16 * t, lo[t]);
+        _mm512_store_si512(c + 16 * t + 8, hi[t]);
+    }
+}
+
+static void
+ifk_leaf_mul(ulong * c, const ulong * a, const ulong * b)
+{
+    _ifk_leaf_mul(c, a, b, 0);
+}
+
+static void
+ifk_leaf_mul_lo(ulong * c, const ulong * a, const ulong * b)
+{
+    _ifk_leaf_mul(c, a, b, 1);
+}
+
+#define IFK_MID_Q(q, s) \
+    do { \
+        B = _mm512_set1_epi64(b[8 * (q) + (s)]); \
+        IFK_FMA(lo[0], hi[0], W[3 - (q)], B); \
+        IFK_FMA(lo[1], hi[1], W[4 - (q)], B); \
+        IFK_FMA(lo[2], hi[2], W[5 - (q)], B); \
+        IFK_FMA(lo[3], hi[3], W[6 - (q)], B); \
+    } while (0)
+
+#define IFK_MID_S(s) \
+    do { \
+        W[0] = _mm512_loadu_si512(a + 7 - (s)); \
+        W[1] = _mm512_loadu_si512(a + 15 - (s)); \
+        W[2] = _mm512_loadu_si512(a + 23 - (s)); \
+        W[3] = _mm512_loadu_si512(a + 31 - (s)); \
+        W[4] = _mm512_loadu_si512(a + 39 - (s)); \
+        W[5] = _mm512_loadu_si512(a + 47 - (s)); \
+        W[6] = _mm512_loadu_si512(a + 55 - (s)); \
+        IFK_MID_Q(0, s); \
+        IFK_MID_Q(1, s); \
+        IFK_MID_Q(2, s); \
+        IFK_MID_Q(3, s); \
+    } while (0)
+
+/* the planes of r[0 .. 31] = MP(a[0 .. 62], b[0 .. 31]), r[k] the sum of
+   a[31 + k - i] b[i] for i < 32; the window loads are written out: as a
+   loop, gcc makes them a copy to the stack by 256-bit moves for some
+   targets (icelake, tigerlake), and the 512-bit loads that follow stall */
+FLINT_FORCE_INLINE void
+_ifk_leaf_mid(ulong * r, const ulong * a, const ulong * b, int lo_only)
+{
+    __m512i lo[4], hi[4], W[7], B;
+    int t;
+
+    for (t = 0; t < 4; t++)
+        lo[t] = hi[t] = _mm512_setzero_si512();
+
+    IFK_MID_S(0); IFK_MID_S(1); IFK_MID_S(2); IFK_MID_S(3);
+    IFK_MID_S(4); IFK_MID_S(5); IFK_MID_S(6); IFK_MID_S(7);
+
+    for (t = 0; t < 4; t++)
+    {
+        _mm512_store_si512(r + 16 * t, lo[t]);
+        _mm512_store_si512(r + 16 * t + 8, hi[t]);
+    }
+}
+
+static void
+ifk_leaf_mid(ulong * r, const ulong * a, const ulong * b)
+{
+    _ifk_leaf_mid(r, a, b, 0);
+}
+
+static void
+ifk_leaf_mid_lo(ulong * r, const ulong * a, const ulong * b)
+{
+    _ifk_leaf_mid(r, a, b, 1);
+}
+
+/* lo to [0, 2^52), its carry added to hi */
+FLINT_FORCE_INLINE void
+_ifk_renorm(__m512i * lo, __m512i * hi)
+{
+    *hi = _mm512_add_epi64(*hi, _mm512_srai_epi64(*lo, 52));
+    *lo = _mm512_and_si512(*lo, _mm512_set1_epi64((UWORD(1) << 52) - 1));
+}
+
+/* res[i] for i < len: the REDC of the planes of w, w 64-byte aligned */
+static void
+_ifk_redc(nn_ptr res, const ulong * w, slong len, const ifk_ctx * C)
+{
+    slong i;
+
+    for (i = 0; i < len; i += 8)
+    {
+        __m512i v = redc52_2_signed(_mm512_load_si512(w + 2 * i),
+                                    _mm512_load_si512(w + 2 * i + 8), &C->rc);
+
+        if (i + 8 <= len)
+            _mm512_storeu_si512(res + i, v);
+        else
+            _mm512_mask_storeu_epi64(res + i,
+                                     (__mmask8) ((1 << (len - i)) - 1), v);
+    }
+}
+
+/* d[i] = x[i] + y[i] for i < len, reduced modulo n if red (x, y < n) */
+FLINT_FORCE_INLINE void
+_ifk_add(ulong * d, const ulong * x, const ulong * y, slong len,
+         const ifk_ctx * C, int red)
+{
+    slong i;
+    __m512i s;
+
+    for (i = 0; i + 8 <= len; i += 8)
+    {
+        s = _mm512_add_epi64(_mm512_loadu_si512(x + i),
+                             _mm512_loadu_si512(y + i));
+        if (red)
+            s = _mm512_min_epu64(s, _mm512_sub_epi64(s, C->p));
+        _mm512_storeu_si512(d + i, s);
+    }
+    if (i < len)
+    {
+        __mmask8 k = (__mmask8) ((1 << (len - i)) - 1);
+
+        s = _mm512_add_epi64(_mm512_maskz_loadu_epi64(k, x + i),
+                             _mm512_maskz_loadu_epi64(k, y + i));
+        if (red)
+            s = _mm512_min_epu64(s, _mm512_sub_epi64(s, C->p));
+        _mm512_mask_storeu_epi64(d + i, k, s);
+    }
+}
+
+/* d[i] = x[i] - y[i] mod n for i < len, then d[i] = x[i] up to len2
+   (multiples of 8; x, y < n) */
+FLINT_FORCE_INLINE void
+_ifk_sub(ulong * d, const ulong * x, const ulong * y, slong len, slong len2,
+         const ifk_ctx * C)
+{
+    slong i;
+
+    for (i = 0; i < len; i += 8)
+    {
+        __m512i t = _mm512_sub_epi64(_mm512_loadu_si512(x + i),
+                                     _mm512_loadu_si512(y + i));
+
+        _mm512_storeu_si512(d + i,
+                            _mm512_min_epu64(t, _mm512_add_epi64(t, C->p)));
+    }
+    for ( ; i < len2; i += 8)
+        _mm512_storeu_si512(d + i, _mm512_loadu_si512(x + i));
+}
+
+/* _mul_combine on the planes of c and p1 (see _ifk_mul_level), the
+   outputs it writes renormalized */
+FLINT_FORCE_INLINE void
+_ifk_combine(ulong * c, const ulong * p1, slong h, slong l)
+{
+    slong i, e = 2 * l - h;
+
+    for (i = 0; i < h; i += 8)
+    {
+        const ulong * pu = c + 2 * i, * px = c + 2 * h + 2 * i;
+        const ulong * py = c + 4 * h + 2 * i, * pv = c + 6 * h + 2 * i;
+        const ulong * q0 = p1 + 2 * i, * q1 = p1 + 2 * h + 2 * i;
+        __m512i ul = _mm512_load_si512(pu), uh = _mm512_load_si512(pu + 8);
+        __m512i xl = _mm512_load_si512(px), xh = _mm512_load_si512(px + 8);
+        __m512i yl = _mm512_load_si512(py), yh = _mm512_load_si512(py + 8);
+        __m512i vl = _mm512_setzero_si512(), vh = vl, rl, rh, sl, sh;
+
+        if (i < e)
+        {
+            vl = _mm512_load_si512(pv);
+            vh = _mm512_load_si512(pv + 8);
+        }
+
+        rl = _mm512_sub_epi64(_mm512_add_epi64(xl, _mm512_load_si512(q0)),
+                              _mm512_add_epi64(ul, yl));
+        rh = _mm512_sub_epi64(_mm512_add_epi64(xh, _mm512_load_si512(q0 + 8)),
+                              _mm512_add_epi64(uh, yh));
+        sl = _mm512_sub_epi64(_mm512_add_epi64(yl, _mm512_load_si512(q1)),
+                              _mm512_add_epi64(xl, vl));
+        sh = _mm512_sub_epi64(_mm512_add_epi64(yh, _mm512_load_si512(q1 + 8)),
+                              _mm512_add_epi64(xh, vh));
+        _ifk_renorm(&rl, &rh);
+        _ifk_renorm(&sl, &sh);
+        _mm512_store_si512(c + 2 * h + 2 * i, rl);
+        _mm512_store_si512(c + 2 * h + 2 * i + 8, rh);
+        _mm512_store_si512(c + 4 * h + 2 * i, sl);
+        _mm512_store_si512(c + 4 * h + 2 * i + 8, sh);
+    }
+}
+
+static void ifk_mul_rec(ulong * c, const ulong * a, const ulong * b, slong n,
+                        ulong * scr, const ifk_ctx * C);
+static void ifk_mul_rec1(ulong * c, const ulong * a, const ulong * b,
+                         slong n, ulong * scr, const ifk_ctx * C);
+
+/* one level of ifk_mul_rec (planes = 2) or of ifk_mul_rec1 (planes = 1,
+   the sums reduced, the combination of _mul_combine): with m = n / 32
+   blocks, h = 32 ceil(m/2) and l = n - h, c = P0 + x^h (P1 - P0 - P2)
+   + x^2h P2 for P0 = a0 b0, P2 = a1 b1 and P1 = (a0 + a1)(b0 + b1) */
+FLINT_FORCE_INLINE void
+_ifk_mul_level(ulong * c, const ulong * a, const ulong * b, slong n,
+               ulong * scr, const ifk_ctx * C, int planes)
+{
+    slong m = n / 32, h = 32 * ((m + 1) / 2), l = n - h;
+    ulong * sa = scr, * sb = sa + h, * p1 = sb + h;
+    ulong * rest = p1 + 2 * planes * h;
+    int red = (planes == 1 || !C->exact);
+
+    _ifk_add(sa, a, a + h, l, C, red);
+    _ifk_add(sb, b, b + h, l, C, red);
+    if (l < h)
+    {
+        flint_mpn_copyi(sa + l, a + l, h - l);
+        flint_mpn_copyi(sb + l, b + l, h - l);
+    }
+
+    if (planes == 2)
+    {
+        ifk_mul_rec(c, a, b, h, rest, C);
+        ifk_mul_rec(c + 4 * h, a + h, b + h, l, rest, C);
+        ifk_mul_rec(p1, sa, sb, h, rest, C);
+        _ifk_combine(c, p1, h, l);
+    }
+    else
+    {
+        ifk_mul_rec1(c, a, b, h, rest, C);
+        ifk_mul_rec1(c + 2 * h, a + h, b + h, l, rest, C);
+        ifk_mul_rec1(p1, sa, sb, h, rest, C);
+        _mul_combine(c, p1, h, l);
+    }
+}
+
+/* the planes of c[0 .. 2n - 1] = a b, n a multiple of 32, c and scr
+   64-byte aligned */
+static void
+ifk_mul_rec(ulong * c, const ulong * a, const ulong * b, slong n,
+            ulong * scr, const ifk_ctx * C)
+{
+    if (n == 32)
+    {
+        if (C->lo_only)
+            ifk_leaf_mul_lo(c, a, b);
+        else
+            ifk_leaf_mul(c, a, b);
+    }
+    else
+        _ifk_mul_level(c, a, b, n, scr, C, 2);
+}
+
+/* above the nodes: c[0 .. 2n - 1] congruent to a b modulo n, one plane of
+   signed words, for a, b < n */
+static void
+ifk_mul_rec1(ulong * c, const ulong * a, const ulong * b, slong n,
+             ulong * scr, const ifk_ctx * C)
+{
+    if (n <= C->node)
+    {
+        ifk_mul_rec(scr, a, b, n, scr + 4 * n, C);
+        _ifk_redc(c, scr, 2 * n, C);
+    }
+    else
+        _ifk_mul_level(c, a, b, n, scr, C, 1);
+}
+
+/* the scratch of ifk_mul_rec (one_plane = 0) and ifk_mul_rec1 for blocks
+   of n */
+static slong
+_ifk_mul_scratch(slong n, slong node, int one_plane)
+{
+    slong h;
+
+    if (n <= 32)
+        return 0;
+    if (one_plane && n <= node)
+        return 4 * n + _ifk_mul_scratch(n, node, 0);
+    h = 32 * ((n / 32 + 1) / 2);
+    if (!one_plane)
+        return 6 * h + _ifk_mul_scratch(h, node, 0);
+    return 4 * h + FLINT_MAX(_ifk_mul_scratch(h, node, 1),
+                             _ifk_mul_scratch(n - h, node, 1));
+}
+
+/* the same for the middle products (ifk_mid_rec, ifk_mid_rec1) */
+static slong
+_ifk_mid_scratch(slong n, slong node, int one_plane)
+{
+    slong h;
+
+    if (n <= 32)
+        return 0;
+    if (one_plane && n <= node)
+        return 2 * n + _ifk_mid_scratch(n, node, 0);
+    h = 32 * ((n / 32 + 1) / 2);
+    if (!one_plane)
+        return 7 * h + _ifk_mid_scratch(h, node, 0);
+    return 6 * h + FLINT_MAX(_ifk_mid_scratch(h, node, 1),
+                             _ifk_mid_scratch(n - h, node, 1));
+}
+
+/* the steps of the transposed recursion below, in two planes (planes = 2)
+   or one (above the nodes) */
+
+/* r[i] += beta[i] for i < l, and r[h + i] -= beta[i] for i < h, two
+   planes */
+FLINT_FORCE_INLINE void
+_ifk_mid_beta(ulong * r, const ulong * beta, slong l, slong h)
+{
+    slong i;
+    __m512i lo, hi;
+
+    for (i = 0; i < l; i += 8)
+    {
+        lo = _mm512_add_epi64(_mm512_load_si512(r + 2 * i),
+                              _mm512_load_si512(beta + 2 * i));
+        hi = _mm512_add_epi64(_mm512_load_si512(r + 2 * i + 8),
+                              _mm512_load_si512(beta + 2 * i + 8));
+        _ifk_renorm(&lo, &hi);
+        _mm512_store_si512(r + 2 * i, lo);
+        _mm512_store_si512(r + 2 * i + 8, hi);
+    }
+    for (i = 0; i < h; i += 8)
+    {
+        ulong * s = r + 2 * (h + i);
+
+        lo = _mm512_sub_epi64(_mm512_load_si512(s),
+                              _mm512_load_si512(beta + 2 * i));
+        hi = _mm512_sub_epi64(_mm512_load_si512(s + 8),
+                              _mm512_load_si512(beta + 2 * i + 8));
+        _ifk_renorm(&lo, &hi);
+        _mm512_store_si512(s, lo);
+        _mm512_store_si512(s + 8, hi);
+    }
+}
+
+/* lo[t], hi[t] (t < 4) = the planes of the leaf MP(x, y) */
+FLINT_FORCE_INLINE void
+_ifk_leaf_mid_regs(__m512i * lo, __m512i * hi, const ulong * x,
+                   const ulong * y, const ifk_ctx * C)
+{
+    __m512i w[8];
+    int t;
+
+    if (C->lo_only)
+        ifk_leaf_mid_lo((ulong *) w, x, y);
+    else
+        ifk_leaf_mid((ulong *) w, x, y);
+    for (t = 0; t < 4; t++)
+    {
+        lo[t] = w[2 * t];
+        hi[t] = w[2 * t + 1];
+    }
+}
+
+/* acc (lo, hi) += the leaf (tl, th), renormalized (planes = 2), or
+   acc (lo) += the REDC of the leaf (planes = 1) */
+FLINT_FORCE_INLINE void
+_ifk_acc(__m512i * lo, __m512i * hi, const __m512i * tl, const __m512i * th,
+         const ifk_ctx * C, int planes)
+{
+    int t;
+
+    for (t = 0; t < 4; t++)
+    {
+        if (planes == 2)
+        {
+            lo[t] = _mm512_add_epi64(lo[t], tl[t]);
+            hi[t] = _mm512_add_epi64(hi[t], th[t]);
+            _ifk_renorm(lo + t, hi + t);
+        }
+        else
+            lo[t] = _mm512_add_epi64(lo[t],
+                                     redc52_2_signed(tl[t], th[t], &C->rc));
+    }
+}
+
+/* the four vectors of a row at stride st (8: one plane, 16: two planes),
+   written out for the same reason as the windows of _ifk_leaf_mid */
+#define IFK_LOAD4(v, p, st) \
+    do { \
+        (v)[0] = _mm512_load_si512((p)); \
+        (v)[1] = _mm512_load_si512((p) + (st)); \
+        (v)[2] = _mm512_load_si512((p) + 2 * (st)); \
+        (v)[3] = _mm512_load_si512((p) + 3 * (st)); \
+    } while (0)
+
+#define IFK_STORE4(p, st, v) \
+    do { \
+        _mm512_store_si512((p), (v)[0]); \
+        _mm512_store_si512((p) + (st), (v)[1]); \
+        _mm512_store_si512((p) + 2 * (st), (v)[2]); \
+        _mm512_store_si512((p) + 3 * (st), (v)[3]); \
+    } while (0)
+
+#define IFK_ZERO4(v) \
+    do { \
+        (v)[0] = (v)[1] = (v)[2] = (v)[3] = _mm512_setzero_si512(); \
+    } while (0)
+
+/* r[0 .. 31] = beta[0 .. 31] + MP(x - 32 q, y + 32 q) summed over q < k
+   (as _mid_row_up) */
+FLINT_FORCE_INLINE void
+_ifk_row_up(ulong * r, const ulong * beta, const ulong * x, const ulong * y,
+            slong k, const ifk_ctx * C, int planes)
+{
+    __m512i lo[4], hi[4], tl[4], th[4];
+    slong q;
+
+    IFK_LOAD4(lo, beta, 8 * planes);
+    if (planes == 2)
+        IFK_LOAD4(hi, beta + 8, 16);
+    else
+        IFK_ZERO4(hi);
+    for (q = 0; q < k; q++)
+    {
+        _ifk_leaf_mid_regs(tl, th, x - 32 * q, y + 32 * q, C);
+        _ifk_acc(lo, hi, tl, th, C, planes);
+    }
+    IFK_STORE4(r, 8 * planes, lo);
+    if (planes == 2)
+        IFK_STORE4(r + 8, 16, hi);
+}
+
+/* r[32 q .. 32 q + 31] += MP(x + 32 q, y) - beta[32 q .. 32 q + 31] for
+   q < k (as _mid_row_down) */
+FLINT_FORCE_INLINE void
+_ifk_row_down(ulong * r, const ulong * beta, const ulong * x, const ulong * y,
+              slong k, const ifk_ctx * C, int planes)
+{
+    __m512i lo[4], hi[4], tl[4], th[4];
+    slong q;
+    int t;
+
+    for (q = 0; q < k; q++)
+    {
+        ulong * rq = r + 32 * planes * q;
+        const ulong * bq = beta + 32 * planes * q;
+
+        for (t = 0; t < 4; t++)
+        {
+            lo[t] = _mm512_sub_epi64(_mm512_load_si512(rq + 8 * planes * t),
+                                     _mm512_load_si512(bq + 8 * planes * t));
+            hi[t] = (planes == 2)
+                ? _mm512_sub_epi64(_mm512_load_si512(rq + 16 * t + 8),
+                                   _mm512_load_si512(bq + 16 * t + 8))
+                : _mm512_setzero_si512();
+        }
+        _ifk_leaf_mid_regs(tl, th, x + 32 * q, y, C);
+        _ifk_acc(lo, hi, tl, th, C, planes);
+        IFK_STORE4(rq, 8 * planes, lo);
+        if (planes == 2)
+            IFK_STORE4(rq + 8, 16, hi);
+    }
+}
+
+#endif
+
 /* ---- middle products: the transposed recursion ------------------------- */
 
 /*
-    r[0 .. n - 1] = MP(a, b), n a multiple of 16, scr 32-byte aligned.
+    r[0 .. n - 1] = MP(a, b), n a multiple of the leaf length B (16, or 32
+    with IFMA), scr 64-byte aligned.
 
     With b = b0 + x^h b1, b0 of h and b1 of l coefficients, and the windows
     Y0 = a[l - h ..], Y1 = a[l ..], Y2 = a[n ..] of 2h - 1 coefficients (zero
@@ -1121,25 +1974,33 @@ fp50_mul(nn_ptr res, nn_srcptr a, slong len1, nn_srcptr b, slong len2,
         r[h .. n - 1] = MP(Y1 + Y2, b0) - beta    (first l outputs).
 
     For h = l (an even number of blocks), these are three middle products
-    of size h. For h = l + 16 (an odd number), MP(Y0 + Y1, b1') is a middle
-    product of size l for its first l outputs (on (Y0 + Y1)[16 ..], which
-    does not read Y0 outside a) and a row of l / 16 leaves for the last 16;
+    of size h. For h = l + B (an odd number), MP(Y0 + Y1, b1') is a middle
+    product of size l for its first l outputs (on (Y0 + Y1)[B ..], which
+    does not read Y0 outside a) and a row of l / B leaves for the last B;
     the first l outputs of MP(Y1 + Y2, b0) are a middle product of size l
-    with the first l coefficients of b0 and a row of l / 16 leaves with its
-    last 16.
+    with the first l coefficients of b0 and a row of l / B leaves with its
+    last B.
 
     _mid_level makes one level of this for every engine: one word (words
     modulo 2^64), the reduced levels of one word (sums and differences
     reduced modulo n, the outputs of the leaves of a row reduced lazily
-    before they are added, as their sums would not be exact) and the doubles
-    (reduced after each sum). Their values are 8-byte words, which
-    _mid_level and its steps below take as ulong pointers; the steps of the
-    doubles cast them back.
+    before they are added, as their sums would not be exact), the doubles
+    (reduced after each sum), and IFMA, in two planes up to its nodes and
+    in one plane above them as the reduced levels (the leaves of a row
+    reduced by REDC). Their values are 8-byte words, P per output (P = 2
+    for two planes), which _mid_level and its steps below take as ulong
+    pointers; the steps of the doubles cast them back.
 */
 
 #define _KARA_ONE_WORD 0
 #define _KARA_DOUBLES 1
 #define _KARA_REDUCED 2
+#define _KARA_IFMA 3        /* two planes */
+#define _KARA_IFMA1 4       /* one plane, above the nodes */
+
+/* the leaf length and the words per output of the engines */
+#define _KARA_LEAF(engine) ((engine) >= _KARA_IFMA ? 32 : 16)
+#define _KARA_PLANES(engine) ((engine) == _KARA_IFMA ? 2 : 1)
 
 static void _mid_rec(ulong * r, const ulong * a, const ulong * b, slong n,
                      ulong * scr);
@@ -1148,6 +2009,12 @@ static void _mid_rec_red(ulong * r, const ulong * a, const ulong * b, slong n,
 #if NMOD_POLY_HAVE_KARATSUBA_FP50
 static void fp50_mid_rec(double * r, const double * a, const double * b,
                          slong n, double * scr, const fp50_ctx * cx);
+#endif
+#if NMOD_POLY_HAVE_IFMA
+static void ifk_mid_rec(ulong * r, const ulong * a, const ulong * b, slong n,
+                        ulong * scr, const ifk_ctx * C);
+static void ifk_mid_rec1(ulong * r, const ulong * a, const ulong * b,
+                         slong n, ulong * scr, const ifk_ctx * C);
 #endif
 
 /* d[i] = x[i] + y[i] for i < len, d aligned */
@@ -1162,6 +2029,15 @@ _mid_add(ulong * d, const ulong * x, const ulong * y, slong len,
     {
         fp50_add((double *) d, (const double *) x, (const double *) y, len,
                  (const fp50_ctx *) ctx);
+        return;
+    }
+#endif
+#if NMOD_POLY_HAVE_IFMA
+    if (engine == _KARA_IFMA || engine == _KARA_IFMA1)
+    {
+        const ifk_ctx * C = ctx;
+
+        _ifk_add(d, x, y, len, C, engine == _KARA_IFMA1 || !C->exact);
         return;
     }
 #endif
@@ -1192,6 +2068,13 @@ _mid_sub(ulong * d, const ulong * x, const ulong * y, slong len, slong len2,
 {
     slong i;
 
+#if NMOD_POLY_HAVE_IFMA
+    if (engine == _KARA_IFMA || engine == _KARA_IFMA1)
+    {
+        _ifk_sub(d, x, y, len, len2, (const ifk_ctx *) ctx);
+        return;
+    }
+#endif
 #if NMOD_POLY_HAVE_KARATSUBA_FP50
     if (engine == _KARA_DOUBLES)
         fp50_sub((double *) d, (const double *) x, (const double *) y, len,
@@ -1219,6 +2102,16 @@ FLINT_FORCE_INLINE void
 _mid_recurse(ulong * r, const ulong * a, const ulong * b, slong n, ulong * scr,
              const void * ctx, int engine)
 {
+#if NMOD_POLY_HAVE_IFMA
+    if (engine == _KARA_IFMA || engine == _KARA_IFMA1)
+    {
+        if (engine == _KARA_IFMA)
+            ifk_mid_rec(r, a, b, n, scr, (const ifk_ctx *) ctx);
+        else
+            ifk_mid_rec1(r, a, b, n, scr, (const ifk_ctx *) ctx);
+        return;
+    }
+#endif
 #if NMOD_POLY_HAVE_KARATSUBA_FP50
     if (engine == _KARA_DOUBLES)
     {
@@ -1233,13 +2126,21 @@ _mid_recurse(ulong * r, const ulong * a, const ulong * b, slong n, ulong * scr,
         _mid_rec(r, a, b, n, scr);
 }
 
-/* r[i] += beta[i] for i < l, and r[h + i] -= beta[i] for i < h if h > 0 */
+/* r[i] += beta[i] for i < l, and r[h + i] -= beta[i] for i < h if h > 0
+   (outputs; one plane but for _KARA_IFMA) */
 FLINT_FORCE_INLINE void
 _mid_beta(ulong * r, const ulong * beta, slong l, slong h, const void * ctx,
           int engine)
 {
     slong i;
 
+#if NMOD_POLY_HAVE_IFMA
+    if (engine == _KARA_IFMA)
+    {
+        _ifk_mid_beta(r, beta, l, h);
+        return;
+    }
+#endif
 #if NMOD_POLY_HAVE_KARATSUBA_FP50
     if (engine == _KARA_DOUBLES)
     {
@@ -1263,16 +2164,61 @@ _mid_beta(ulong * r, const ulong * beta, slong l, slong h, const void * ctx,
         vec4n_store_unaligned(r + h + i, _diff4(r + h + i, beta + i));
 }
 
+#if NMOD_POLY_HAVE_KARATSUBA_LIMBS
+
+/* the node of a middle product: MP(a, b) = MP(a, b0) + 2^16 MP(a, b1),
+   both exact, reduced lazily */
+static void
+_mid_node_limbs(ulong * r, const ulong * a, const ulong * b, slong n,
+                ulong * scr, const nmod_t * mod)
+{
+    ulong * b0 = scr, * b1 = b0 + n, * t = b1 + n;
+    const vec4n M16 = vec4n_set_n(0xffff);
+    slong i;
+
+    FLINT_ASSERT(n <= 32);
+
+    for (i = 0; i < n; i += 4)
+    {
+        vec4n x = vec4n_load_unaligned(b + i);
+
+        vec4n_store_unaligned(b0 + i, vec4n_bit_and(x, M16));
+        vec4n_store_unaligned(b1 + i, vec4n_bit_shift_right(x, 16));
+    }
+    _mid_rec(r, a, b0, n, NULL);
+    _mid_rec(t, a, b1, n, NULL);
+    _nmod_vec_reduce_lazy(r, r, n, *mod);
+    _nmod_vec_reduce_lazy(t, t, n, *mod);
+    for (i = 0; i < n; i += 4)
+        vec4n_store_unaligned(r + i, vec4n_add(vec4n_load_unaligned(r + i),
+                vec4n_bit_shift_left(vec4n_load_unaligned(t + i), 16)));
+    _nmod_vec_reduce_lazy(r, r, n, *mod);
+}
+
+#endif
+
 /* acc[t] += the 16 outputs of a leaf, reduced lazily (reduced levels) */
 FLINT_FORCE_INLINE void
 _leaf_mid_red_acc(vec4n * acc, const ulong * x, const ulong * y,
                   const void * ctx)
 {
+    const nmod_t * mod = ctx;
     ulong w[16];
     int t;
 
-    _leaf_mid(w, x, y);
-    _nmod_vec_reduce_lazy(w, w, 16, *(const nmod_t *) ctx);
+#if NMOD_POLY_HAVE_KARATSUBA_LIMBS
+    if (mod->n > (UWORD(1) << 30))
+    {
+        ulong scr[48];
+
+        _mid_node_limbs(w, x, y, 16, scr, mod);
+    }
+    else
+#endif
+    {
+        _leaf_mid(w, x, y);
+        _nmod_vec_reduce_lazy(w, w, 16, *mod);
+    }
     for (t = 0; t < 4; t++)
         acc[t] = vec4n_add(acc[t], vec4n_load_unaligned(w + 4 * t));
 }
@@ -1286,6 +2232,14 @@ _mid_row_up(ulong * r, const ulong * beta, const ulong * x, const ulong * y,
     slong q;
     int t;
 
+#if NMOD_POLY_HAVE_IFMA
+    if (engine == _KARA_IFMA || engine == _KARA_IFMA1)
+    {
+        _ifk_row_up(r, beta, x, y, k, (const ifk_ctx *) ctx,
+                    _KARA_PLANES(engine));
+        return;
+    }
+#endif
 #if NMOD_POLY_HAVE_KARATSUBA_FP50
     if (engine == _KARA_DOUBLES)
     {
@@ -1328,6 +2282,14 @@ _mid_row_down(ulong * r, const ulong * beta, const ulong * x, const ulong * y,
     slong q;
     int t;
 
+#if NMOD_POLY_HAVE_IFMA
+    if (engine == _KARA_IFMA || engine == _KARA_IFMA1)
+    {
+        _ifk_row_down(r, beta, x, y, k, (const ifk_ctx *) ctx,
+                      _KARA_PLANES(engine));
+        return;
+    }
+#endif
 #if NMOD_POLY_HAVE_KARATSUBA_FP50
     if (engine == _KARA_DOUBLES)
     {
@@ -1365,17 +2327,18 @@ _mid_row_down(ulong * r, const ulong * beta, const ulong * x, const ulong * y,
     }
 }
 
-/* one level of the recursion above, n > 32, scr: 6h words */
+/* one level of the recursion above, n > 2B, scr: (5 + P) h words */
 FLINT_FORCE_INLINE void
 _mid_level(ulong * r, const ulong * a, const ulong * b, slong n, ulong * scr,
            const void * ctx, int engine)
 {
-    slong m = n / 16, h = 16 * ((m + 1) / 2), l = n - h;
+    const slong B = _KARA_LEAF(engine), P = _KARA_PLANES(engine);
+    slong m = n / B, h = B * ((m + 1) / 2), l = n - h;
 
     if (h == l)
     {
         ulong * s1 = scr, * s2 = scr + 2 * h, * db = scr + 4 * h;
-        ulong * beta = db + h, * rest = beta + h;
+        ulong * beta = db + h, * rest = beta + P * h;
 
         _mid_sub(db, b, b + h, h, h, ctx, engine);
         _mid_add(s1, a, a + h, 2 * h - 1, ctx, engine);
@@ -1383,32 +2346,33 @@ _mid_level(ulong * r, const ulong * a, const ulong * b, slong n, ulong * scr,
 
         _mid_recurse(beta, a + h, db, h, rest, ctx, engine);
         _mid_recurse(r, s1, b + h, h, rest, ctx, engine);
-        _mid_recurse(r + h, s2, b, h, rest, ctx, engine);
+        _mid_recurse(r + P * h, s2, b, h, rest, ctx, engine);
 
         _mid_beta(r, beta, h, h, ctx, engine);
     }
     else
     {
-        /* t1 = (Y0 + Y1)[16 ..]: t1[v] = a[v] + a[v + h] for v < 2l + 15;
+        /* t1 = (Y0 + Y1)[B ..]: t1[v] = a[v] + a[v + h] for v < 2l + B - 1;
            s2 = Y1 + Y2: s2[u] = a[l + u] + a[n + u] for u < n - 1 */
-        ulong * db = scr, * beta = db + h, * t1 = beta + h, * s2 = t1 + 2 * h;
-        ulong * rest = s2 + 2 * h;
+        ulong * db = scr, * beta = db + h, * t1 = beta + P * h;
+        ulong * s2 = t1 + 2 * h, * rest = s2 + 2 * h;
         const ulong * b1 = b + h;
 
         _mid_sub(db, b, b1, l, h, ctx, engine);
-        _mid_add(t1, a, a + h, 2 * l + 15, ctx, engine);
+        _mid_add(t1, a, a + h, 2 * l + B - 1, ctx, engine);
         _mid_add(s2, a + l, a + n, n - 1, ctx, engine);
 
         _mid_recurse(beta, a + l, db, h, rest, ctx, engine);
 
         /* r[0 .. l - 1] and r[l .. h - 1] */
         _mid_recurse(r, t1, b1, l, rest, ctx, engine);
-        _mid_row_up(r + l, beta + l, t1 + n - 32, b1, l / 16, ctx, engine);
+        _mid_row_up(r + P * l, beta + P * l, t1 + n - 2 * B, b1, l / B, ctx,
+                    engine);
         _mid_beta(r, beta, l, 0, ctx, engine);
 
         /* r[h .. n - 1] */
-        _mid_recurse(r + h, s2 + 16, b, l, rest, ctx, engine);
-        _mid_row_down(r + h, beta, s2, b + l, l / 16, ctx, engine);
+        _mid_recurse(r + P * h, s2 + B, b, l, rest, ctx, engine);
+        _mid_row_down(r + P * h, beta, s2, b + l, l / B, ctx, engine);
     }
 }
 
@@ -1429,7 +2393,7 @@ _mid_rec(ulong * r, const ulong * a, const ulong * b, slong n, ulong * scr)
 static slong
 _mid_rec_red_scratch(slong n)
 {
-    slong s = 0, h;
+    slong s = NMOD_POLY_HAVE_KARATSUBA_LIMBS ? 3 * 32 : 0, h;
 
     while (n > 16)
     {
@@ -1450,6 +2414,10 @@ _mid_rec_red(ulong * r, const ulong * a, const ulong * b, slong n,
         _mid_rec(r, a, b, n, scr);
         _nmod_vec_reduce_lazy(r, r, n, *mod);
     }
+#if NMOD_POLY_HAVE_KARATSUBA_LIMBS
+    else if (mod->n > (UWORD(1) << 30) && _limb_node_ok(mod->n, n, 1))
+        _mid_node_limbs(r, a, b, n, scr, mod);
+#endif
     else
         _mid_level(r, a, b, n, scr, mod, _KARA_REDUCED);
 }
@@ -1476,6 +2444,41 @@ fp50_mid_rec(double * r, const double * a, const double * b, slong n,
     else
         _mid_level((ulong *) r, (const ulong *) a, (const ulong *) b, n,
                    (ulong *) scr, cx, _KARA_DOUBLES);
+}
+
+#endif
+
+#if NMOD_POLY_HAVE_IFMA
+
+/* IFMA: r[0 .. 2n - 1] = the planes of MP(a, b), n a multiple of 32 */
+static void
+ifk_mid_rec(ulong * r, const ulong * a, const ulong * b, slong n,
+            ulong * scr, const ifk_ctx * C)
+{
+    if (n == 32)
+    {
+        if (C->lo_only)
+            ifk_leaf_mid_lo(r, a, b);
+        else
+            ifk_leaf_mid(r, a, b);
+    }
+    else
+        _mid_level(r, a, b, n, scr, C, _KARA_IFMA);
+}
+
+/* above the nodes: r[0 .. n - 1] congruent to MP(a, b) modulo n, one plane
+   of signed words, for a, b < n */
+static void
+ifk_mid_rec1(ulong * r, const ulong * a, const ulong * b, slong n,
+             ulong * scr, const ifk_ctx * C)
+{
+    if (n <= C->node)
+    {
+        ifk_mid_rec(scr, a, b, n, scr + 2 * n, C);
+        _ifk_redc(r, scr, n, C);
+    }
+    else
+        _mid_level(r, a, b, n, scr, C, _KARA_IFMA1);
 }
 
 #endif
@@ -1678,6 +2681,194 @@ fp50_mulmid(nn_ptr res, nn_srcptr a, slong len1, nn_srcptr b, slong len2,
 
 #endif
 
+#if NMOD_POLY_HAVE_IFMA
+
+/* g[i] = b[i] 2^104 mod n for i < len */
+static void
+_ifk_scale(ulong * g, const ulong * b, slong len, const nmod_t * mod)
+{
+    ulong c = nmod_set_ui(UWORD(1) << 52, *mod);
+
+    _nmod_vec_scalar_mul_nmod(g, b, len, nmod_mul(c, c, *mod), *mod);
+}
+
+/* as _split_last_block, for blocks of 32 */
+static int
+_ifk_split_last_block(slong r, slong n, slong l)
+{
+    slong rp = KARA_PAD32(r);
+
+    if (r <= 0 || rp >= n)
+        return 0;
+    return ((l + rp - 1) / rp) * _leaves(rp / 32) < _leaves(n / 32);
+}
+
+/* res[0 .. nout - 1] = the first nout coefficients of a b mod n, for
+   len1 >= len2 >= 1 and nout <= len1 + len2 - 1 */
+static void
+ifk_mul(nn_ptr res, nn_srcptr a, slong len1, nn_srcptr b, slong len2,
+        slong nout, const nmod_t * mod)
+{
+    ifk_ctx C;
+    slong N = KARA_PAD32(len2), nb = (len1 + N - 1) / N, k0, i, P;
+    ulong * w, * ga, * gb, * out, * p, * scr;
+    TMP_INIT;
+
+    _ifk_init(&C, N, mod);
+    P = (N <= C.node) ? 2 : 1;
+
+    TMP_START;
+    w = KARA_ALIGN64(TMP_ALLOC((2 * N + P * (nb + 1) * N + 2 * P * N + 24
+                                + _ifk_mul_scratch(N, C.node, P == 1))
+                               * sizeof(ulong)));
+    ga = w + 8;     /* the leaves read before a block, masked */
+    gb = ga + N;
+    out = gb + N;
+    p = out + P * (nb + 1) * N;
+    scr = p + 2 * P * N;
+
+    _ifk_scale(gb, b, len2, mod);
+    flint_mpn_zero(gb + len2, N - len2);
+
+    for (k0 = 0; k0 < len1; k0 += N)
+    {
+        slong la = FLINT_MIN(N, len1 - k0);
+        ulong * d = (k0 == 0) ? out : p;
+
+        flint_mpn_copyi(ga, a + k0, la);
+        flint_mpn_zero(ga + la, N - la);
+        if (P == 2)
+            ifk_mul_rec(d, ga, gb, N, scr, &C);
+        else
+            ifk_mul_rec1(d, ga, gb, N, scr, &C);
+
+        /* the first N outputs overlap the previous block */
+        if (k0 != 0)
+        {
+            ulong * o = out + P * k0;
+
+            for (i = 0; i < P * N; i += 8)
+                _mm512_store_si512(o + i, _mm512_add_epi64(
+                        _mm512_load_si512(o + i), _mm512_load_si512(p + i)));
+            for ( ; i < 2 * P * N; i += 8)
+                _mm512_store_si512(o + i, _mm512_load_si512(p + i));
+        }
+    }
+
+    if (P == 2)
+        _ifk_redc(res, out, nout, &C);
+    else
+        _kara_reduce_signed(res, out, nout, mod);
+
+    TMP_END;
+}
+
+/* res[0 .. cnt - 1] = the first cnt outputs of the middle product of one
+   block of N mod n; r, scr scratch */
+static void
+_ifk_mid_block(nn_ptr res, slong cnt, const ulong * x, const ulong * y,
+               slong N, ulong * r, ulong * scr, const ifk_ctx * C)
+{
+    if (N <= C->node)
+    {
+        ifk_mid_rec(r, x, y, N, scr, C);
+        _ifk_redc(res, r, cnt, C);
+    }
+    else
+    {
+        ifk_mid_rec1(r, x, y, N, scr, C);
+        _kara_reduce_signed(res, r, cnt, C->mod);
+    }
+}
+
+/* res[k] = sum_{i < len2} a[nlo + k - i] b[i] mod n for k < m, a zero
+   outside [0, len1) (as fp50_mulmid, each block reduced) */
+static void
+ifk_mulmid(nn_ptr res, nn_srcptr a, slong len1, nn_srcptr b, slong len2,
+           slong nlo, slong m, const nmod_t * mod)
+{
+    ifk_ctx C;
+    slong N = KARA_PAD32(FLINT_MIN(len2, m)), k0, s, st, mdone = m, ns;
+    ulong * w, * x, * y, * r, * scr, * bs;
+    const ulong * xp;
+    nn_ptr extra = NULL, t;
+    TMP_INIT;
+
+    _ifk_init(&C, N, mod);
+    ns = _ifk_mid_scratch(N, C.node, N > C.node);
+
+    TMP_START;
+    w = KARA_ALIGN64(TMP_ALLOC((5 * N + ns + len2 + m + 8) * sizeof(ulong)));
+    x = w;
+    y = x + 2 * N;
+    r = y + N;
+    scr = r + 2 * N;
+    bs = scr + ns;
+    t = bs + len2;
+
+    _ifk_scale(bs, b, len2, mod);
+
+    if (m >= len2)
+    {
+        /* blocks of N outputs */
+        _gather(y, bs, len2, 0, N);
+        for (k0 = 0; k0 < m; k0 += N)
+        {
+            if (k0 > 0 && m - k0 < N && _ifk_split_last_block(m - k0, N, len2))
+            {
+                mdone = k0;
+                break;
+            }
+            st = nlo + k0 - N + 1;
+            if (st >= 0 && st + 2 * N - 1 <= len1)
+                xp = a + st;
+            else
+            {
+                _gather(x, a, len1, st, 2 * N - 1);
+                xp = x;
+            }
+            _ifk_mid_block(res + k0, FLINT_MIN(N, m - k0), xp, y, N, r, scr,
+                           &C);
+        }
+    }
+    else
+    {
+        /* blocks of N coefficients of b */
+        for (s = 0; s * N < len2; s++)
+        {
+            if (s > 0 && (s + 1) * N > len2
+                    && _ifk_split_last_block(len2 - s * N, N, m))
+            {
+                extra = TMP_ALLOC(m * sizeof(ulong));
+                ifk_mulmid(extra, a, len1, b + s * N, len2 - s * N,
+                           nlo - s * N, m, mod);
+                break;
+            }
+            _gather(y, bs, len2, s * N, N);
+            st = nlo - s * N - N + 1;
+            if (st >= 0 && st + 2 * N - 1 <= len1)
+                xp = a + st;
+            else
+            {
+                _gather(x, a, len1, st, 2 * N - 1);
+                xp = x;
+            }
+            _ifk_mid_block((s == 0) ? res : t, m, xp, y, N, r, scr, &C);
+            if (s > 0)
+                _nmod_vec_add(res, res, t, m, *mod);
+        }
+    }
+
+    if (mdone < m)
+        ifk_mulmid(res + mdone, a, len1, b, len2, nlo + mdone, m - mdone, mod);
+    if (extra != NULL)
+        _nmod_vec_add(res, res, extra, m, *mod);
+
+    TMP_END;
+}
+
+#endif
+
 /* ---- the rule ---------------------------------------------------------- */
 
 /*
@@ -1708,11 +2899,11 @@ fp50_mulmid(nn_ptr res, nn_srcptr a, slong len1, nn_srcptr b, slong len2,
     much as longer ones; with the AVX2 rules, products below 2^32 up to 128
     take nearly empty last blocks, but not 33-36 and 65-68; up to 2^30.5,
     products and middle products of 12 blocks only from 187; with IFMA,
-    which leaves the doubles what its kernel does not take, middle products
-    of a much longer operand (len2 >= 8m) not up to 2^30.5 and from 64
-    above 32 bits. Up to 2^30.5, middle products and balanced low products
-    below 128 not when a short last block makes the Karatsuba cost more than
-    1.2 (l/s) times the s x s block (main's dot products grow with l).
+    where the doubles take only even moduli, middle products of a much
+    longer operand (len2 >= 8m) not up to 2^30.5 and from 64 above 32 bits.
+    Up to 2^30.5, middle products and balanced low products below 128 not
+    when a short last block makes the Karatsuba cost more than 1.2 (l/s)
+    times the s x s block (main's dot products grow with l).
 
     hi, the longest blocks: where fft_small takes over, from the number of
     primes it needs: 192 with two (squares 128), 512 with three, from about
@@ -1786,8 +2977,8 @@ _fp_left_out(int avx512, int row, int kind, slong s)
     },
     {   /* AVX-512 rules */
         /* <= 2^30.5 */ {{21, 23, 33, 40}, {17,  31, 33, 105}},
-        /* < 2^31    */ {{21, 23, 33, 40}, {17, 112,  0,   0}},
-        /* < 2^32    */ {{33, 40,  0,  0}, {17, 112,  0,   0}},
+        /* < 2^31    */ {{21, 23, 33, 40}, {17,  95,  0,   0}},
+        /* < 2^32    */ {{33, 40,  0,  0}, {17,  95,  0,   0}},
         /* < 2^50    */ {{17, 23,  0,  0}, {33,  40,  0,   0}}
     }};
     const short * e = ex[avx512][row][kind == _NMOD_POLY_KIND_LOW];
@@ -1797,15 +2988,13 @@ _fp_left_out(int avx512, int row, int kind, slong s)
 
 /* the padding check (_nmod_poly_karatsuba_blocks_ok) of the doubles */
 static int
-_fp_pad(int kind, slong bits, ulong n, slong s)
+_fp_pad(int kind, slong bits, ulong n)
 {
     if (kind == _NMOD_POLY_KIND_LOW)
-        return (n <= UWORD(1515531528) || s >= 113)
-            ? _NMOD_POLY_KARATSUBA_PAD_LOOSE : _NMOD_POLY_KARATSUBA_PAD_STRICT;
+        return _NMOD_POLY_KARATSUBA_PAD_LOOSE;
     if (kind == _NMOD_POLY_KIND_SQR)
         return (bits <= 35) ? _NMOD_POLY_KARATSUBA_PAD_STRICT
-             : (bits <= 44) ? _NMOD_POLY_KARATSUBA_PAD_STRICT40
-             : _NMOD_POLY_KARATSUBA_PAD_LOOSE;
+                            : _NMOD_POLY_KARATSUBA_PAD_LOOSE;
     if (kind == _NMOD_POLY_KIND_MUL)
         return (bits <= 32) ? _NMOD_POLY_KARATSUBA_PAD_STRICT
                             : _NMOD_POLY_KARATSUBA_PAD_LOOSE;
@@ -1882,7 +3071,7 @@ _want_fp50(slong len1, slong len2, slong m, int kind,
                > 6 * l * _leaves(KARA_PAD16(s) / 16))
         return 0;
 
-    pad = _fp_pad(kind, bits, n, s);
+    pad = _fp_pad(kind, bits, n);
 
     if (!avx512 && kind == _NMOD_POLY_KIND_MUL && bits <= 32 && s <= 128)
     {
@@ -1930,31 +3119,132 @@ _want_fp50(slong len1, slong len2, slong m, int kind,
 
 #endif
 
+#if NMOD_POLY_HAVE_KARATSUBA_LIMBS
+
+/*
+    The rule of the limbs (31 and 32 bits), against fft_small and the other
+    algorithms on the M4 (Nov 2026): from 32 coefficients (64 for balanced
+    low products at 32 bits) up to 256 at 31 bits and 192 at 32 bits
+    (squares 128), 128 for unbalanced shapes; middle products only at 31
+    bits, up to 128 (not measured, as the unbalanced products).
+*/
+static int
+_want_limbs(int kind, slong bits, slong s, slong l)
+{
+    int unbalanced = (l >= 2 * s);
+    slong lo = 32, hi;
+
+    if (unbalanced || kind == _NMOD_POLY_KIND_MID)
+        hi = 128;
+    else if (bits == 31)
+        hi = 256;
+    else
+    {
+        hi = (kind == _NMOD_POLY_KIND_SQR) ? 128 : 192;
+        if (kind == _NMOD_POLY_KIND_LOW)
+            lo = 64;
+    }
+
+    return (bits == 31 || kind != _NMOD_POLY_KIND_MID) && s >= lo && s <= hi;
+}
+
+#endif
+
+#if NMOD_POLY_HAVE_IFMA
+
+/*
+    The rule with IFMA, from 12 bits (for odd n above 30 bits, the doubles
+    taking even n up to 50 bits): before the kernel, the lengths of
+    _nmod_poly_karatsuba_ifma_from_bits (checked by the dispatchers); else
+    from blocks of 32 coefficients (20 with the one-word code, 64 for middle
+    products of at least 8 times fewer outputs than len2). The longest
+    blocks are those where fft_small takes over:
+    FLINT_NMOD_POLY_IFMA_KARA_ONE_PRIME_MAX_LEN where it needs one prime by
+    the sizes (half of it for squares), else
+    FLINT_NMOD_POLY_IFMA_KARA_MUL_MAX_LEN(bits) and, for squares,
+    FLINT_NMOD_POLY_IFMA_KARA_SQR_MAX_LEN(bits); a quarter of that for a
+    prime n that it transforms directly, and
+    FLINT_NMOD_POLY_IFMA_KARA_MAX_LEN_FFT_PRIME for its own 50-bit primes;
+    half of all this for unbalanced shapes. IFMA's code must take them
+    (_kara_ifma_ok: at most 1024 coefficients at 52 bits). Measured in Nov
+    2026 on Zen 4, Ice Lake and a Sapphire Rapids VM.
+*/
+static int
+_want_ifma(slong len1, slong len2, slong m, int kind, slong bits, slong s,
+           slong l, ulong n)
+{
+    int sqr = (kind == _NMOD_POLY_KIND_SQR);
+    slong hi;
+
+    if (s < ((kind == _NMOD_POLY_KIND_MID && len2 >= 8 * m) ? 64
+             : _nmod_poly_ifma_kara_one_word(bits) ? 20 : 32))
+        return 0;
+
+    if (bits == 50 && _nmod_poly_is_fft_small_prime(n))
+        hi = FLINT_NMOD_POLY_IFMA_KARA_MAX_LEN_FFT_PRIME;
+    else
+    {
+        if (2 * bits + FLINT_BIT_COUNT(len2) <= 50)
+            hi = FLINT_NMOD_POLY_IFMA_KARA_ONE_PRIME_MAX_LEN / (sqr ? 2 : 1);
+        else
+            hi = sqr ? FLINT_NMOD_POLY_IFMA_KARA_SQR_MAX_LEN(bits)
+                     : FLINT_NMOD_POLY_IFMA_KARA_MUL_MAX_LEN(bits);
+        if (s > hi / 4 && _nmod_poly_fft_small_direct(len1, len2, n))
+            hi /= 4;
+    }
+
+    if (l >= 2 * s)
+        hi /= 2;
+
+    return s <= hi && (!(n & 1) || _nmod_poly_ifma_kara_one_word(bits)
+                       || _kara_ifma_ok(n, s));
+}
+
+#endif
+
 int
 _nmod_poly_want_karatsuba(slong len1, slong len2, slong m, int kind, ulong n)
 {
-    slong bits;
-#if NMOD_POLY_HAVE_KARATSUBA_FP50
     int mid = (kind == _NMOD_POLY_KIND_MID);
-#endif
+    slong bits = FLINT_BIT_COUNT(n);
+    slong s = mid ? FLINT_MIN(len2, m) : len2;
+    slong l = mid ? FLINT_MAX(len2, m)
+                  : (kind == _NMOD_POLY_KIND_LOW) ? m : len1;
 
-    bits = FLINT_BIT_COUNT(n);
-    if (bits > 50 || ((len2 < 12 || m < 12)
+    if (bits > (NMOD_POLY_HAVE_IFMA ? 52 : 50) || ((len2 < 12 || m < 12)
             && !_nmod_poly_karatsuba_from_8(len2, m, kind, bits)))
         return 0;
+
+#if NMOD_POLY_HAVE_IFMA
+    if (bits >= 12 && ((n & 1) || bits <= 30))
+        return _want_ifma(len1, len2, m, kind, bits, s, l, n);
+    if (bits > 50)
+        return 0;
+#endif
+
+#if !NMOD_POLY_HAVE_KARATSUBA_FP50
+    /* nothing takes the middle products that the reduced levels decline
+       (_mulmid_karatsuba) */
+    if (mid && !_kara_reduced_ok(n, len2, 1)
+            && !_nmod_poly_karatsuba_one_word(n, s, len2, 1))
+        return 0;
+#endif
 
     /* one word, exact or with reduced levels; n = 2^30 has 31 bits, and
        the dispatchers decline the shapes that 31 bits exclude */
     if (n <= (UWORD(1) << 30))
-        return (bits <= 30 || _nmod_poly_karatsuba_in_range(len2, m, kind, bits))
+        return (bits <= 30
+                || _nmod_poly_karatsuba_in_range(len2, m, kind, bits))
             && _nmod_poly_want_karatsuba_one_word(len1, len2, m, kind,
                                                   FLINT_MIN(bits, 30), n);
 
+#if NMOD_POLY_HAVE_KARATSUBA_LIMBS
+    if (bits <= 32)
+        return _want_limbs(kind, bits, s, l);
+#endif
+
 #if NMOD_POLY_HAVE_KARATSUBA_FP50
-    return _want_fp50(len1, len2, m, kind, bits,
-                      mid ? FLINT_MIN(len2, m) : len2,
-                      mid ? FLINT_MAX(len2, m)
-                          : (kind == _NMOD_POLY_KIND_LOW) ? m : len1, n);
+    return _want_fp50(len1, len2, m, kind, bits, s, l, n);
 #else
     return 0;
 #endif
@@ -1962,14 +3252,86 @@ _nmod_poly_want_karatsuba(slong len1, slong len2, slong m, int kind, ulong n)
 
 /* ---- entry point ------------------------------------------------------- */
 
-/* the engines, as chosen by _mulmid_karatsuba: the first that holds
-   (or one forced, for the tests) */
+#if NMOD_POLY_HAVE_KARATSUBA_FP50 || NMOD_POLY_HAVE_IFMA
+
+typedef void (*_kara_mul_t)(nn_ptr, nn_srcptr, slong, nn_srcptr, slong,
+                            slong, const nmod_t *);
+
+/* res[0 .. nhi - 1] = a b for len1 >= len2 by the driver f (fp50_mul or
+   ifk_mul): a[0 .. q - 1] b, and the short last block b a[q .. len1 - 1]
+   apart, added */
+static void
+_kara_mul_split(nn_ptr res, nn_srcptr a, slong q, slong len1, nn_srcptr b,
+                slong len2, slong nhi, const nmod_t * mod, _kara_mul_t f)
+{
+    slong n1 = FLINT_MIN(nhi, q + len2 - 1), k;
+
+    f(res, a, q, b, len2, n1, mod);
+    if (nhi > q)
+    {
+        slong n2 = FLINT_MIN(nhi - q, len1 - q + len2 - 1);
+        nn_ptr t;
+        TMP_INIT;
+
+        TMP_START;
+        t = TMP_ALLOC(n2 * sizeof(ulong));
+        f(t, b, len2, a + q, len1 - q, n2, mod);
+        for (k = q; k < q + n2; k++)
+            res[k] = (k < n1) ? nmod_add(res[k], t[k - q], *mod) : t[k - q];
+        TMP_END;
+    }
+}
+
+#endif
+
+/* the engines, as chosen by _mulmid_karatsuba (or one forced, for the
+   tests) */
 #define _KARA_AUTO 0
 #define _KARA_FORCE_DOUBLES 1
 #define _KARA_FORCE_REDUCED 2
+#define _KARA_FORCE_IFMA 3
 
-/* the one-word code where it is exact, else its reduced levels for
-   n <= 2^30, else the doubles for n < 2^50, else the classical code */
+#define _KARA_RUN_EXACT 0
+#define _KARA_RUN_REDUCED 1
+#define _KARA_RUN_IFMA 2
+#define _KARA_RUN_DOUBLES 3
+#define _KARA_RUN_CLASSICAL 4
+
+/*
+    The engine for blocks of s coefficients (the shorter operand of a
+    product, the shorter of len2 and the outputs of a middle product, whose
+    outputs are sums of up to len2 products): the first that holds of
+    - with IFMA, its code for odd n from 2 blocks of 16, but where
+      _nmod_poly_ifma_kara_one_word;
+    - the one-word code where it is exact, else its reduced levels
+      (_kara_reduced_ok);
+    - with IFMA, its code for odd n (_kara_ifma_ok);
+    - the doubles for n < 2^50;
+    - the classical code.
+*/
+static int
+_kara_engine(ulong n, slong s, slong len2, int mid, int force)
+{
+#if NMOD_POLY_HAVE_IFMA
+    if (force == _KARA_AUTO && s > 16
+            && !_nmod_poly_ifma_kara_one_word(FLINT_BIT_COUNT(n))
+            && _kara_ifma_ok(n, s))
+        return _KARA_RUN_IFMA;
+#endif
+    if (force == _KARA_AUTO && _nmod_poly_karatsuba_one_word(n, s, len2, mid))
+        return _KARA_RUN_EXACT;
+    if ((force == _KARA_AUTO || force == _KARA_FORCE_REDUCED)
+            && _kara_reduced_ok(n, len2, mid))
+        return _KARA_RUN_REDUCED;
+#if NMOD_POLY_HAVE_IFMA
+    if ((force == _KARA_AUTO || force == _KARA_FORCE_IFMA)
+            && _kara_ifma_ok(n, s))
+        return _KARA_RUN_IFMA;
+#endif
+    return (NMOD_POLY_HAVE_KARATSUBA_FP50 && n < (UWORD(1) << 50))
+        ? _KARA_RUN_DOUBLES : _KARA_RUN_CLASSICAL;
+}
+
 static void
 _mulmid_karatsuba(nn_ptr res, nn_srcptr poly1, slong len1, nn_srcptr poly2,
                   slong len2, slong nlo, slong nhi, const nmod_t * mod,
@@ -1985,7 +3347,7 @@ _mulmid_karatsuba(nn_ptr res, nn_srcptr poly1, slong len1, nn_srcptr poly2,
         /* the full product of the operands truncated to nhi */
         slong l1 = FLINT_MIN(len1, nhi), l2 = FLINT_MIN(len2, nhi);
         ulong * c;
-        int exact;
+        int run, exact;
 
         if (l1 < l2)
         {
@@ -1993,11 +3355,10 @@ _mulmid_karatsuba(nn_ptr res, nn_srcptr poly1, slong len1, nn_srcptr poly2,
             FLINT_SWAP(slong, l1, l2);
         }
 
-        exact = (force == _KARA_AUTO
-                 && _nmod_poly_karatsuba_one_word(mod->n, l2, l2, 0));
+        run = _kara_engine(mod->n, l2, l2, 0, force);
+        exact = (run == _KARA_RUN_EXACT);
 
-        if (exact || (force != _KARA_FORCE_DOUBLES
-                      && _kara_reduced_ok(mod->n, l2)))
+        if (exact || run == _KARA_RUN_REDUCED)
         {
             /* q in whole blocks of nb, then r; a division only for more
                than one block */
@@ -2025,31 +3386,28 @@ _mulmid_karatsuba(nn_ptr res, nn_srcptr poly1, slong len1, nn_srcptr poly2,
                 _kara_reduce_signed(res, c, nhi, mod);
             TMP_END;
         }
-#if NMOD_POLY_HAVE_KARATSUBA_FP50
-        else if (mod->n < (UWORD(1) << 50))
+#if NMOD_POLY_HAVE_IFMA
+        else if (run == _KARA_RUN_IFMA)
         {
-            slong nb = KARA_PAD16(l2), k;
-            slong q = (l1 > nb) ? (l1 / nb) * nb : l1, r = l1 - q;
+            slong nb = KARA_PAD32(l2);
+            slong q = (l1 > nb) ? (l1 / nb) * nb : l1;
 
-            if (r > 0 && _split_last_block(r, nb, l2))
-            {
-                slong n1 = FLINT_MIN(nhi, q + l2 - 1);
+            if (l1 > q && _ifk_split_last_block(l1 - q, nb, l2))
+                _kara_mul_split(res, poly1, q, l1, poly2, l2, nhi, mod,
+                                ifk_mul);
+            else
+                ifk_mul(res, poly1, l1, poly2, l2, nhi, mod);
+        }
+#endif
+#if NMOD_POLY_HAVE_KARATSUBA_FP50
+        else if (run == _KARA_RUN_DOUBLES)
+        {
+            slong nb = KARA_PAD16(l2);
+            slong q = (l1 > nb) ? (l1 / nb) * nb : l1;
 
-                fp50_mul(res, poly1, q, poly2, l2, n1, mod);
-                if (nhi > q)
-                {
-                    slong n2 = FLINT_MIN(nhi - q, r + l2 - 1);
-                    nn_ptr t;
-
-                    TMP_START;
-                    t = TMP_ALLOC(n2 * sizeof(ulong));
-                    fp50_mul(t, poly2, l2, poly1 + q, r, n2, mod);
-                    for (k = q; k < q + n2; k++)
-                        res[k] = (k < n1) ? nmod_add(res[k], t[k - q], *mod)
-                                          : t[k - q];
-                    TMP_END;
-                }
-            }
+            if (l1 > q && _split_last_block(l1 - q, nb, l2))
+                _kara_mul_split(res, poly1, q, l1, poly2, l2, nhi, mod,
+                                fp50_mul);
             else
                 fp50_mul(res, poly1, l1, poly2, l2, nhi, mod);
         }
@@ -2061,16 +3419,15 @@ _mulmid_karatsuba(nn_ptr res, nn_srcptr poly1, slong len1, nn_srcptr poly2,
     {
         slong m;
         ulong * c;
-        int exact;
+        int run, exact;
 
         _nmod_poly_mulmid_trim(&poly1, &len1, &poly2, &len2, &nlo, &nhi);
         m = nhi - nlo;
 
-        exact = (force == _KARA_AUTO && _nmod_poly_karatsuba_one_word(
-                                    mod->n, FLINT_MIN(len2, m), len2, 1));
+        run = _kara_engine(mod->n, FLINT_MIN(len2, m), len2, 1, force);
+        exact = (run == _KARA_RUN_EXACT);
 
-        if (exact || (force != _KARA_FORCE_DOUBLES
-                      && _kara_reduced_ok(mod->n, len2)))
+        if (exact || run == _KARA_RUN_REDUCED)
         {
             TMP_START;
             c = TMP_ALLOC(m * sizeof(ulong));
@@ -2081,8 +3438,12 @@ _mulmid_karatsuba(nn_ptr res, nn_srcptr poly1, slong len1, nn_srcptr poly2,
                 _kara_reduce_signed(res, c, m, mod);
             TMP_END;
         }
+#if NMOD_POLY_HAVE_IFMA
+        else if (run == _KARA_RUN_IFMA)
+            ifk_mulmid(res, poly1, len1, poly2, len2, nlo, m, mod);
+#endif
 #if NMOD_POLY_HAVE_KARATSUBA_FP50
-        else if (mod->n < (UWORD(1) << 50))
+        else if (run == _KARA_RUN_DOUBLES)
             fp50_mulmid(res, poly1, len1, poly2, len2, nlo, m, mod);
 #endif
         else
@@ -2117,6 +3478,14 @@ _nmod_poly_mulmid_karatsuba_reduced(nn_ptr res, nn_srcptr poly1, slong len1,
                       _KARA_FORCE_REDUCED);
 }
 
+void
+_nmod_poly_mulmid_karatsuba_ifma(nn_ptr res, nn_srcptr poly1, slong len1,
+                       nn_srcptr poly2, slong len2, slong nlo, slong nhi, nmod_t mod)
+{
+    _mulmid_karatsuba(res, poly1, len1, poly2, len2, nlo, nhi, &mod,
+                      _KARA_FORCE_IFMA);
+}
+
 #else
 
 int
@@ -2147,6 +3516,13 @@ _nmod_poly_mulmid_karatsuba_fp50(nn_ptr res, nn_srcptr poly1, slong len1,
 
 void
 _nmod_poly_mulmid_karatsuba_reduced(nn_ptr res, nn_srcptr poly1, slong len1,
+                       nn_srcptr poly2, slong len2, slong nlo, slong nhi, nmod_t mod)
+{
+    _nmod_poly_mulmid_classical(res, poly1, len1, poly2, len2, nlo, nhi, mod);
+}
+
+void
+_nmod_poly_mulmid_karatsuba_ifma(nn_ptr res, nn_srcptr poly1, slong len1,
                        nn_srcptr poly2, slong len2, slong nlo, slong nhi, nmod_t mod)
 {
     _nmod_poly_mulmid_classical(res, poly1, len1, poly2, len2, nlo, nhi, mod);

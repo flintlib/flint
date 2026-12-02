@@ -82,56 +82,7 @@ _nmod_poly_is_fft_small_prime(ulong n)
 
 #include <immintrin.h>
 #include "nmod_mat/mul_u52_vec.h"
-
-#define IFMA_LO(acc, x, y) _mm512_madd52lo_epu64(acc, x, y)
-#define IFMA_HI(acc, x, y) _mm512_madd52hi_epu64(acc, x, y)
-
-/*
-    REDC in radix 2^52, n odd: a step maps X = x0 + 2^52 x1 (x0 < 2^52) to
-    (X + m n) / 2^52 with m = x0 n' mod 2^52 and n' = -1/n mod 2^52, that is
-    to x1 + hi52(m n) + [x0 != 0], since x0 + lo52(m n) is 0 or 2^52.
-    For X = lo + 2^52 hi, lo, hi < 2^62, a first step gives Y < 2^63, and a
-    second one a result below 2^11 + n <= 2n (n >= 2^11).
-*/
-typedef struct
-{
-    __m512i n;
-    __m512i nprime;     /* -1/n mod 2^52 */
-    __m512i mask52;
-    __m512i one;
-}
-redc52_consts;
-
-static void
-redc52_consts_init(redc52_consts * C, ulong n)
-{
-    C->n = _mm512_set1_epi64(n);
-    C->nprime = _mm512_set1_epi64((-n_binvert(n)) & ((UWORD(1) << 52) - 1));
-    C->mask52 = _mm512_set1_epi64((UWORD(1) << 52) - 1);
-    C->one = _mm512_set1_epi64(1);
-}
-
-FLINT_FORCE_INLINE __m512i
-redc52_step(__m512i x, __m512i x1, const redc52_consts * C)
-{
-    const __m512i zero = _mm512_setzero_si512();
-    __m512i x0 = _mm512_and_si512(x, C->mask52);
-    __m512i m = IFMA_LO(zero, x0, C->nprime);
-    __m512i r = IFMA_HI(x1, m, C->n);
-
-    return _mm512_mask_add_epi64(r, _mm512_test_epi64_mask(x0, x0), r, C->one);
-}
-
-/* (lo + 2^52 hi) 2^-104 mod n, canonical */
-FLINT_FORCE_INLINE __m512i
-redc52_2(__m512i lo, __m512i hi, const redc52_consts * C)
-{
-    __m512i r = redc52_step(lo, _mm512_add_epi64(hi, _mm512_srli_epi64(lo, 52)), C);
-
-    r = redc52_step(r, _mm512_srli_epi64(r, 52), C);
-
-    return _mm512_mask_sub_epi64(r, _mm512_cmpge_epu64_mask(r, C->n), r, C->n);
-}
+#include "impl_ifma.h"
 
 /*
     Two-limb REDC in radix 2^52, n = n0 + 2^52 n1 odd, 2^52 < n < 2^64:

@@ -219,13 +219,20 @@
 
 /*
     nmod_poly, Karatsuba (see src/nmod_poly/impl.h):
-    - with AVX512-IFMA, full and middle products of blocks longer than
-      FLINT_NMOD_POLY_IFMA_KARA_MAX_LEN(b) go to the one-word Karatsuba
-      rather than to the IFMA kernel; so do, with one block, balanced full
-      products and squares from ..._KARA_BLOCK_MIN_LEN(b) coefficients and
-      middle products by 16 coefficients if that bound is at most 16
-      (17: never), and low products from blocks of ..._KARA_LOW_MIN_LEN(b)
-      (0: never);
+    - with AVX512-IFMA, full and middle products of blocks (the shorter
+      operand, or the outputs of a middle product if fewer) of at least
+      FLINT_NMOD_POLY_IFMA_KARA_MIN_LEN(b) coefficients go to the
+      Karatsuba rather than to the IFMA kernel; so do, with one block,
+      balanced full products and squares from ..._KARA_BLOCK_MIN_LEN(b)
+      coefficients and middle products by 16 coefficients if that bound is
+      at most 16 (17: never), and low products from blocks of
+      ..._KARA_LOW_MIN_LEN(b) (0: never). The Karatsuba runs IFMA's code,
+      or the one-word code where ..._KARA_ONE_WORD(b) (27-29 bits on cores
+      of one 512-bit IFMA unit, see impl.h), up to blocks of
+      ..._KARA_ONE_PRIME_MAX_LEN where fft_small needs one prime (half of
+      it for squares), ..._KARA_MUL_MAX_LEN(b) and, for squares,
+      ..._KARA_SQR_MAX_LEN(b) otherwise, ..._KARA_MAX_LEN_FFT_PRIME for the
+      50-bit primes of fft_small;
     - FLINT_NMOD_POLY_KARA_AVX512_RULES: 1 for the rules of the doubles
       measured with AVX-512 (on Cascade Lake), where the rows and the
       classical code have 512-bit kernels, 0 for those measured with AVX2
@@ -236,12 +243,18 @@
       FLINT_NMOD_POLY_KARA_TWO_PRIMES_MAX_LEN (half of it for squares);
       320 and 1024 by default (measured on Meteor Lake), 544 and 2048 on
       Broadwell and Skylake-family cores (measured on Comet Lake and
-      Cascade Lake).
+      Cascade Lake), 640 and 2048 on aarch64 (measured on the M4).
     (not measured on this target: default)
 */
-#define FLINT_NMOD_POLY_IFMA_KARA_MAX_LEN(bits) 192
+#define FLINT_NMOD_POLY_IFMA_KARA_MIN_LEN(bits) ((bits) == 52 ? 256 : 64)
 #define FLINT_NMOD_POLY_IFMA_KARA_BLOCK_MIN_LEN(bits) 17
 #define FLINT_NMOD_POLY_IFMA_KARA_LOW_MIN_LEN(bits) 0
+#define FLINT_NMOD_POLY_IFMA_KARA_ONE_WORD(bits) 0
+#define FLINT_NMOD_POLY_IFMA_KARA_ONE_PRIME_MAX_LEN 640
+#define FLINT_NMOD_POLY_IFMA_KARA_MUL_MAX_LEN(bits) ((bits) <= 45 ? 2048 : 4096)
+#define FLINT_NMOD_POLY_IFMA_KARA_SQR_MAX_LEN(bits) \
+    FLINT_NMOD_POLY_IFMA_KARA_MUL_MAX_LEN(bits)
+#define FLINT_NMOD_POLY_IFMA_KARA_MAX_LEN_FFT_PRIME 512
 #define FLINT_NMOD_POLY_KARA_AVX512_RULES 0
 
 #define FLINT_NMOD_POLY_KARA_ONE_PRIME_MAX_LEN 544
