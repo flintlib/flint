@@ -69,7 +69,9 @@ TEST_FUNCTION_START(nmod_poly_mulmid_ifma, state)
 
         nmod_init(&mod, _ifma_modulus(state));
 
-        la = 1 + n_randint(state, n_randint(state, 4) ? 40 : 511);
+        /* beyond 511, by pieces of the shorter operand */
+        la = 1 + n_randint(state, n_randint(state, 4) ? 40
+                                  : n_randint(state, 4) ? 511 : 1600);
         lb = la + n_randint(state, n_randint(state, 8) ? 300 : 3000);
         if (n_randint(state, 2))
             FLINT_SWAP(slong, la, lb);

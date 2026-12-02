@@ -253,16 +253,24 @@ _leaf_mul_acc(vec4n * acc, const ulong * a, const ulong * b)
 
 #endif
 
-/* c[0..31] = a[0..15] b[0..15] (c[31] = 0), c 32-byte aligned */
+/* c[0..31] = a[0..15] b[0..15] (c[31] = 0), c 32-byte aligned; the stores
+   are written out: as a loop, gcc may turn them into a copy of acc, with
+   512-bit moves where it tunes for 512-bit vectors (znver4,
+   sapphirerapids), which then wait for the 256-bit stores of acc */
 FLINT_FORCE_INLINE void
 _leaf_mul(ulong * c, const ulong * a, const ulong * b)
 {
     vec4n acc[8];
-    int t;
 
     _leaf_mul_acc(acc, a, b);
-    for (t = 0; t < 8; t++)
-        vec4n_store_aligned(c + 4 * t, acc[t]);
+    vec4n_store_aligned(c, acc[0]);
+    vec4n_store_aligned(c + 4, acc[1]);
+    vec4n_store_aligned(c + 8, acc[2]);
+    vec4n_store_aligned(c + 12, acc[3]);
+    vec4n_store_aligned(c + 16, acc[4]);
+    vec4n_store_aligned(c + 20, acc[5]);
+    vec4n_store_aligned(c + 24, acc[6]);
+    vec4n_store_aligned(c + 28, acc[7]);
 }
 
 /* gapped block s = x + y (x, y blocks of gapped operands) */
@@ -1390,8 +1398,11 @@ fp50_mul(nn_ptr res, nn_srcptr a, slong len1, nn_srcptr b, slong len2,
     the outputs of the nodes, the longest blocks where this holds
     (_ifk_node), are reduced to [0, n) by REDC, and the levels above run on
     one plane as the reduced levels of one word: sums modulo n, the
-    combinations on signed words, which stay below 2^61 for at most 4
-    levels (_kara_ifma_ok).
+    combinations on signed words. These stay below 2^60 for 4 levels (a
+    level of the products at most quadruples them, one of the middle
+    products doubles them and adds its rows); so the outputs of the levels
+    on blocks of more than 8 nodes are reduced to [0, n) again
+    (_kara_reduce_signed), and the blocks can be of any length.
 
     The operand b is multiplied by 2^104 mod n first, so that the REDC of
     the outputs (redc52_2_signed) or of the nodes gives the product modulo
@@ -1426,13 +1437,12 @@ _ifk_node(ulong n)
     return WORD(32) << FLINT_MIN((107 - bits) / 2, 15);
 }
 
-/* whether the IFMA code takes n and blocks of len coefficients: n odd,
-   2^11 <= n < 2^52 (redc52_2_signed), at most 4 levels above the nodes */
+/* whether the IFMA code takes n: n odd, 2^11 <= n < 2^52
+   (redc52_2_signed) */
 static int
-_kara_ifma_ok(ulong n, slong len)
+_kara_ifma_ok(ulong n)
 {
-    return (n & 1) && n >= (UWORD(1) << 11) && n < (UWORD(1) << 52)
-        && KARA_PAD32(len) <= 16 * _ifk_node(n);
+    return (n & 1) && n >= (UWORD(1) << 11) && n < (UWORD(1) << 52);
 }
 
 /* for blocks of N coefficients */
@@ -1763,7 +1773,11 @@ ifk_mul_rec1(ulong * c, const ulong * a, const ulong * b, slong n,
         _ifk_redc(c, scr, 2 * n, C);
     }
     else
+    {
         _ifk_mul_level(c, a, b, n, scr, C, 1);
+        if (n > 8 * C->node)
+            _kara_reduce_signed(c, c, 2 * n, C->mod);
+    }
 }
 
 /* the scratch of ifk_mul_rec (one_plane = 0) and ifk_mul_rec1 for blocks
@@ -2478,7 +2492,11 @@ ifk_mid_rec1(ulong * r, const ulong * a, const ulong * b, slong n,
         _ifk_redc(r, scr, n, C);
     }
     else
+    {
         _mid_level(r, a, b, n, scr, C, _KARA_IFMA1);
+        if (n > 8 * C->node)
+            _kara_reduce_signed(r, r, n, C->mod);
+    }
 }
 
 #endif
@@ -3165,9 +3183,8 @@ _want_limbs(int kind, slong bits, slong s, slong l)
     FLINT_NMOD_POLY_IFMA_KARA_SQR_MAX_LEN(bits); a quarter of that for a
     prime n that it transforms directly, and
     FLINT_NMOD_POLY_IFMA_KARA_MAX_LEN_FFT_PRIME for its own 50-bit primes;
-    half of all this for unbalanced shapes. IFMA's code must take them
-    (_kara_ifma_ok: at most 1024 coefficients at 52 bits). Measured in Nov
-    2026 on Zen 4, Ice Lake and a Sapphire Rapids VM.
+    half of all this for unbalanced shapes. Measured in Nov 2026 on Zen 4,
+    Ice Lake and a Sapphire Rapids VM.
 */
 static int
 _want_ifma(slong len1, slong len2, slong m, int kind, slong bits, slong s,
@@ -3197,7 +3214,7 @@ _want_ifma(slong len1, slong len2, slong m, int kind, slong bits, slong s,
         hi /= 2;
 
     return s <= hi && (!(n & 1) || _nmod_poly_ifma_kara_one_word(bits)
-                       || _kara_ifma_ok(n, s));
+                       || _kara_ifma_ok(n));
 }
 
 #endif
@@ -3315,7 +3332,7 @@ _kara_engine(ulong n, slong s, slong len2, int mid, int force)
 #if NMOD_POLY_HAVE_IFMA
     if (force == _KARA_AUTO && s > 16
             && !_nmod_poly_ifma_kara_one_word(FLINT_BIT_COUNT(n))
-            && _kara_ifma_ok(n, s))
+            && _kara_ifma_ok(n))
         return _KARA_RUN_IFMA;
 #endif
     if (force == _KARA_AUTO && _nmod_poly_karatsuba_one_word(n, s, len2, mid))
@@ -3325,7 +3342,7 @@ _kara_engine(ulong n, slong s, slong len2, int mid, int force)
         return _KARA_RUN_REDUCED;
 #if NMOD_POLY_HAVE_IFMA
     if ((force == _KARA_AUTO || force == _KARA_FORCE_IFMA)
-            && _kara_ifma_ok(n, s))
+            && _kara_ifma_ok(n))
         return _KARA_RUN_IFMA;
 #endif
     return (NMOD_POLY_HAVE_KARATSUBA_FP50 && n < (UWORD(1) << 50))

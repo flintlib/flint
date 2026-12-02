@@ -33,8 +33,10 @@ _nmod_poly_is_fft_small_prime(ulong n)
 
 /*
     Coefficients nlo to nhi - 1 of the product, for any n and a shorter
-    operand of at most 511 coefficients (see impl.h). Assumes len1, len2 >= 1
-    and 0 <= nlo < nhi <= len1 + len2 - 1, does not allow aliasing.
+    operand of at most 511 coefficients (see impl.h); beyond, by pieces of
+    at most 511 coefficients of the shorter operand, whose products are
+    added (_mulmid_ifma_pieces). Assumes len1, len2 >= 1 and
+    0 <= nlo < nhi <= len1 + len2 - 1, does not allow aliasing.
 
     With a the shorter operand, of length la, and b the longer one, of
     length lb, c[k] = sum_i a[i] b[k - i]. The outputs are computed by
@@ -697,6 +699,10 @@ _ifma64(nn_ptr res, nn_srcptr a, slong la, slong nlo, slong nhi,
    k0 - la + 1 to k0 + 8R - 1 */
 #define IFMA_MARGIN 72
 
+static void _mulmid_ifma_pieces(nn_ptr res, nn_srcptr a, slong la,
+                                nn_srcptr b, slong lb, slong nlo, slong nhi,
+                                const nmod_t * mod, slong crt_min_len);
+
 /* inlined in the three functions below: 2-4 ns less per call at lengths 8
    to 16 (Zen 4, Ice Lake); mod by pointer, as gcc 14 and 15 read a copy by
    value with one 16-byte load from the two 8-byte stores of the
@@ -725,8 +731,13 @@ _mulmid_ifma(nn_ptr res, nn_srcptr poly1, slong len1, nn_srcptr poly2,
     lb = FLINT_MIN(lb, nhi);
     C.lb = lb;
 
-    FLINT_ASSERT(la <= 511);
     FLINT_ASSERT(0 <= nlo && nlo < nhi && nhi <= la + lb - 1);
+
+    if (la > 511)
+    {
+        _mulmid_ifma_pieces(res, a, la, C.b, lb, nlo, nhi, mod, crt_min_len);
+        return;
+    }
 
     TMP_START;
 
@@ -760,6 +771,37 @@ _mulmid_ifma(nn_ptr res, nn_srcptr poly1, slong len1, nn_srcptr poly2,
         _ifma52(res, a, la, nlo, nhi, &C, as, *mod);
     else
         _ifma64(res, a, la, nlo, nhi, &C, as, *mod, crt_min_len);
+
+    TMP_END;
+}
+
+/* a of la > 511 coefficients, b of lb >= la: a = sum_t x^(t S) a_t with
+   pieces a_t of at most 511 coefficients, each a_t b giving its outputs
+   from nlo - t S to nhi - t S */
+static void
+_mulmid_ifma_pieces(nn_ptr res, nn_srcptr a, slong la, nn_srcptr b,
+                    slong lb, slong nlo, slong nhi, const nmod_t * mod,
+                    slong crt_min_len)
+{
+    slong k = (la + 510) / 511, S = (la + k - 1) / k, t, lt, lo, hi;
+    nn_ptr p;
+    TMP_INIT;
+
+    TMP_START;
+    p = TMP_ALLOC((nhi - nlo) * sizeof(ulong));
+    _nmod_vec_zero(res, nhi - nlo);
+
+    for (t = 0; t < la; t += S)
+    {
+        lt = FLINT_MIN(S, la - t);
+        lo = FLINT_MAX(nlo - t, 0);
+        hi = FLINT_MIN(nhi - t, lt + lb - 1);
+        if (lo >= hi)
+            continue;
+        _mulmid_ifma(p, a + t, lt, b, lb, lo, hi, mod, crt_min_len);
+        _nmod_vec_add(res + (t + lo - nlo), res + (t + lo - nlo), p, hi - lo,
+                      *mod);
+    }
 
     TMP_END;
 }

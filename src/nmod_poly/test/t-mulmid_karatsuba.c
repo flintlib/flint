@@ -459,7 +459,8 @@ TEST_FUNCTION_START(nmod_poly_mulmid_karatsuba, state)
     /* IFMA, forced for odd n with 2^11 <= n < 2^52 (else the other
        engines), any window: n near 2^52, near the bounds 2^(53.5 - d) of
        its nodes of 32 2^d coefficients, near 2^26 (leaves in IFMA lo only)
-       and 2^11, odd n of 12 to 52 bits, or any n */
+       and 2^11, odd n of 12 to 52 bits, or any n; up to 6 levels above
+       the nodes (the outputs reduced again above 8 nodes) */
     for (iter = 0; iter < 500 * flint_test_multiplier(); iter++)
     {
         nmod_t mod;
@@ -468,7 +469,8 @@ TEST_FUNCTION_START(nmod_poly_mulmid_karatsuba, state)
         ulong n;
         int square;
 
-        max = n_randint(state, 4) ? 80 : n_randint(state, 4) ? 300 : 2100;
+        max = n_randint(state, 4) ? 80 : n_randint(state, 4) ? 300
+            : n_randint(state, 4) ? 2100 : 4200;
         la = _kt_len(state, max);
         lb = n_randint(state, 4) ? _kt_len(state, max) : la + _kt_len(state, 3 * max);
         if (n_randint(state, 2))
