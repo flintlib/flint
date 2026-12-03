@@ -915,6 +915,7 @@ acb_is_real(const acb_t x)
 
 int _acb_vec_is_real(acb_srcptr v, slong len);
 int _acb_vec_is_finite(acb_srcptr vec, slong len);
+int _acb_vec_is_exact(acb_srcptr vec, slong len);
 int _acb_vec_equal(acb_srcptr vec1, acb_srcptr vec2, slong len);
 int _acb_vec_overlaps(acb_srcptr vec1, acb_srcptr vec2, slong len);
 int _acb_vec_contains(acb_srcptr vec1, acb_srcptr vec2, slong len);
