@@ -17,6 +17,10 @@ One can install GMP, MPFR and GNU Make on a Ubuntu system via
 
     apt install libgmp-dev libmpfr-dev make
 
+or on openSUSE via
+
+    zypper install gmp-devel mpfr-devel make
+
 After this, FLINT should be ready to install, which can be done as follows:
 
     ./configure
@@ -51,6 +55,10 @@ this, the user also needs to install GNU Autotools, which on a Ubuntu system can
 be done via
 
     apt install autoconf libtool-bin
+
+or on openSUSE via
+
+    zypper install autoconf libtool
 
 After this, run
 

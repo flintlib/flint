@@ -18,6 +18,12 @@ installed with
 apt install libgmp-dev libmpfr-dev make
 ```
 
+On an openSUSE system they are installed with
+
+```
+zypper install gmp-devel mpfr-devel make
+```
+
 From a release tarball, FLINT is then configured, built, tested and
 installed with
 
@@ -41,9 +47,9 @@ A git checkout has no `configure` script. It is generated with
 ```
 
 which needs GNU Autoconf and Libtool (on Ubuntu: `apt install autoconf
-libtool-bin`). The M4 macro processor is needed to build the assembly
-code. After a change to `configure.ac` the build system reruns
-`bootstrap.sh` automatically.
+libtool-bin`, on openSUSE: `zypper install autoconf libtool`). The M4
+macro processor is needed to build the assembly code. After a change to
+`configure.ac` the build system reruns `bootstrap.sh` automatically.
 
 ## Configuration options {#options}
 
