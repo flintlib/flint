@@ -102,8 +102,8 @@ following table summarises them.
 | The same on `vec8dz` and `vec16fz` | AVX-512 | no | no |
 | `vec4d`: `one`, `set_d4`, `get_index`, `neg`, `abs`, `div`, `min`, `max`, `sqrt`, `round`, `fmsub`, `_fused`, comparisons, `blendv`, masks and bits, `unpacklo`, `unpackhi`, permutations, gathers | yes | yes | yes |
 | `vec4n`: loads, stores, `set_n`, `zero`, `add`, `sub`, bitwise and/or, shifts, `shift_lanes_up` | yes | yes | yes |
-| Modular arithmetic, `addmod`, conversions, `vec4d_fnmsub`, the fused unpack-and-permute operations, `vec4n` unpacks and `permute2`, the transpose macros, `vec4n_store_unaligned_halves`, `vec8n`, the remaining `vec1d` and `vec8d` operations | yes | yes | no |
-| `round_mul`, `reduce_2n_to_n`, `vec4d_reduce_0n_to_pmhn`, `vec4d_addsub`, `vec4d_half`, `vec4d_same`, `vec4d_same_mod`, `vec8d_same`, `vec4n_mul`, `vec4n_mul_signed`, `vec4n_horizontal_sum`, `vec4n_permute_3_2_1_0`, `vec8n_bit_shift_right`, printing | yes | no | no |
+| Modular arithmetic, `addmod`, conversions, `vec4d_fnmsub`, the fused unpack-and-permute operations, `vec4n` unpacks and `permute2`, `vec4n_mul`, `vec4n_mul_signed`, the transpose macros, `vec4n_store_unaligned_halves`, `vec8n`, the remaining `vec1d` and `vec8d` operations | yes | yes | no |
+| `round_mul`, `reduce_2n_to_n`, `vec4d_reduce_0n_to_pmhn`, `vec4d_addsub`, `vec4d_half`, `vec4d_same`, `vec4d_same_mod`, `vec8d_same`, `vec4n_horizontal_sum`, `vec4n_permute_3_2_1_0`, `vec8n_bit_shift_right`, printing | yes | no | no |
 | `vec4n_set_n4` | yes | no | yes |
 | Other `vec2d` operations, `vec2n`, `vec1n`, `vec8d_one`, `vec8n_add`, `vec8n_sub` | no | yes | no |
 | `vec8d_floor` | no | no | yes |
@@ -845,7 +845,10 @@ vec4n vec4n_mul_signed(vec4n u, vec4n v)
 Returns the 64-bit products of the low 32 bits of each lane,
 $(u_i \bmod 2^{32})(v_i \bmod 2^{32})$. The signed version reads the
 low 32 bits of each lane as an integer in $[-2^{31}, 2^{31})$ and
-returns the product in two's complement. AVX2 only.
+returns the product in two's complement. AVX2 and NEON; with NEON each
+operand is first narrowed to 32-bit lanes (`xtn`), so that code that can
+keep its operands in 32-bit lanes multiplies them directly instead (as the
+NEON leaves of the Karatsuba of `nmod_poly` do).
 :::
 
 ::: function
@@ -867,6 +870,14 @@ vec4n vec4n_addmod_limited(vec4n a, vec4n b, vec4n n)
 vec8n vec8n_addmod_limited(vec8n a, vec8n b, vec8n n)
 
 The same for $n < 2^{63}$, which allows a cheaper test. AVX2 and NEON.
+:::
+
+::: function
+vec4n vec4n_addmod_31(vec4n a, vec4n b, vec4n n)
+
+The same for $n \le 2^{31}$: the sum fits in the low 32 bits of each lane
+and is reduced by a minimum on 32-bit lanes, in three instructions.
+AVX2 and NEON.
 :::
 
 ## Conversions {#conversions}
@@ -1193,6 +1204,9 @@ vec2n vec2n_unpacklo(vec2n a, vec2n b)
 vec2n vec2n_unpackhi(vec2n a, vec2n b)
 vec2n vec2n_addmod(vec2n a, vec2n b, vec2n n)
 vec2n vec2n_addmod_limited(vec2n a, vec2n b, vec2n n)
+vec2n vec2n_addmod_31(vec2n a, vec2n b, vec2n n)
+vec2n vec2n_mul(vec2n a, vec2n b)
+vec2n vec2n_mul_signed(vec2n a, vec2n b)
 vec1n vec1n_addmod(vec1n a, vec1n b, vec1n n)
 
 Operations on one, two and eight words, with the semantics of the

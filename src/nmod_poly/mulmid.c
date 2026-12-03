@@ -194,10 +194,14 @@ _nmod_poly_mulmid(nn_ptr res, nn_srcptr poly1, slong len1,
 {
     /* short operands or few outputs, or no kernel in this build (see
        impl.h): at once the other algorithms (the Karatsuba from 12
-       coefficients) */
+       coefficients, or for the shapes of _nmod_poly_karatsuba_from_8) */
 #if NMOD_POLY_HAVE_IFMA
     if (nhi - nlo <= 5
             || FLINT_MIN(len1, len2) < _NMOD_POLY_IFMA_MIN_LEN(NMOD_BITS(mod)))
+#elif _NMOD_POLY_NEON
+    if (FLINT_MIN(FLINT_MIN(len1, len2), nhi - nlo) < 12
+            && !(nlo > 0 && _nmod_poly_karatsuba_from_8(FLINT_MIN(len1, len2),
+                        nhi - nlo, _NMOD_POLY_KIND_MID, NMOD_BITS(mod))))
 #else
     if (!_NMOD_POLY_HAVE_KERNELS
             || FLINT_MIN(FLINT_MIN(len1, len2), nhi - nlo) < 12)
