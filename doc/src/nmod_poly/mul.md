@@ -60,11 +60,12 @@ lengths that nearly fill its blocks from 25 to 256 coefficients (by
 processor and bit size), and every length beyond the kernel's bound, up to
 512 to 4096 where `fft_small` takes over. Without AVX512-IFMA, the
 Karatsuba takes most of the lengths from 12 to 320 for $b \le 29$ (544 on
-Broadwell and Skylake-family cores, 640 with NEON; up to 1024 or 2048 where
-`fft_small` needs two primes), 512 at 30 bits (1024 with NEON), and on
-x86-64 from 12 to 192 above, up to 512 from about 46 bits. With NEON,
-which has no doubles, it takes from 13 up to 320 coefficients at 31 bits
-and 256 at 32 bits (for some block counts), and nothing beyond.
+Broadwell and Skylake-family cores, 1024 with NEON from 8 bits; up to 1024
+or 2048 where `fft_small` needs two primes), 512 at 30 bits (with NEON
+2048 below $2^{29.5}$ and about 1152 above), and on x86-64 from 12 to 192
+above, up to 512 from about 46 bits. With NEON, which has no doubles, it
+takes from 13 up to 544 coefficients at 31 bits and 304 at 32 bits (for
+some block counts), and nothing beyond.
 
 The `fft_small` cutoffs come from tables indexed by the bit size and are
 somewhat higher for squaring. A modulus that is one of the 50-bit primes
@@ -209,14 +210,17 @@ $n$ and lengths is described at `_kara_engine` in
 `src/nmod_poly/mulmid_karatsuba.c`.
 
 Roughly, without AVX512-IFMA, the Karatsuba is used from 12 coefficients (8
-for unbalanced products and squares above 32 bits without AVX-512) up to
-320 coefficients for moduli of at most 29 bits where `fft_small` needs one
-prime (544 on Broadwell and Skylake-family cores, 640 with NEON; squares
-half of that from 14 bits) and 1024 where it needs two (2048 on these cores
-and with NEON), 512 at 30 bits (1024 with NEON), 192 for larger moduli and
-512 from about 46 bits (with NEON, which has no doubles, from 13 up to 320
-coefficients at 31 bits and 256 at 32 bits, for some block counts, and not
-beyond). The rules are stricter for moduli of 2 to 7 bits, where Kronecker
+for unbalanced products and squares above 32 bits without AVX-512, and with
+NEON for middle products of 6 to 11 outputs from 24 to 64 coefficients or
+of 9 to 11 coefficients with many outputs) up to 320 coefficients for
+moduli of at most 29 bits where `fft_small` needs one prime (544 on
+Broadwell and Skylake-family cores, 1024 with NEON from 8 bits, middle
+products 768; squares half of that from 14 bits, with NEON 544 from 8
+bits) and 1024 where it needs two (2048 on these cores and with NEON), 512
+at 30 bits (with NEON 2048 below $2^{29.5}$ and about 1152 above), 192 for
+larger moduli and 512 from about 46 bits (with NEON, which has no doubles,
+from 13 up to 544 coefficients at 31 bits and 304 at 32 bits, for some
+block counts, and not beyond). The rules are stricter for moduli of 2 to 7 bits, where Kronecker
 substitution packs several coefficients per word, and for lengths that pad
 badly (5, 7 or 9 to 11 blocks, nearly empty last blocks). With AVX512-IFMA
 the IFMA kernel comes first; the Karatsuba takes the longer blocks, from

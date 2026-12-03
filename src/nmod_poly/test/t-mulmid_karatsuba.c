@@ -257,6 +257,125 @@ TEST_FUNCTION_START(nmod_poly_mulmid_karatsuba, state)
         _nmod_vec_clear(d);
     }
 
+    /* middle products (2n - 1) x n -> n of one block of 16 or 32 (and
+       around), the operands in place in longer vectors, as the dispatcher
+       of middle products calls them */
+    for (iter = 0; iter < 300 * flint_test_multiplier(); iter++)
+    {
+        static const slong ns[] = {15, 16, 17, 31, 32, 33};
+        nmod_t mod;
+        nn_ptr a, b, c, d;
+        slong n, la, off, nlo, nhi, i;
+
+        n = ns[n_randint(state, 6)];
+        off = n_randint(state, 4) ? 0 : n_randint(state, 20);
+        la = 2 * n - 1 + off + (n_randint(state, 2) ? 0 : n_randint(state, 20));
+        nlo = n - 1 + off;
+        nhi = nlo + n;
+        nmod_init(&mod, _kt_modulus(state, n, n, 1));
+
+        a = _nmod_vec_init(la + 16);
+        b = _nmod_vec_init(n + 16);
+        c = _nmod_vec_init(n + 1);
+        d = _nmod_vec_init(n);
+        _kt_randvec(a, la, state, mod.n);
+        _kt_randvec(b, n, state, mod.n);
+        for (i = 0; i < 16; i++)
+        {
+            a[la + i] = UWORD_MAX - i;
+            b[n + i] = UWORD_MAX - i;
+        }
+        c[n] = 12345;
+
+        _nmod_poly_mulmid_karatsuba(c, a, la, b, n, nlo, nhi, mod);
+        _nmod_poly_mulmid_classical(d, a, la, b, n, nlo, nhi, mod);
+
+        if (!_nmod_vec_equal(c, d, n) || c[n] != 12345)
+        {
+            for (i = 0; i < n && c[i] == d[i]; i++) ;
+            flint_printf("FAIL (one block):\n");
+            flint_printf("n = %wu, la = %wd, lb = %wd, nlo = %wd, nhi = %wd, first difference at %wd\n",
+                         mod.n, la, n, nlo, nhi, i);
+            fflush(stdout);
+            flint_abort();
+        }
+
+        _nmod_vec_clear(a);
+        _nmod_vec_clear(b);
+        _nmod_vec_clear(c);
+        _nmod_vec_clear(d);
+    }
+
+    /* middle products by blocks of 16 or 32 with few outputs (m < len2) or
+       many (m > len2), windows partly outside the first operand, n at the
+       bound of one block or of the whole sum */
+    for (iter = 0; iter < 300 * flint_test_multiplier(); iter++)
+    {
+        nmod_t mod;
+        nn_ptr a, b, c, d;
+        slong s, l, la, lb, m, nlo, nhi, i;
+
+        s = 9 + n_randint(state, 24);
+        l = s + n_randint(state, 7 * s + 1);
+        if (n_randint(state, 2))
+        {
+            lb = l;
+            m = s;
+        }
+        else
+        {
+            lb = s;
+            m = l;
+        }
+        la = lb + n_randint(state, 3 * l + 1);
+        la = FLINT_MAX(la, m);
+        switch (n_randint(state, 4))
+        {
+            case 0:
+                nlo = 0;
+                break;
+            case 1:
+                nlo = la + lb - 1 - m;
+                break;
+            default:
+                nlo = n_randint(state, la + lb - m);
+        }
+        nhi = nlo + m;
+        nmod_init(&mod, _kt_modulus(state, s,
+                    n_randint(state, 2) ? ((s + 15) / 16) * 16 : lb, 1));
+
+        a = _nmod_vec_init(la + 16);
+        b = _nmod_vec_init(lb + 16);
+        c = _nmod_vec_init(m + 1);
+        d = _nmod_vec_init(m);
+        _kt_randvec(a, la, state, mod.n);
+        _kt_randvec(b, lb, state, mod.n);
+        for (i = 0; i < 16; i++)
+        {
+            a[la + i] = UWORD_MAX - i;
+            b[lb + i] = UWORD_MAX - i;
+        }
+        c[m] = 12345;
+
+        _nmod_poly_mulmid_karatsuba(c, a, la, b, lb, nlo, nhi, mod);
+        _nmod_poly_mulmid_classical(d, a, la, b, lb, nlo, nhi, mod);
+
+        if (!_nmod_vec_equal(c, d, m) || c[m] != 12345)
+        {
+            for (i = 0; i < m && c[i] == d[i]; i++) ;
+            flint_printf("FAIL (blocks of 16 or 32):\n");
+            flint_printf("n = %wu, la = %wd, lb = %wd, nlo = %wd, nhi = %wd, first difference at %wd\n",
+                         mod.n, la, lb, nlo, nhi, i);
+            fflush(stdout);
+            flint_abort();
+        }
+
+        _nmod_vec_clear(a);
+        _nmod_vec_clear(b);
+        _nmod_vec_clear(c);
+        _nmod_vec_clear(d);
+    }
+
     /* the doubles (fp50), forced for any n < 2^50, any window */
     for (iter = 0; iter < 500 * flint_test_multiplier(); iter++)
     {
