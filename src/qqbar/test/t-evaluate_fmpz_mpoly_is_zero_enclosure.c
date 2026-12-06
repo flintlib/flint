@@ -277,5 +277,40 @@ TEST_FUNCTION_START(qqbar_evaluate_fmpz_mpoly_is_zero_enclosure, state)
         _qqbar_vec_clear(x, 3);
     }
 
+    /* an entry of degree 12 defers the bound to the first ball containing 0
+       at 256 bits or at prec_max if smaller: x1 = 2^(1/12), x2 = 2^(1/6) */
+    {
+        qqbar_ptr x = _qqbar_vec_init(2);
+        slong D;
+
+        qqbar_set_ui(x + 0, 2);
+        qqbar_root_ui(x + 0, x + 0, 12);
+        qqbar_set_ui(x + 1, 2);
+        qqbar_root_ui(x + 1, x + 1, 6);
+
+        for (D = 12; D >= 0; D -= 12)
+        {
+            /* the bound computed at the cap of 100 bits, below 256, where
+               the ball is already below 2^-b */
+            _check_fixed_is_zero("2^(1/12)^2 - 2^(1/6), prec_max = 100", "x1^2 - x2",
+                x, 2, D, 100, 0, T_TRUE);
+            /* the ball at 64 bits contains 0 and only leads to the pass at
+               256 bits, where the bound is computed and the ball is below
+               2^-b */
+            _check_fixed_is_zero("2^(1/12)^2 - 2^(1/6), prec_max = 1000", "x1^2 - x2",
+                x, 2, D, 1000, 0, T_TRUE);
+            /* the bound computed at 256 bits is larger than 256: the
+               passes go on, at most to the predicted precision */
+            _check_fixed_is_zero("(2^(1/12)^2 - 2^(1/6))^20", "(x1^2 - x2)^20",
+                x, 2, D, 1048576, 0, T_TRUE);
+            /* the bound computed at the cap of 100 bits is larger than 100,
+               so the ball at the cap does not decide */
+            _check_fixed_is_zero("(2^(1/12)^2 - 2^(1/6))^20, prec_max = 100",
+                "(x1^2 - x2)^20", x, 2, D, 100, 0, T_UNKNOWN);
+        }
+
+        _qqbar_vec_clear(x, 2);
+    }
+
     TEST_FUNCTION_END(state);
 }

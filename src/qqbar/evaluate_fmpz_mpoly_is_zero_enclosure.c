@@ -28,6 +28,19 @@
    pass at up to this factor times the precision needed. */
 #define IS_ZERO_GROWTH 4
 
+/* The separation bound isolates all the complex roots of the minimal
+   polynomials of the used entries, at a cost that grows with their degree;
+   from some degree on it exceeds the passes up to IS_ZERO_BOUND_PREC,
+   which prove many nonzero values with some cancellation. When a used
+   entry has a minimal polynomial of degree at least IS_ZERO_DEFER_DEGREE,
+   the bound is computed at the first ball containing 0 at a working
+   precision of at least IS_ZERO_BOUND_PREC (or at prec_max if smaller),
+   and a ball containing 0 below it only leads to the next pass. For lower
+   degrees the bound costs less than those passes cost a zero, and it is
+   computed at the first ball containing 0. */
+#define IS_ZERO_BOUND_PREC 256
+#define IS_ZERO_DEFER_DEGREE 12
+
 /* The bits added to the predicted precision, so that the ball at that
    precision falls below 2^-b despite the rounding of the prediction. */
 #define IS_ZERO_BOUND_MARGIN 32
@@ -69,7 +82,7 @@ _qqbar_evaluate_fmpz_mpoly_is_zero_enclosure(const fmpz_mpoly_t f,
     const fmpz_mpoly_ctx_t ctx)
 {
     slong n = ctx->minfo->nvars;
-    slong j, prec, next, b;
+    slong j, prec, next, b, bound_prec, degree;
     int have_b;
     int * used;
     truth_t result;
@@ -102,6 +115,15 @@ _qqbar_evaluate_fmpz_mpoly_is_zero_enclosure(const fmpz_mpoly_t f,
     /* a working precision of at least 2 bits */
     prec_max = FLINT_MAX(prec_max, 2);
     prec = FLINT_MIN(IS_ZERO_START_PREC, prec_max);
+
+    /* at most prec_max, so that the bound is known at the cap */
+    degree = 0;
+    for (j = 0; j < n; j++)
+        if (used[j])
+            degree = FLINT_MAX(degree, qqbar_degree(x + j));
+    bound_prec = (degree >= IS_ZERO_DEFER_DEGREE)
+        ? FLINT_MIN(IS_ZERO_BOUND_PREC, prec_max) : 0;
+
     have_b = 0;
     b = WORD_MAX;
     result = T_UNKNOWN;
@@ -121,7 +143,7 @@ _qqbar_evaluate_fmpz_mpoly_is_zero_enclosure(const fmpz_mpoly_t f,
             goto cleanup;
         }
 
-        if (!have_b)
+        if (!have_b && prec >= bound_prec)
         {
             b = _qqbar_evaluate_fmpz_mpoly_separation_bits(g, x, D, 0, ctx);
             have_b = 1;

@@ -809,16 +809,23 @@ The variables of equal or opposite entries are merged first as by
 `qqbar_get_acb`, at one working precision for all the entries, starting
 at 64 bits (or at `prec_max` if smaller) and multiplied by 4 from one
 step to the next, the last step being at `prec_max` exactly. A ball that
-excludes zero gives `T_FALSE`. At the first ball that contains zero, the
-separation bound $b$ is computed by
+excludes zero gives `T_FALSE`. The separation bound $b$ is computed by
 `_qqbar_evaluate_fmpz_mpoly_separation_bits` without the maximum over
-the assignments; from then on, a ball whose modulus is below $2^{-b}$
-gives `T_TRUE`. The radius of a ball at precision $p$ is of the order of
-$2^{-p}$ times the magnitude of the terms, so a ball at precision $p$ of
-modulus at most $2^e$ predicts the precision $p + \max(0, e + b) + 32$
-for a ball below $2^{-b}$: a step that would pass this precision stops
-on it. The answer $E \ne 0$ is often proved well below the predicted
-precision, which the growth by a factor 4 reaches in few steps.
+the assignments, at the first ball that contains zero when every used
+entry has a minimal polynomial of degree below 12. Otherwise it is
+computed at the first ball that contains zero at a working precision of
+at least 256 bits (or at `prec_max` if smaller), and a ball that contains
+zero at a lower precision only leads to the next step: the bound
+isolates the roots of the minimal polynomials of the entries, at a cost
+that grows with their degree and from some degree on exceeds the first
+passes, which prove many nonzero values. From then on, a ball whose
+modulus is below $2^{-b}$ gives `T_TRUE`. The radius of a ball at
+precision $p$ is of the order of $2^{-p}$ times the magnitude of the
+terms, so a ball at precision $p$ of modulus at most $2^e$ predicts the
+precision $p + \max(0, e + b) + 32$ for a ball below $2^{-b}$: a step
+that would pass this precision stops on it. The answer $E \ne 0$ is
+often proved well below the predicted precision, which the growth by a
+factor 4 reaches in few steps.
 
 When the cap is reached and the last ball still contains zero, the bound
 $b_1$ with the maximum over the assignments is computed, if the number
