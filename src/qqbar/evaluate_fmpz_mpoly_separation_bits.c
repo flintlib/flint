@@ -9,6 +9,8 @@
     (at your option) any later version.  See <https://www.gnu.org/licenses/>.
 */
 
+#include <float.h>
+#include <math.h>
 #include <stdlib.h>
 #include "ulong_extras.h"
 #include "fmpz.h"
@@ -563,11 +565,22 @@ _qqbar_evaluate_fmpz_mpoly_separation_bits(const fmpz_mpoly_t f,
        used variables into groups */
     if (u <= SEP_GROUP_LIMIT)
     {
-        ulong full = (UWORD(1) << u) - 1, mask, low, rest, sub;
+        ulong full = (UWORD(1) << u) - 1, mask, low, rest, sub, prev;
         fmpz * S = _fmpz_vec_init(full + 1);
         fmpz * NGs = _fmpz_vec_init(full + 1);
-        arb_ptr cost = _arb_vec_init(full + 1);
-        arb_ptr best = _arb_vec_init(full + 1);
+        double * cost = flint_malloc((full + 1) * sizeof(double));
+        double * best = flint_malloc((full + 1) * sizeof(double));
+        double * hU = flint_malloc(FLINT_MAX(u, 1) * sizeof(double));
+        double * cU = flint_malloc(FLINT_MAX(u, 1) * sizeof(double));
+        double * rU = flint_malloc(FLINT_MAX(u, 1) * sizeof(double));
+        double * pL = flint_malloc(FLINT_MAX(u, 1) * sizeof(double));
+        double * hs = flint_malloc((full + 1) * sizeof(double));
+        double * os = flint_malloc((full + 1) * sizeof(double));
+        double * rm = flint_malloc((full + 1) * sizeof(double));
+        double * pm = flint_malloc((full + 1) * sizeof(double));
+        unsigned char * len = flint_malloc(full + 1);
+        double DU, f, ngU, ngL, hsum;
+        arf_t tt;
 
         /* N_G for every subset G: the largest over the terms of the sum of
            their exponents in G */
@@ -583,18 +596,74 @@ _qqbar_evaluate_fmpz_mpoly_separation_bits(const fmpz_mpoly_t f,
             }
         }
 
+        /* The cost of every group, as in _group_cost, in doubles: each
+           subset adds its lowest variable to the subset without it. In
+           round-to-nearest, +, - and * of doubles are within half an ulp of
+           the exact result, so the next double up bounds it above. The terms
+           of the entries enter by their upper ends, the term of the given
+           place by its lower end, and all are nonnegative except possibly
+           that lower end and the difference f. fmpz_get_d is within one
+           ulp, so N_G lies between the doubles on each side of it, and the
+           product takes the side that bounds it above for the sign of f. */
+        arf_init(tt);
+        for (k = 0; k < u; k++)
+        {
+            arb_get_ubound_arf(tt, h + k, SEP_PREC);
+            hU[k] = arf_get_d(tt, ARF_RND_CEIL);
+            arb_get_ubound_arf(tt, lch + k, SEP_PREC);
+            cU[k] = arf_get_d(tt, ARF_RND_CEIL);
+            arb_get_ubound_arf(tt, logrho + k, SEP_PREC);
+            rU[k] = arf_get_d(tt, ARF_RND_CEIL);
+            arb_get_lbound_arf(tt, place + k, SEP_PREC);
+            pL[k] = arf_get_d(tt, ARF_RND_FLOOR);
+        }
+        arb_get_ubound_arf(tt, Dp, SEP_PREC);
+        DU = arf_get_d(tt, ARF_RND_CEIL);
+        arf_clear(tt);
+
+        hs[0] = os[0] = rm[0] = pm[0] = 0.0;
+        len[0] = 0;
         for (mask = 1; mask <= full; mask++)
         {
-            slong len = 0;
-            for (k = 0; k < u; k++)
-                if ((mask >> k) & 1)
-                    members[len++] = k;
-            _group_cost(cost + mask, members, len, NGs + mask, Dp, h, lch, logrho, place);
-            _arb_set_upper(cost + mask);
+            low = mask & (~mask + 1);
+            for (k = 0; (UWORD(1) << k) != low; k++) ;
+            prev = mask ^ low;
+            hs[mask] = nextafter(hs[prev] + hU[k], HUGE_VAL);
+            os[mask] = nextafter(os[prev] + cU[k], HUGE_VAL);
+            rm[mask] = FLINT_MAX(rm[prev], rU[k]);
+            pm[mask] = FLINT_MAX(pm[prev], pL[k]);
+            len[mask] = len[prev] + 1;
+
+            hsum = hs[mask];
+            if (len[mask] >= 2)
+                hsum = FLINT_MIN(hsum, nextafter(os[mask] + rm[mask], HUGE_VAL));
+            f = nextafter(DU * hsum, HUGE_VAL);
+            f = nextafter(f - pm[mask], HUGE_VAL);
+
+            /* Every used variable has a positive exponent in some term, so
+               N_G >= 1 and f N_G is inf * 0 only when f itself is not
+               finite. A cost that is not finite (an infinite term, or N_G
+               beyond the range of fmpz_get_d) gets HUGE_VAL, which bounds
+               it; a best partition that is not finite then leaves the
+               Liouville form out. */
+            if (fmpz_bits(NGs + mask) < DBL_MAX_EXP)
+            {
+                ngU = fmpz_get_d(NGs + mask);
+                ngL = FLINT_MAX(nextafter(ngU, -HUGE_VAL), 0.0);
+                ngU = nextafter(ngU, HUGE_VAL);
+                cost[mask] = nextafter(f * (f >= 0 ? ngU : ngL), HUGE_VAL);
+            }
+            else
+            {
+                cost[mask] = HUGE_VAL;
+            }
+            if (!isfinite(cost[mask]))
+                cost[mask] = HUGE_VAL;
         }
 
         /* best[mask]: the least cost of a partition of mask; the group of
            its lowest variable runs over the subsets that contain it */
+        best[0] = 0.0;
         for (mask = 1; mask <= full; mask++)
         {
             int first = 1;
@@ -604,10 +673,9 @@ _qqbar_evaluate_fmpz_mpoly_separation_bits(const fmpz_mpoly_t f,
             for (;;)
             {
                 ulong b = sub | low;
-                arb_add(v, cost + b, best + (mask ^ b), SEP_PREC);
-                _arb_set_upper(v);
-                if (first || arb_lt(v, best + mask))
-                    arb_set(best + mask, v);
+                double w = nextafter(cost[b] + best[mask ^ b], HUGE_VAL);
+                if (first || w < best[mask])
+                    best[mask] = w;
                 first = 0;
                 if (sub == 0)
                     break;
@@ -615,12 +683,24 @@ _qqbar_evaluate_fmpz_mpoly_separation_bits(const fmpz_mpoly_t f,
             }
         }
 
-        arb_set(groups, best + full);
+        if (isfinite(best[full]))
+            arb_set_d(groups, best[full]);
+        else
+            arb_pos_inf(groups);
 
         _fmpz_vec_clear(S, full + 1);
         _fmpz_vec_clear(NGs, full + 1);
-        _arb_vec_clear(cost, full + 1);
-        _arb_vec_clear(best, full + 1);
+        flint_free(cost);
+        flint_free(best);
+        flint_free(hU);
+        flint_free(cU);
+        flint_free(rU);
+        flint_free(pL);
+        flint_free(hs);
+        flint_free(os);
+        flint_free(rm);
+        flint_free(pm);
+        flint_free(len);
     }
     else
     {
