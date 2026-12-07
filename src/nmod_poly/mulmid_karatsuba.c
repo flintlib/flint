@@ -761,9 +761,9 @@ fp50_init(fp50_ctx * c, ulong n)
 FLINT_FORCE_INLINE vec4d
 fp50_red(vec4d v, const fp50_ctx * c)
 {
-    vec4d q = vec4d_sub(vec4d_fmadd_fused(v, c->PINV, c->C), c->C);
+    vec4d q = vec4d_sub(vec4d_fmadd(v, c->PINV, c->C), c->C);
 
-    return vec4d_fnmadd_fused(q, c->P, v);
+    return vec4d_fnmadd(q, c->P, v);
 }
 
 FLINT_FORCE_INLINE double
@@ -803,9 +803,9 @@ fp50_diff4(const double * x, const double * y, const fp50_ctx * c)
 #define FP50_STEP(w, bj, bq, E, L) \
     do { \
         vec4d _h = vec4d_mul(w, bj); \
-        vec4d _q = vec4d_sub(vec4d_fmadd_fused(w, bq, cx->C), cx->C); \
-        vec4d _l = vec4d_fmsub_fused(w, bj, _h); \
-        E = vec4d_add(E, vec4d_fnmadd_fused(_q, cx->P, _h)); \
+        vec4d _q = vec4d_sub(vec4d_fmadd(w, bq, cx->C), cx->C); \
+        vec4d _l = vec4d_fmsub(w, bj, _h); \
+        E = vec4d_add(E, vec4d_fnmadd(_q, cx->P, _h)); \
         L = vec4d_add(L, _l); \
     } while (0)
 

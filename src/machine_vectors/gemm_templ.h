@@ -24,7 +24,7 @@
      GT_MR         microkernel rows (accumulators = GT_MR x 2 vectors)
      GT_LOADU/GT_LOADA/GT_STOREU  vector load/store
      GT_SETZERO/GT_BCAST(ptr)
-     GT_FMADD(a,b,c) = a*b + c
+     GT_MULADD(a,b,c) = a*b + c, maybe fused
      GEMM_PART_SERIAL or GEMM_PART_MT  -- which section to emit
 
    The serial section emits: _micro, _pack_a, _pack_b, _core.
@@ -59,8 +59,8 @@ static void GT_N(micro)(GT_T *c, slong ldc, const GT_T *ap,
         for (int r = 0; r < GT_MR; r++)
         {
             GT_VEC a = GT_BCAST(ap + GT_MR * l + r);
-            acc[r][0] = GT_FMADD(a, b0, acc[r][0]);
-            acc[r][1] = GT_FMADD(a, b1, acc[r][1]);
+            acc[r][0] = GT_MULADD(a, b0, acc[r][0]);
+            acc[r][1] = GT_MULADD(a, b1, acc[r][1]);
         }
     }
     for (int r = 0; r < GT_MR; r++)
@@ -129,10 +129,10 @@ static void GT_N(core_thin_m)(GT_T *C, slong ldc, const GT_T *A,
             for (slong r = 0; r < m; r++)
             {
                 GT_VEC a = GT_BCAST(A + r * lda + l);
-                acc[r][0] = GT_FMADD(a, b0, acc[r][0]);
-                acc[r][1] = GT_FMADD(a, b1, acc[r][1]);
-                acc[r][2] = GT_FMADD(a, b2, acc[r][2]);
-                acc[r][3] = GT_FMADD(a, b3, acc[r][3]);
+                acc[r][0] = GT_MULADD(a, b0, acc[r][0]);
+                acc[r][1] = GT_MULADD(a, b1, acc[r][1]);
+                acc[r][2] = GT_MULADD(a, b2, acc[r][2]);
+                acc[r][3] = GT_MULADD(a, b3, acc[r][3]);
             }
         }
         for (slong r = 0; r < m; r++)
@@ -175,8 +175,8 @@ static void GT_N(core_thin_n)(GT_T *C, slong ldc, const GT_T *A,
             for (int r = 0; r < GT_MR; r++)
             {
                 GT_VEC a = GT_BCAST(A + (i0 + r) * lda + l);
-                acc[r][0] = GT_FMADD(a, b0, acc[r][0]);
-                acc[r][1] = GT_FMADD(a, b1, acc[r][1]);
+                acc[r][0] = GT_MULADD(a, b0, acc[r][0]);
+                acc[r][1] = GT_MULADD(a, b1, acc[r][1]);
             }
         }
         for (int r = 0; r < GT_MR; r++)
@@ -192,8 +192,8 @@ static void GT_N(core_thin_n)(GT_T *C, slong ldc, const GT_T *A,
         for (slong l = 0; l < k; l++)
         {
             GT_VEC av = GT_BCAST(A + i0 * lda + l);
-            a0 = GT_FMADD(av, GT_LOADA(bp + l * GT_NR), a0);
-            a1 = GT_FMADD(av, GT_LOADA(bp + l * GT_NR + GT_VL), a1);
+            a0 = GT_MULADD(av, GT_LOADA(bp + l * GT_NR), a0);
+            a1 = GT_MULADD(av, GT_LOADA(bp + l * GT_NR + GT_VL), a1);
         }
         GT_STOREU(stage, a0);
         GT_STOREU(stage + GT_VL, a1);
@@ -241,7 +241,7 @@ static void GT_N(core_small)(GT_T *C, slong ldc, const GT_T *A,
                 {
                     GT_VEC b0 = GT_LOADU(B + l * ldb + j0);
                     for (int r = 0; r < GT_MR; r++)
-                        acc[r] = GT_FMADD(GT_BCAST(A + (i0 + r) * lda + l),
+                        acc[r] = GT_MULADD(GT_BCAST(A + (i0 + r) * lda + l),
                                           b0, acc[r]);
                 }
                 for (int r = 0; r < GT_MR; r++)
@@ -253,7 +253,7 @@ static void GT_N(core_small)(GT_T *C, slong ldc, const GT_T *A,
                 {
                     GT_VEC a0 = GT_SETZERO();
                     for (slong l = 0; l < k; l++)
-                        a0 = GT_FMADD(GT_BCAST(A + (i0 + r) * lda + l),
+                        a0 = GT_MULADD(GT_BCAST(A + (i0 + r) * lda + l),
                                       GT_LOADU(B + l * ldb + j0), a0);
                     GT_STOREU(C + (i0 + r) * ldc + j0, a0);
                 }
@@ -269,7 +269,7 @@ static void GT_N(core_small)(GT_T *C, slong ldc, const GT_T *A,
                 {
                     GT_VEC b0 = GT_LOADA(btail + l * GT_VL);
                     for (int r = 0; r < GT_MR; r++)
-                        acc[r] = GT_FMADD(GT_BCAST(A + (i0 + r) * lda + l),
+                        acc[r] = GT_MULADD(GT_BCAST(A + (i0 + r) * lda + l),
                                           b0, acc[r]);
                 }
                 for (int r = 0; r < GT_MR; r++)
@@ -284,7 +284,7 @@ static void GT_N(core_small)(GT_T *C, slong ldc, const GT_T *A,
                 {
                     GT_VEC a0 = GT_SETZERO();
                     for (slong l = 0; l < k; l++)
-                        a0 = GT_FMADD(GT_BCAST(A + (i0 + r) * lda + l),
+                        a0 = GT_MULADD(GT_BCAST(A + (i0 + r) * lda + l),
                                       GT_LOADA(btail + l * GT_VL), a0);
                     GT_STOREU(stage, a0);
                     memcpy(C + (i0 + r) * ldc + nv, stage,

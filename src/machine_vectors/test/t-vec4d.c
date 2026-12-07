@@ -203,9 +203,18 @@ TEST_FUNCTION_START(machine_vectors_vec4d, state)
         /* (against the C library's fma, if that is correctly rounded) */
         if (fma_ok)
         {
-            T_FP("fmadd_fused", vec4d_fmadd_fused(a, b, c), fma(x[i], y[i], z[i]))
-            T_FP("fmsub_fused", vec4d_fmsub_fused(a, b, c), fma(x[i], y[i], -z[i]))
-            T_FP("fnmadd_fused", vec4d_fnmadd_fused(a, b, c), fma(-x[i], y[i], z[i]))
+            /* muladd: rounded once (an FMA) or twice (a * b + c) */
+            _t_get(r, vec4d_muladd(a, b, c));
+            for (i = 0; i < 4; i++)
+            {
+                volatile double p = x[i] * y[i];
+                double e1 = fma(x[i], y[i], z[i]), e2 = p + z[i];
+                T_CHECK(isnan(e1) ? isnan(r[i])
+                    : (_t_same(r[i], e1) || _t_same(r[i], e2)), "muladd");
+            }
+            T_FP("fmadd", vec4d_fmadd(a, b, c), fma(x[i], y[i], z[i]))
+            T_FP("fmsub", vec4d_fmsub(a, b, c), fma(x[i], y[i], -z[i]))
+            T_FP("fnmadd", vec4d_fnmadd(a, b, c), fma(-x[i], y[i], z[i]))
         }
         T_FP("div", vec4d_div(a, b), x[i] / y[i])
         T_FP("abs", vec4d_abs(a), fabs(x[i]))

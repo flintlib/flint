@@ -96,11 +96,11 @@ following table summarises them.
 
 | Operations | AVX2 | NEON | Generic |
 |---|---|---|---|
-| Loads, stores, `set`, `zero`, `add`, `sub`, `mul`, `fmadd`, `fnmadd` on `vec1d`, `vec4d`, `vec8d`, `vec1f`, `vec4f`, `vec8f`, and `floor` on these types except `vec8d` | yes | yes | yes |
+| Loads, stores, `set`, `zero`, `add`, `sub`, `mul`, `muladd`, `fmadd`, `fnmadd` on `vec1d`, `vec4d`, `vec8d`, `vec1f`, `vec4f`, `vec8f`, and `floor` on these types except `vec8d` | yes | yes | yes |
 | The same on `vec2d` | `floor` only | yes | yes |
 | The same on `vec16f` | no | no | yes |
 | The same on `vec8dz` and `vec16fz` | AVX-512 | no | no |
-| `vec4d`: `one`, `set_d4`, `get_index`, `neg`, `abs`, `div`, `min`, `max`, `sqrt`, `round`, `fmsub`, `_fused`, comparisons, `blendv`, masks and bits, `unpacklo`, `unpackhi`, permutations, gathers | yes | yes | yes |
+| `vec4d`: `one`, `set_d4`, `get_index`, `neg`, `abs`, `div`, `min`, `max`, `sqrt`, `round`, `fmsub`, comparisons, `blendv`, masks and bits, `unpacklo`, `unpackhi`, permutations, gathers | yes | yes | yes |
 | `vec4n`: loads, stores, `set_n`, `zero`, `add`, `sub`, bitwise and/or, shifts, `shift_lanes_up` | yes | yes | yes |
 | Modular arithmetic, `addmod`, conversions, `vec4d_fnmsub`, the fused unpack-and-permute operations, `vec4n` unpacks and `permute2`, the transpose macros, `vec4n_store_unaligned_halves`, `vec8n`, the remaining `vec1d` and `vec8d` operations | yes | yes | no |
 | `round_mul`, `reduce_2n_to_n`, `vec4d_reduce_0n_to_pmhn`, `vec4d_addsub`, `vec4d_half`, `vec4d_same`, `vec4d_same_mod`, `vec8d_same`, `vec4n_mul`, `vec4n_mul_signed`, `vec4n_horizontal_sum`, `vec4n_permute_3_2_1_0`, `vec8n_bit_shift_right`, printing | yes | no | no |
@@ -122,18 +122,22 @@ requires AVX2 or NEON.
 - **FMA.** The AVX2 versions of `fmadd`, `fmsub`, `fnmadd` and `fnmsub`
   use FMA instructions. Without `__FMA__` (for instance with `-mavx2`
   alone) the header still compiles, but code calling these functions
-  does not. The `_fused` variants fall back to the C
-  library `fma` in that case. With MSVC, `/arch:AVX2` is assumed to
-  include FMA.
-- **Contraction.** The generic backends write `fmadd`, `fnmadd` and
-  `vec4d_fmsub` as `a * b + c`, which becomes a single FMA instruction
-  only if the compiler contracts floating-point expressions. GCC does not
-  in a strict ISO mode such as `-std=c11`, which is how FLINT is built,
-  and clang does by default. Performance-critical code should request
-  contraction, as `machine_vectors/gemm.c` does with
-  `#pragma GCC optimize("fp-contract=fast")`. The AVX2, AVX-512 and NEON
-  backends use fused instructions. The `_fused` variants round once on
-  every backend.
+  does not. With MSVC, `/arch:AVX2` is assumed to include FMA.
+- **`muladd` or `fmadd`.** Use `muladd` for a multiply-add that only
+  needs to be fast, and `fmadd`, `fnmadd` or `fmsub` when the result
+  must be rounded once (for instance to split $ab$ exactly, as the
+  modular arithmetic does with `fmsub`). On the AVX2, AVX-512 and NEON
+  backends both are the same FMA instructions. On the generic backends,
+  `fmadd`, `fnmadd` and `fmsub` call `fma` or `fmaf` lane by lane, which
+  the compiler turns into FMA instructions where the target has them
+  and which is slow otherwise, whereas `muladd` is `a * b + c`.
+- **Contraction.** On the generic backends, `muladd` becomes a single
+  FMA instruction only if the compiler contracts floating-point
+  expressions. GCC does not in a strict ISO mode such as `-std=c11`,
+  which is how FLINT is built, and clang does by default. Code using
+  `muladd` for speed should request contraction, as
+  `machine_vectors/gemm.c` does with
+  `#pragma GCC optimize("fp-contract=fast")`.
 - **ABI warnings.** On x86-64 without AVX, GCC and clang warn
   (`-Wpsabi`) when a function returns or takes a 32-byte generic vector
   such as `vec4d`, because the calling convention for such types changed.
@@ -566,11 +570,10 @@ vec4d vec4d_fnmadd(vec4d a, vec4d b, vec4d c)
 vec8d vec8d_fnmadd(vec8d a, vec8d b, vec8d c)
 vec8dz vec8dz_fnmadd(vec8dz a, vec8dz b, vec8dz c)
 
-Returns $ab + c$ and $-ab + c$. On AVX2, AVX-512 and NEON, and for
-`vec1d` and `vec1f` on every backend, the result is rounded once. On the generic
-backends the wider types compute `a * b + c` and `c - a * b`, which round
-twice unless the compiler contracts them. Availability by type as for
-the loads.
+Returns $ab + c$ and $-ab + c$, rounded once on every backend, as
+`fma(a, b, c)` and `fma(-a, b, c)`, including the sign of an exact zero:
+AVX2, AVX-512 and NEON use FMA instructions, and the generic backends
+call `fma` lane by lane. Availability by type as for the loads.
 :::
 
 ::: function
@@ -585,8 +588,29 @@ vec8f vec8f_fnmadd(vec8f a, vec8f b, vec8f c)
 vec16f vec16f_fnmadd(vec16f a, vec16f b, vec16f c)
 vec16fz vec16fz_fnmadd(vec16fz a, vec16fz b, vec16fz c)
 
-Single-precision versions, with the same rounding behaviour.
-Availability by type as for the loads.
+Single-precision versions, with the same rounding behaviour (the
+generic backends call `fmaf`). Availability by type as for the loads.
+:::
+
+::: function
+vec1d vec1d_muladd(vec1d a, vec1d b, vec1d c)
+vec2d vec2d_muladd(vec2d a, vec2d b, vec2d c)
+vec4d vec4d_muladd(vec4d a, vec4d b, vec4d c)
+vec8d vec8d_muladd(vec8d a, vec8d b, vec8d c)
+vec8dz vec8dz_muladd(vec8dz a, vec8dz b, vec8dz c)
+vec1f vec1f_muladd(vec1f a, vec1f b, vec1f c)
+vec4f vec4f_muladd(vec4f a, vec4f b, vec4f c)
+vec8f vec8f_muladd(vec8f a, vec8f b, vec8f c)
+vec16f vec16f_muladd(vec16f a, vec16f b, vec16f c)
+vec16fz vec16fz_muladd(vec16fz a, vec16fz b, vec16fz c)
+
+Returns $ab + c$, for code that needs speed rather than a single
+rounding, such as the kernels of `flint_sgemm` and `flint_dgemm`. On
+AVX2, AVX-512 and NEON it is `fmadd`. On the generic backends it is
+`a * b + c`, rounded once if the compiler contracts the expression into
+an FMA (see [](#compiling)) and twice otherwise, and much faster than
+`fmadd` on targets without an FMA instruction. Available wherever
+`fmadd` is.
 :::
 
 ::: function
@@ -599,24 +623,11 @@ vec4d vec4d_fnmsub(vec4d a, vec4d b, vec4d c)
 vec8d vec8d_fnmsub(vec8d a, vec8d b, vec8d c)
 vec8dz vec8dz_fnmsub(vec8dz a, vec8dz b, vec8dz c)
 
-Returns $ab - c$ and $-ab - c$, rounded once except for `vec4d_fmsub`
-on the generic backends. NEON computes $ab - c$ as $-(c - ab)$, which
-differs from `vec4d_fmsub_fused` in the sign of an exact zero.
-`vec4d_fmsub` is available on all backends, the `z` versions with
-AVX-512 (where they are single instructions, so also usable where a
-fused result is required, as `vec4d_fmsub_fused`), and the others on
-AVX2 and NEON.
-:::
-
-::: function
-vec4d vec4d_fmadd_fused(vec4d a, vec4d b, vec4d c)
-vec4d vec4d_fmsub_fused(vec4d a, vec4d b, vec4d c)
-vec4d vec4d_fnmadd_fused(vec4d a, vec4d b, vec4d c)
-
-Returns $ab + c$, $ab - c$ and $-ab + c$ rounded once on every backend,
-like `fma(a, b, c)`, `fma(a, b, -c)` and `fma(-a, b, c)`, including the
-sign of an exact zero. On AVX2 without FMA instructions they call `fma`
-lane by lane. All backends.
+Returns $ab - c$ and $-ab - c$, rounded once. `fmsub` is `fma(a, b, -c)`
+on every backend, including the sign of an exact zero; NEON computes
+$-ab - c$ as $-(c + ab)$, which may differ from `fma(-a, b, -c)` in
+that sign. `vec4d_fmsub` is available on all backends, the `z` versions
+with AVX-512, and the others on AVX2 and NEON.
 :::
 
 ## Comparisons, masks and bits {#masks}
