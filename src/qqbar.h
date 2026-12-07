@@ -326,9 +326,24 @@ int qqbar_evaluate_fmpz_mpoly(qqbar_t res, const fmpz_mpoly_t f, qqbar_srcptr x,
 void _qqbar_evaluate_fmpz_mpoly_merge(fmpz_mpoly_t res, const fmpz_mpoly_t f, qqbar_srcptr x, const fmpz_mpoly_ctx_t ctx);
 slong _qqbar_evaluate_fmpz_mpoly_separation_bits(const fmpz_mpoly_t f, qqbar_srcptr x, slong D, slong max_assignments, const fmpz_mpoly_ctx_t ctx);
 slong qqbar_evaluate_fmpz_mpoly_separation_bits(const fmpz_mpoly_t f, qqbar_srcptr x, slong D, const fmpz_mpoly_ctx_t ctx);
+
+/* The largest number of term evaluations (assignments times terms) for
+   which the public zero tests take the maximum over the assignments once
+   the cap on the precision is reached: up to it, the maximum costs no more
+   than the zero test it completes. */
+#define QQBAR_IS_ZERO_MAX_WORK 10000
+
+truth_t _qqbar_evaluate_fmpz_mpoly_is_zero_enclosure_ball(acb_t res, const fmpz_mpoly_t f, qqbar_srcptr x, slong D, slong prec_max, slong max_work, const fmpz_mpoly_ctx_t ctx);
 truth_t _qqbar_evaluate_fmpz_mpoly_is_zero_enclosure(const fmpz_mpoly_t f, qqbar_srcptr x, slong D, slong prec_max, slong max_work, const fmpz_mpoly_ctx_t ctx);
 truth_t qqbar_evaluate_fmpz_mpoly_is_zero_enclosure(const fmpz_mpoly_t f, qqbar_srcptr x, slong D, slong prec_max, const fmpz_mpoly_ctx_t ctx);
 truth_t qqbar_evaluate_fmpq_mpoly_is_zero_enclosure(const fmpq_mpoly_t f, qqbar_srcptr x, slong D, slong prec_max, const fmpq_mpoly_ctx_t ctx);
+truth_t _qqbar_evaluate_fmpz_mpoly_conjugate_enclosure(acb_t res, const fmpz_mpoly_t f, qqbar_srcptr x, int sign, slong D, slong prec_max, const fmpz_mpoly_ctx_t ctx);
+int qqbar_evaluate_fmpz_mpoly_sgn_re_enclosure(int * sgn, const fmpz_mpoly_t f, qqbar_srcptr x, slong D, slong prec_max, const fmpz_mpoly_ctx_t ctx);
+int qqbar_evaluate_fmpz_mpoly_sgn_im_enclosure(int * sgn, const fmpz_mpoly_t f, qqbar_srcptr x, slong D, slong prec_max, const fmpz_mpoly_ctx_t ctx);
+truth_t qqbar_evaluate_fmpz_mpoly_is_real_enclosure(const fmpz_mpoly_t f, qqbar_srcptr x, slong D, slong prec_max, const fmpz_mpoly_ctx_t ctx);
+int qqbar_evaluate_fmpq_mpoly_sgn_re_enclosure(int * sgn, const fmpq_mpoly_t f, qqbar_srcptr x, slong D, slong prec_max, const fmpq_mpoly_ctx_t ctx);
+int qqbar_evaluate_fmpq_mpoly_sgn_im_enclosure(int * sgn, const fmpq_mpoly_t f, qqbar_srcptr x, slong D, slong prec_max, const fmpq_mpoly_ctx_t ctx);
+truth_t qqbar_evaluate_fmpq_mpoly_is_real_enclosure(const fmpq_mpoly_t f, qqbar_srcptr x, slong D, slong prec_max, const fmpq_mpoly_ctx_t ctx);
 
 #define QQBAR_ROOTS_IRREDUCIBLE 1
 #define QQBAR_ROOTS_UNSORTED 2
