@@ -874,6 +874,119 @@ int main(void)
 T_TRUE
 ```
 
+::: function
+truth_t _qqbar_evaluate_fmpz_mpoly_is_zero_enclosure_ball(acb_t res, const fmpz_mpoly_t f, qqbar_srcptr x, slong D, slong prec_max, slong max_work, const fmpz_mpoly_ctx_t ctx)
+
+As `_qqbar_evaluate_fmpz_mpoly_is_zero_enclosure`, and if `res` is not
+`NULL`, sets it to the last ball of the test: on `T_FALSE`, a ball that
+contains $E$ and excludes zero; on `T_TRUE` and `T_UNKNOWN`, zero, a value
+that is meaningless then. The functions
+`qqbar_evaluate_fmpz_mpoly_is_zero_enclosure` and
+`_qqbar_evaluate_fmpz_mpoly_is_zero_enclosure` call it with `res` equal
+to `NULL`.
+:::
+
+::: function
+int qqbar_evaluate_fmpz_mpoly_sgn_re_enclosure(int * sgn, const fmpz_mpoly_t f, qqbar_srcptr x, slong D, slong prec_max, const fmpz_mpoly_ctx_t ctx)
+int qqbar_evaluate_fmpz_mpoly_sgn_im_enclosure(int * sgn, const fmpz_mpoly_t f, qqbar_srcptr x, slong D, slong prec_max, const fmpz_mpoly_ctx_t ctx)
+truth_t qqbar_evaluate_fmpz_mpoly_is_real_enclosure(const fmpz_mpoly_t f, qqbar_srcptr x, slong D, slong prec_max, const fmpz_mpoly_ctx_t ctx)
+int qqbar_evaluate_fmpq_mpoly_sgn_re_enclosure(int * sgn, const fmpq_mpoly_t f, qqbar_srcptr x, slong D, slong prec_max, const fmpq_mpoly_ctx_t ctx)
+int qqbar_evaluate_fmpq_mpoly_sgn_im_enclosure(int * sgn, const fmpq_mpoly_t f, qqbar_srcptr x, slong D, slong prec_max, const fmpq_mpoly_ctx_t ctx)
+truth_t qqbar_evaluate_fmpq_mpoly_is_real_enclosure(const fmpq_mpoly_t f, qqbar_srcptr x, slong D, slong prec_max, const fmpq_mpoly_ctx_t ctx)
+
+Variations of the zero test on the value $E$ of `f` at the algebraic
+numbers `x` (one per variable of `ctx`), by ball enclosures and a
+separation bound, without computing $E$ as an algebraic number.
+
+The sign functions decide the sign of the real part $\operatorname{Re} E$
+(`sgn_re`) or of the imaginary part $\operatorname{Im} E$ (`sgn_im`): the
+sign of a real number, $E$ itself need not be real. If the sign is
+proved, they set `sgn` to $-1$, 0 or 1 and return 1. If the working
+precision would exceed `prec_max` bits first, they set `sgn` to 0 and
+return 0. The function `is_real` returns `T_TRUE` if $\operatorname{Im} E =
+0$, `T_FALSE` if not, and `T_UNKNOWN` at the cap on the precision.
+
+The degree bound `D` is an upper bound of the degree of a number field
+that contains the entries *and their complex conjugates*, or 0 to let the
+function choose one. Throws if $D < 0$.
+
+The `fmpq_mpoly` versions give the sign 0 and `T_TRUE` for the zero
+polynomial; otherwise they test the numerator `f->zpoly` and multiply
+the sign by the sign of the rational content of `f`.
+
+::: details
+With $y$ the vector of the complex conjugates of the entries, $2
+\operatorname{Re} E = f(x) + f(y)$ and $2 i \operatorname{Im} E = f(x) -
+f(y)$. The functions build the polynomial $g = f(x_1, \ldots, x_n) \pm
+f(x_{n+1}, \ldots, x_{2n})$ in a context with $2n$ variables and the same
+ordering, with the entries `x` followed by their conjugates, and run
+`_qqbar_evaluate_fmpz_mpoly_is_zero_enclosure_ball` on them with the limit
+of work of the public zero test. The merging of equal or opposite
+entries in the zero test folds a conjugate onto an entry it equals, or
+onto the negative of one: when the entries are closed under conjugation
+the merged polynomial uses at most $n$ variables, and when all the
+entries are real $f(x) - f(y)$ merges to zero. With $D = 0$, the chosen
+degree counts the conjugates as further roots of the same minimal
+polynomials.
+
+When the test proves $g(x, y) \ne 0$, its last ball excludes zero, and
+the sign is read from it: $2 \operatorname{Re} E$ is real, so the
+imaginary part of the ball contains 0 and its real part excludes 0, of
+the sign of $\operatorname{Re} E$; $2 i \operatorname{Im} E$ is purely
+imaginary, so the imaginary part of the ball has the sign of
+$\operatorname{Im} E$.
+:::
+:::
+
+::: function
+truth_t _qqbar_evaluate_fmpz_mpoly_conjugate_enclosure(acb_t res, const fmpz_mpoly_t f, qqbar_srcptr x, int sign, slong D, slong prec_max, const fmpz_mpoly_ctx_t ctx)
+
+Runs `_qqbar_evaluate_fmpz_mpoly_is_zero_enclosure_ball` with the limit
+of work `QQBAR_IS_ZERO_MAX_WORK` of the public zero test on $f(x) +
+\mathrm{sign} \cdot f(\bar{x})$, `sign` being 1 or $-1$, built in a
+context with twice the variables of `ctx`, and returns its answer; `res`
+(possibly `NULL`) is set as by that function. The degree bound `D`
+covers the entries and their conjugates. A context without variables is
+allowed. Throws if $D < 0$ or if `sign` is not $\pm 1$.
+:::
+
+```c example name=qqbar_evaluate_fmpz_mpoly_sgn_re_enclosure_a1
+#include <flint/fmpz_mpoly.h>
+#include <flint/qqbar.h>
+
+int main(void)
+{
+    const char * vars[] = {"x1", "x2"};
+    fmpz_mpoly_ctx_t ctx;
+    fmpz_mpoly_t f;
+    qqbar_ptr x;
+    int sre, sim;
+
+    fmpz_mpoly_ctx_init(ctx, 2, ORD_LEX);
+    fmpz_mpoly_init(f, ctx);
+    x = _qqbar_vec_init(2);
+
+    /* x1 - x2 at (i, sqrt 2): real part -sqrt 2, imaginary part 1 */
+    fmpz_mpoly_set_str_pretty(f, "x1 - x2", vars, ctx);
+    qqbar_i(x + 0);
+    qqbar_set_ui(x + 1, 2);
+    qqbar_sqrt(x + 1, x + 1);
+
+    qqbar_evaluate_fmpz_mpoly_sgn_re_enclosure(&sre, f, x, 0, 1000, ctx);
+    qqbar_evaluate_fmpz_mpoly_sgn_im_enclosure(&sim, f, x, 0, 1000, ctx);
+    flint_printf("%d\n%d\n", sre, sim);
+
+    _qqbar_vec_clear(x, 2);
+    fmpz_mpoly_clear(f, ctx);
+    fmpz_mpoly_ctx_clear(ctx);
+    return 0;
+}
+```
+```output
+-1
+1
+```
+
 ## Polynomial roots {#roots}
 
 ::: macro

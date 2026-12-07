@@ -13,12 +13,6 @@
 #include "acb.h"
 #include "qqbar.h"
 
-/* The largest number of term evaluations (assignments times terms) for
-   which the public function takes the maximum over the assignments once
-   the cap on the precision is reached: up to it, the maximum costs no more
-   than the zero test it completes. */
-#define QQBAR_IS_ZERO_MAX_WORK 10000
-
 /* The first working precision. */
 #define IS_ZERO_START_PREC 64
 
@@ -77,9 +71,9 @@ _is_zero_predicted_prec(slong prec, slong b, const mag_t m, slong prec_max)
 }
 
 truth_t
-_qqbar_evaluate_fmpz_mpoly_is_zero_enclosure(const fmpz_mpoly_t f,
-    qqbar_srcptr x, slong D, slong prec_max, slong max_work,
-    const fmpz_mpoly_ctx_t ctx)
+_qqbar_evaluate_fmpz_mpoly_is_zero_enclosure_ball(acb_t res,
+    const fmpz_mpoly_t f, qqbar_srcptr x, slong D, slong prec_max,
+    slong max_work, const fmpz_mpoly_ctx_t ctx)
 {
     slong n = ctx->minfo->nvars;
     slong j, prec, next, b, bound_prec, degree;
@@ -102,6 +96,8 @@ _qqbar_evaluate_fmpz_mpoly_is_zero_enclosure(const fmpz_mpoly_t f,
     if (g->length == 0)
     {
         fmpz_mpoly_clear(g, ctx);
+        if (res != NULL)
+            acb_zero(res);
         return T_TRUE;
     }
 
@@ -189,6 +185,14 @@ _qqbar_evaluate_fmpz_mpoly_is_zero_enclosure(const fmpz_mpoly_t f,
     }
 
 cleanup:
+    if (res != NULL)
+    {
+        if (result == T_FALSE)
+            acb_swap(res, v);
+        else
+            acb_zero(res);
+    }
+
     _acb_vec_clear(z, FLINT_MAX(n, 1));
     acb_clear(v);
     mag_clear(m);
@@ -199,9 +203,18 @@ cleanup:
 }
 
 truth_t
+_qqbar_evaluate_fmpz_mpoly_is_zero_enclosure(const fmpz_mpoly_t f,
+    qqbar_srcptr x, slong D, slong prec_max, slong max_work,
+    const fmpz_mpoly_ctx_t ctx)
+{
+    return _qqbar_evaluate_fmpz_mpoly_is_zero_enclosure_ball(NULL, f, x, D,
+        prec_max, max_work, ctx);
+}
+
+truth_t
 qqbar_evaluate_fmpz_mpoly_is_zero_enclosure(const fmpz_mpoly_t f,
     qqbar_srcptr x, slong D, slong prec_max, const fmpz_mpoly_ctx_t ctx)
 {
-    return _qqbar_evaluate_fmpz_mpoly_is_zero_enclosure(f, x, D, prec_max,
-        QQBAR_IS_ZERO_MAX_WORK, ctx);
+    return _qqbar_evaluate_fmpz_mpoly_is_zero_enclosure_ball(NULL, f, x, D,
+        prec_max, QQBAR_IS_ZERO_MAX_WORK, ctx);
 }
