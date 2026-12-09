@@ -191,6 +191,11 @@ TEST_FUNCTION_START(nmod_poly_mulmid_karatsuba, state)
         lb = n_randint(state, 4) ? _kt_len(state, max) : la + _kt_len(state, 3 * max);
         if (n_randint(state, 2))
             FLINT_SWAP(slong, la, lb);
+        /* operands of the same length 16 b + r, b a power of 2 (the peel
+           of the last r coefficients, _kara_peel) */
+        if (n_randint(state, 8) == 0)
+            la = lb = 16 * (WORD(1) << n_randint(state, 4))
+                    + (slong) n_randint(state, 17);
         len = la + lb - 1;
 
         switch (n_randint(state, 6))
@@ -389,6 +394,11 @@ TEST_FUNCTION_START(nmod_poly_mulmid_karatsuba, state)
         lb = n_randint(state, 4) ? _kt_len(state, max) : la + _kt_len(state, 3 * max);
         if (n_randint(state, 2))
             FLINT_SWAP(slong, la, lb);
+        /* operands of the same length 16 b + r, b a power of 2 (the peel
+           of the last r coefficients, _kara_peel) */
+        if (n_randint(state, 8) == 0)
+            la = lb = 16 * (WORD(1) << n_randint(state, 4))
+                    + (slong) n_randint(state, 17);
         len = la + lb - 1;
 
         switch (n_randint(state, 4))
@@ -472,6 +482,11 @@ TEST_FUNCTION_START(nmod_poly_mulmid_karatsuba, state)
         lb = n_randint(state, 4) ? _kt_len(state, max) : la + _kt_len(state, 3 * max);
         if (n_randint(state, 2))
             FLINT_SWAP(slong, la, lb);
+        /* operands of the same length 16 b + r, b a power of 2 (the peel
+           of the last r coefficients, _kara_peel) */
+        if (n_randint(state, 8) == 0)
+            la = lb = 16 * (WORD(1) << n_randint(state, 4))
+                    + (slong) n_randint(state, 17);
         len = la + lb - 1;
 
         switch (n_randint(state, 5))
@@ -594,6 +609,11 @@ TEST_FUNCTION_START(nmod_poly_mulmid_karatsuba, state)
         lb = n_randint(state, 4) ? _kt_len(state, max) : la + _kt_len(state, 3 * max);
         if (n_randint(state, 2))
             FLINT_SWAP(slong, la, lb);
+        /* operands of the same length 16 b + r, b a power of 2 (the peel
+           of the last r coefficients, _kara_peel) */
+        if (n_randint(state, 8) == 0)
+            la = lb = 16 * (WORD(1) << n_randint(state, 4))
+                    + (slong) n_randint(state, 17);
         len = la + lb - 1;
 
         switch (n_randint(state, 5))

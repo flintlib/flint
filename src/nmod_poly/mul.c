@@ -59,7 +59,7 @@ FLINT_STATIC_NOINLINE void
 _nmod_poly_mul_other(nn_ptr res, nn_srcptr poly1, slong len1,
                              nn_srcptr poly2, slong len2, nmod_t mod)
 {
-    slong bits, cutoff_len;
+    slong bits, cutoff_len, cmax;
     int squaring, rows;
 
     squaring = (poly1 == poly2 && len1 == len2);
@@ -84,7 +84,22 @@ _nmod_poly_mul_other(nn_ptr res, nn_srcptr poly1, slong len1,
         return;
     }
 
-    if (_nmod_poly_mullow_want_fft_small(len1, len2, len1 + len2 - 1, squaring, mod))
+    bits = NMOD_BITS(mod);
+    cutoff_len = FLINT_MIN(len1, 2 * len2);
+    cmax = FLINT_NMOD_POLY_MUL_CLASSICAL_MAX_LEN(bits, squaring);
+
+    /* where flint-mparam.h sets the bound of the classical code
+       (FLINT_NMOD_POLY_MUL_CLASSICAL_MAX_LEN, see impl.h), it comes before
+       fft_small, which some tables take earlier */
+    if (cutoff_len <= cmax && !rows)
+    {
+        _nmod_poly_mul_classical(res, poly1, len1, poly2, len2, mod);
+        return;
+    }
+
+    /* fft_small needs len2 >= 12 at least (its tables start at 69, at 24
+       for the primes of its context): its test is skipped below */
+    if (len2 >= 12 && _nmod_poly_mullow_want_fft_small(len1, len2, len1 + len2 - 1, squaring, mod))
     {
         _nmod_poly_mullow_fft_small(res, poly1, len1, poly2, len2, len1 + len2 - 1, mod);
         return;
@@ -96,10 +111,7 @@ _nmod_poly_mul_other(nn_ptr res, nn_srcptr poly1, slong len1,
         return;
     }
 
-    bits = NMOD_BITS(mod);
-    cutoff_len = FLINT_MIN(len1, 2 * len2);
-
-    if (3 * cutoff_len < 2 * FLINT_MAX(bits, 10)
+    if ((cmax == 0 && 3 * cutoff_len < 2 * FLINT_MAX(bits, 10))
             || _mul_want_classical_one_word(len1, len2, squaring, mod))
         _nmod_poly_mul_classical(res, poly1, len1, poly2, len2, mod);
     else if (cutoff_len * bits < 800)
@@ -160,6 +172,25 @@ _nmod_poly_mul_kernels(nn_ptr res, nn_srcptr poly1, slong len1,
 void _nmod_poly_mul(nn_ptr res, nn_srcptr poly1, slong len1,
                              nn_srcptr poly2, slong len2, nmod_t mod)
 {
+    /* the shortest products at once to the classical code, before the
+       rules: a shorter operand of 1 or 2 coefficients (but long by short at
+       64 bits with IFMA, the kernel from 2), or of 3 to 5 with a longer one
+       of fewer than 2 len2 coefficients, where every rule chooses it (the
+       rows need 2 len2, the kernels 4 coefficients and, at 52 bits, 4 len2
+       outputs, impl.h; 64-bit moduli, and with IFMA the products below 21
+       bits, take the kernel from 4; squares stay here). This saves the
+       tests below on the shortest products. */
+    if ((len2 <= 2 && !(NMOD_POLY_HAVE_IFMA && len2 == 2 && len1 >= 7
+                        && NMOD_BITS(mod) == FLINT_BITS))
+            || (len2 <= 5 && len1 < 2 * len2
+                && (len2 < 4 || (NMOD_BITS(mod) < FLINT_BITS
+                    && !(NMOD_POLY_HAVE_IFMA && NMOD_BITS(mod) <= 20
+                         && (poly1 != poly2 || len1 != len2))))))
+    {
+        _nmod_poly_mul_classical(res, poly1, len1, poly2, len2, mod);
+        return;
+    }
+
     /* short operands (all operands in a build without kernels) at once to
        the other algorithms, longer ones to _nmod_poly_mul_kernels, which
        decides from the bit size of n; both calls come last, so that the

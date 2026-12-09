@@ -20,7 +20,7 @@
 
 /* nmod_poly is built with -funroll-loops, which implies -frename-registers
    in gcc: gcc then reschedules the leaves of the one-word products, which
-   ran slower on Zen 4 and Ice Lake (Nov 2026) */
+   run slower */
 #if defined(__GNUC__) && !defined(__clang__)
 # pragma GCC optimize ("no-rename-registers")
 #endif
@@ -3301,41 +3301,40 @@ ifk_mulmid(nn_ptr res, nn_srcptr a, slong len1, nn_srcptr b, slong len2,
 
 /*
     The rule of the doubles (2^30 <= n < 2^50; below, one word takes the
-    products, exact or with reduced levels). The block length s must lie in
+    products, exact or with reduced levels): the block length s must lie in
     [lo, hi], outside some lengths that pad badly.
 
-    lo, the shortest blocks, by range of n (rows) and shape (columns), in
-    two tables: the AVX2 rules, and the AVX-512 rules
-    (FLINT_NMOD_POLY_KARA_AVX512_RULES), where the rows and the classical
-    code are faster. The Karatsuba starts later where the classical code is
-    fast: up to n = 1515531528 (about 2^30.5) its dot products split into
-    two words. Middle products of few outputs (len2 >= 4m) start late where
-    the classical code is fast, and so do unbalanced shapes, where the
-    longer operand is cut into blocks.
+    lo, by range of n and shape (_fp_lo), with the AVX2 or the AVX-512 rules
+    (FLINT_NMOD_POLY_KARA_AVX512_RULES: the rows and the classical code are
+    faster there). The Karatsuba starts later where the classical code is
+    fast: up to about 2^30.5, where its dot products split into two words,
+    for middle products of few outputs (len2 >= 4m) and for unbalanced
+    shapes. Exceptions: balanced squares and low products of lengths that
+    cost as much as longer ones (_fp_left_out); with the AVX2 rules,
+    products below 2^32 up to 128 take nearly empty last blocks, but not
+    33-36 and 65-68; up to 2^30.5, products and middle products of 12
+    blocks only from 187, and middle products and balanced low products
+    below 128 not where a short last block costs more than 1.2 (l/s) times
+    the s x s block; with IFMA (even n only), middle products with
+    len2 >= 8m not up to 2^30.5 and from 64 above 32 bits.
 
-    Exceptions: lengths of balanced squares and low products that cost as
-    much as longer ones; with the AVX2 rules, products below 2^32 up to 128
-    take nearly empty last blocks, but not 33-36 and 65-68; up to 2^30.5,
-    products and middle products of 12 blocks only from 187; with IFMA,
-    where the doubles take only even moduli, middle products of a much
-    longer operand (len2 >= 8m) not up to 2^30.5 and from 64 above 32 bits.
-    Up to 2^30.5, middle products and balanced low products below 128 not
-    when a short last block makes the Karatsuba cost more than 1.2 (l/s)
-    times the s x s block (main's dot products grow with l).
+    hi, where fft_small takes over, by the number of primes it needs: 192
+    with two (squares 128), 512 with three, from about 46 bits (squares 256,
+    low products 384); two thirds of that for unbalanced shapes and, with
+    two primes, for 9s/8 < l <= 3s/2 (fft_small's transform stays the same
+    there while the Karatsuba grows); 128 where fft_small transforms n
+    directly (unbalanced shapes 64, or 32 with a longer side of at least 8
+    blocks except low products), 48 for its own primes (squares 32,
+    unbalanced 16); at most 192 up to 2^30.5 (squares 128); with the
+    AVX-512 rules squares at most 64 up to 32 bits, with the AVX2 rules
+    balanced low products at most 335 at 48-50 bits. fft_small takes two
+    primes while len2 2^(2 bits) is at most the product of its first two,
+    about 2^99.96: the test 2 bits + FLINT_BIT_COUNT(len2 - 1) <= 99 is
+    exact at powers of 2.
 
-    hi, the longest blocks: where fft_small takes over, from the number of
-    primes it needs: 192 with two (squares 128), 512 with three, from about
-    46 bits (squares 256, low products 384), two thirds of that for
-    unbalanced shapes, and with two primes also for 9s/8 < l <= 3s/2
-    (fft_small's transform stays the same there while the Karatsuba grows);
-    where it transforms n directly, 128, and for unbalanced shapes 64 if the
-    longer side is less than 8 times the block or for low products, else 32;
-    48 (squares 32, unbalanced 16) for its own primes. At most 192 up to
-    2^30.5 (squares 128), against the classical code in two words, and with
-    the AVX-512 rules squares at most 64 up to 32 bits.
-
-    Measured in Nov 2026 on Cascade Lake (AVX-512 rules), Comet Lake (AVX2
-    rules), Ice Lake, Zen 4 and a Sapphire Rapids VM.
+    Beyond hi, the Karatsuba takes the balanced shapes just after a
+    doubling of fft_small's transform that flint-mparam.h gives to the
+    other algorithms (FLINT_NMOD_POLY_FFT_SMALL_STEP_LEN, _fp_fft_step).
 */
 
 /* the ranges of n of the rule (rows of the tables) */
@@ -3370,12 +3369,13 @@ _fp_lo(int avx512, int row, int shape)
         /* < 2^32    */ {  0,   0,   0,   0,  16,  20,  16,  20,  16,  16 },
         /* < 2^50    */ {  0,   0,  16,   0,   0,   0,   0,   0,  16,  16 }
     },
-    {   /* AVX-512 rules */
+    {   /* AVX-512 rules (low products at 31-32 bits from 13, at 33-50 bits
+           from 16, see _fp_left_out) */
         /*              mul  sqr  low  mid   u8   uf  mu8  muf  few few8 */
-        /* <= 2^30.5 */ {  0,   0,   0,   0,  24,  24,  24,  24, 128, 128 },
-        /* < 2^31    */ {  0,   0,   0,   0,  24,  24,  24,  24,  24,  24 },
-        /* < 2^32    */ {  0,   0,   0,   0,  24,  24,  24,  24,  24,  24 },
-        /* < 2^50    */ {  0,   0,  32,   0,  12,  16,  12,  16,  16,  32 }
+        /* <= 2^30.5 */ {  0,   0,  13,   0,  24,  24,  24,  24, 128, 128 },
+        /* < 2^31    */ {  0,   0,  13,   0,  24,  24,  24,  24,  24,  24 },
+        /* < 2^32    */ {  0,   0,  13,   0,  24,  24,  24,  24,  24,  24 },
+        /* < 2^50    */ {  0,   0,  16,   0,  12,  16,  12,  16,  16,  32 }
     }};
 
     return lo[avx512][row][shape];
@@ -3386,22 +3386,31 @@ _fp_lo(int avx512, int row, int shape)
 static int
 _fp_left_out(int avx512, int row, int kind, slong s)
 {
-    static const short ex[2][4][2][4] = {
+    static const short ex[2][4][2][8] = {
     {   /* AVX2 rules:      squares            low products */
         /* <= 2^30.5 */ {{33, 40,  0,  0}, {17,  31, 33, 105}},
         /* < 2^31    */ {{33, 40,  0,  0}, {17,  27,  0,   0}},
         /* < 2^32    */ {{33, 40,  0,  0}, {17,  27,  0,   0}},
         /* < 2^50    */ {{17, 23,  0,  0}, {17,  27, 33,  40}}
     },
-    {   /* AVX-512 rules */
-        /* <= 2^30.5 */ {{21, 23, 33, 40}, {17,  31, 33, 105}},
-        /* < 2^31    */ {{21, 23, 33, 40}, {17,  95,  0,   0}},
-        /* < 2^32    */ {{33, 40,  0,  0}, {17,  95,  0,   0}},
-        /* < 2^50    */ {{17, 23,  0,  0}, {33,  40,  0,   0}}
+    {   /* AVX-512 rules. Low products above 2^30.5: the Karatsuba at or
+           just above 16 times a power of 2 and from 106, where the other
+           algorithms would take fft_small; the classical code in between
+           (31 and 63 cost the Karatsuba what 32 and 64 cost). Squares at
+           31-32 bits not at 18-24, where KS is faster */
+        /* <= 2^30.5 */ {{18, 24, 33, 40}, {17,  31, 33, 105}},
+        /* < 2^31    */ {{18, 24, 33, 40}, {17,  31, 34,  63, 66, 105}},
+        /* < 2^32    */ {{18, 24, 33, 40}, {17,  31, 34,  63, 66, 105}},
+        /* < 2^50    */ {{17, 23,  0,  0}, {17,  30, 34,  57, 66,  95}}
     }};
     const short * e = ex[avx512][row][kind == _NMOD_POLY_KIND_LOW];
+    int i;
 
-    return (s >= e[0] && s <= e[1]) || (s >= e[2] && s <= e[3]);
+    for (i = 0; i < 8 && e[i] != 0; i += 2)
+        if (s >= e[i] && s <= e[i + 1])
+            return 1;
+
+    return 0;
 }
 
 /* the padding check (_nmod_poly_karatsuba_blocks_ok) of the doubles */
@@ -3435,6 +3444,23 @@ _kara_leaves(slong l, slong s)
     return (q + 1) * _nmod_poly_karatsuba_leaves(n / 16);
 }
 
+#if !NMOD_POLY_HAVE_IFMA
+/* the shapes just after a doubling of fft_small's transform that
+   flint-mparam.h gives to the doubles (see impl.h); s and l as in
+   _nmod_poly_want_karatsuba, before any peel */
+static int
+_fp_fft_step(slong len1, slong len2, int kind, slong bits, slong s, slong l,
+             ulong n)
+{
+    int k = (kind == _NMOD_POLY_KIND_MUL) ? 0
+          : (kind == _NMOD_POLY_KIND_SQR) ? 1
+          : (kind == _NMOD_POLY_KIND_MID) ? 2 : -1;
+
+    return k >= 0 && l < 2 * s
+        && _nmod_poly_fft_small_step(len1, len2, s, k, bits, n);
+}
+#endif
+
 static int
 _want_fp50(slong len1, slong len2, slong m, int kind,
            slong bits, slong s, slong l, ulong n)
@@ -3443,7 +3469,7 @@ _want_fp50(slong len1, slong len2, slong m, int kind,
     int unbalanced = (l >= 2 * s), near = (l < 8 * s);
     int few = (kind == _NMOD_POLY_KIND_MID && len2 >= 4 * m);
     int up_to_30h = (n <= UWORD(1515531528));
-    int one_prime = (2 * bits + FLINT_BIT_COUNT(len2) <= 99);
+    int one_prime = (2 * bits + FLINT_BIT_COUNT(len2 - 1) <= 99);
     int row, shape, pad;
     slong lo, hi;
 
@@ -3524,6 +3550,11 @@ _want_fp50(slong len1, slong len2, slong m, int kind,
             hi = 2 * hi / 3;
     }
 
+    /* with the AVX2 rules at 48-50 bits, balanced low products up to 335,
+       beyond which fft_small is faster */
+    if (!avx512 && kind == _NMOD_POLY_KIND_LOW && !unbalanced && bits >= 48)
+        hi = FLINT_MIN(hi, 335);
+
     if (bits == 50 && s > 16 && _nmod_poly_is_fft_small_prime(n))
         hi = unbalanced ? 16 : (kind == _NMOD_POLY_KIND_SQR) ? 32 : 48;
 
@@ -3541,28 +3572,23 @@ _want_fp50(slong len1, slong len2, slong m, int kind,
 #if NMOD_POLY_HAVE_KARATSUBA_LIMBS
 
 /*
-    The rule of the limbs (31 and 32 bits), against fft_small and the other
-    algorithms on the M4 (Nov 2026). The limbs pad s to b = ceil(s/16)
-    blocks of 16 and split them in halves; they lose where the halves pad
-    badly: 3 blocks not nearly filled, 5, and 9 to 11. At 31 bits, from 13
-    coefficients (16 for unbalanced shapes; not 17-19, 17-23 for unbalanced
-    shapes, 17-26 and 33-36 for middle products), up to 544 (squares 288,
-    low products 448, middle products 320, unbalanced shapes 256, but 128
-    for middle products of few outputs); 5 and 9
-    to 11 blocks only filled to 84%; low products from 32, of 3 or 5 blocks
-    only filled (with the operands as 32-bit words, 1.03-1.88x faster on
-    the M4 at these lengths, and within 0.2-1.9% of the best of the limbs
-    and the other algorithms at every length to 640, Dec 2026); beyond 320,
-    products and low products only with a longer side of s, or of s + 2 to
-    s + s/8 (with a remainder of 1 or of s/4 and more, 9-34% slower than
-    fft_small at 384-512). At 32 bits, where the limbs cost more: 13-16
+    The rule of the limbs (31 and 32 bits). The limbs pad s to
+    b = ceil(s/16) blocks of 16 and split them in halves; they lose where
+    the halves pad badly: 3 blocks not nearly filled, 5, and 9 to 11. At 31
+    bits, from 13 coefficients (16 for unbalanced shapes; not 17-19, 17-23
+    for unbalanced shapes, 17-26 and 33-36 for middle products), up to 544
+    (squares 288, low products 448, middle products 320, unbalanced shapes
+    256, but 128 for middle products of few outputs); 5 and 9 to 11 blocks
+    only filled to 84%; low products from 32, of 3 or 5 blocks only filled;
+    beyond 320, products and low products only with a longer side of s, or
+    of s + 2 to s + s/8. At 32 bits, where the limbs cost more: 13-16
     coefficients (16 for unbalanced shapes; not for low products), or 2, 4
-    or 8 blocks filled to 84% (for products also 12 to 19 blocks, up to 304,
-    for unbalanced shapes 7 blocks, up to 128); low products of 112-288
-    only; no middle products (the limbs take them for n < 2^31). For a
-    prime that fft_small transforms directly, up to 128 (64 for unbalanced
-    shapes). Not for products and low products of up to 6 blocks whose
-    longer side passes s by at most s / 8 (a short last block).
+    or 8 blocks filled to 84% (for products also 12 to 19 blocks, up to
+    304, for unbalanced shapes 7 blocks, up to 128); low products of
+    112-288 only; no middle products (the limbs take them for n < 2^31).
+    For a prime that fft_small transforms directly, up to 128 (64 for
+    unbalanced shapes). Not for products and low products of up to 6 blocks
+    whose longer side passes s by at most s / 8 (a short last block).
 */
 static int
 _want_limbs(slong len1, slong len2, int kind, slong bits, slong s, slong l,
@@ -3615,8 +3641,7 @@ _want_limbs(slong len1, slong len2, int kind, slong bits, slong s, slong l,
         ok = s <= (unbalanced ? 64 : 128);
 
     /* products and low products of up to 6 blocks whose longer side ends
-       in a short last block (at most s / 8): (L + r) x L lost 7-33% for
-       L = 32-96 and r = 1-4 on the M4 (Dec 2026) */
+       in a short last block (at most s / 8) */
     if (ok && !mid && !unbalanced && b <= 6 && l > s && 8 * (l - s) <= s)
         ok = 0;
 
@@ -3642,8 +3667,7 @@ _want_limbs(slong len1, slong len2, int kind, slong bits, slong s, slong l,
     full product, fft_small only the low half),
     FLINT_NMOD_POLY_IFMA_KARA_MAX_LEN_FFT_PRIME for its own 50-bit primes;
     half of all this for unbalanced shapes, and then a quarter for a prime
-    n that it transforms directly (other than its own). Measured in Nov
-    2026 on Zen 4, Ice Lake and a Sapphire Rapids VM.
+    n that it transforms directly (other than its own).
 */
 static int
 _want_ifma(slong len1, slong len2, slong m, int kind, slong bits, slong s,
@@ -3681,6 +3705,9 @@ _want_ifma(slong len1, slong len2, slong m, int kind, slong bits, slong s,
 
 #endif
 
+static slong _kara_peels(slong len1, slong len2, slong m, ulong n, int pow2,
+                         int sqr);
+
 int
 _nmod_poly_want_karatsuba(slong len1, slong len2, slong m, int kind, ulong n)
 {
@@ -3689,10 +3716,46 @@ _nmod_poly_want_karatsuba(slong len1, slong len2, slong m, int kind, ulong n)
     slong s = mid ? FLINT_MIN(len2, m) : len2;
     slong l = mid ? FLINT_MAX(len2, m)
                   : (kind == _NMOD_POLY_KIND_LOW) ? m : len1;
+    slong r;
 
     if (bits > (NMOD_POLY_HAVE_IFMA ? 52 : 50) || ((len2 < 12 || m < 12)
             && !_nmod_poly_karatsuba_from_8(len2, m, kind, bits)))
         return 0;
+
+#if NMOD_POLY_HAVE_KARATSUBA_FP50 && !NMOD_POLY_HAVE_IFMA
+    /* just after a doubling of fft_small's transform, before any peel (see
+       _want_fp50) */
+    if (s > 128 && bits > 32 && _fp_fft_step(len1, len2, kind, bits, s, l, n))
+        return 1;
+#endif
+
+    /* the shapes whose shorter operand _mulmid_karatsuba peels (16 k + r,
+       see _kara_peel): the rules judge the product without the peeled
+       coefficients, which cost one or two scalar addmuls each, within the
+       ranges of the original shape; above 30 bits, where the dispatchers
+       ask n (in one word the rules of the bit size take most of them).
+       Squares and low products only for 16 b + 1 with b a power of 2: for
+       the other b, the rules took some that ran slower */
+    if (!mid && bits > 30 && len2 > 16
+            && (r = _kara_peels(len1, len2, m, n, kind != _NMOD_POLY_KIND_MUL,
+                                kind == _NMOD_POLY_KIND_SQR)))
+    {
+        slong l1 = FLINT_MIN(len1, m), l2 = FLINT_MIN(len2, m), mm;
+
+        if (!_nmod_poly_karatsuba_in_range(len2, m, kind, bits))
+            return 0;
+
+        if (l1 < l2)
+            FLINT_SWAP(slong, l1, l2);
+        if (l1 == l2)
+            l1 -= r;
+        l2 -= r;
+        mm = FLINT_MIN(m, l1 + l2 - 1);
+
+        return _nmod_poly_want_karatsuba(l1, l2, mm,
+                (kind == _NMOD_POLY_KIND_LOW && mm == l1 + l2 - 1)
+                    ? _NMOD_POLY_KIND_MUL : kind, n);
+    }
 
 #if NMOD_POLY_HAVE_IFMA
     if (bits >= 12 && ((n & 1) || bits <= 30))
@@ -3827,6 +3890,156 @@ _kara_engine(ulong n, slong s, slong len2, int mid, int force)
         ? _KARA_RUN_DOUBLES : _KARA_RUN_CLASSICAL;
 }
 
+/* how many trailing coefficients r _mulmid_karatsuba leaves out of a shorter
+   operand of l2 = b blk + r coefficients (blocks of 32 with IFMA, else of
+   16), with a longer one of l1 (0: none); full says whether the product is
+   wanted whole.
+   r = 1: operands of different lengths only when b is a power of 2 from 2:
+   otherwise the longer operand keeps its b + 1 blocks and the product costs
+   about as much. Operands of the same length not when b + 1 is a power of
+   2 from b = 7, whose b + 1 blocks cost no more than b.
+   r >= 2: full products of operands of the same length, b a power of 2, up
+   to FLINT_NMOD_POLY_KARA_PEEL_MAX(bits, blk, b) (squares, sqr: up to
+   FLINT_NMOD_POLY_KARA_PEEL_SQR_MAX(bits, blk, b)): their padding costs
+   the Karatsuba what 16 (b + 1) costs. */
+static slong
+_kara_peel(slong l1, slong l2, int run, ulong n, int full, int sqr)
+{
+    slong blk = 16, b, r;
+
+    (void) n;   /* unused where flint-mparam.h sets no peel */
+#if NMOD_POLY_HAVE_IFMA
+    if (run == _KARA_RUN_IFMA)
+        blk = 32;
+#else
+    (void) run;
+#endif
+    if (l2 <= blk)
+        return 0;
+
+    b = l2 / blk;
+    r = l2 - b * blk;
+
+    if (r == 1)
+    {
+        if (l1 != l2)
+            return (b >= 2 && (b & (b - 1)) == 0) ? 1 : 0;
+
+        return (b < 7 || ((b + 1) & b) != 0) ? 1 : 0;
+    }
+
+    if (r == 0 || l1 != l2 || !full || (b & (b - 1)) != 0)
+        return 0;
+
+    if (r > (sqr ? FLINT_NMOD_POLY_KARA_PEEL_SQR_MAX(FLINT_BIT_COUNT(n), blk, b)
+                 : FLINT_NMOD_POLY_KARA_PEEL_MAX(FLINT_BIT_COUNT(n), blk, b)))
+        return 0;
+
+    return r;
+}
+
+/* how many coefficients _mulmid_karatsuba peels off the shorter operand of
+   the full or low product of len1 x len2 to m coefficients (for the rules),
+   0 for none; with pow2, only when the shorter operand has b blocks plus 1,
+   b a power of 2. The length comes first: _kara_engine costs a few ns */
+static slong
+_kara_peels(slong len1, slong len2, slong m, ulong n, int pow2, int sqr)
+{
+    slong l1 = FLINT_MIN(len1, m), l2 = FLINT_MIN(len2, m), b, r;
+    int run;
+
+    if (l1 < l2)
+        FLINT_SWAP(slong, l1, l2);
+
+    if (l2 <= 16 || (l2 & 15) == 0 || ((l2 & 15) != 1
+            && (l1 != l2 || m < l1 + l2 - 1)))
+        return 0;
+
+    run = _kara_engine(n, l2, l2, 0, _KARA_AUTO);
+
+    if (!(run == _KARA_RUN_EXACT || run == _KARA_RUN_REDUCED
+#if NMOD_POLY_HAVE_IFMA
+            || run == _KARA_RUN_IFMA
+#endif
+#if NMOD_POLY_HAVE_KARATSUBA_FP50
+            || run == _KARA_RUN_DOUBLES
+#endif
+            ))
+        return 0;
+
+    r = _kara_peel(l1, l2, run, n, m >= l1 + l2 - 1, sqr);
+
+    if (r == 0 || !pow2)
+        return r;
+
+#if NMOD_POLY_HAVE_IFMA
+    b = l2 / ((run == _KARA_RUN_IFMA) ? 32 : 16);
+#else
+    b = l2 / 16;
+#endif
+    return ((b & (b - 1)) == 0) ? r : 0;
+}
+
+/* the full product of poly1 (l1) and poly2 (l2 <= l1) truncated to nhi,
+   with the last pr coefficients of the shorter operand (of both when
+   l1 = l2) peeled off (see _kara_peel); out of line, so that
+   _mulmid_karatsuba keeps a small frame on the shapes it does not peel */
+static void _mulmid_karatsuba(nn_ptr res, nn_srcptr poly1, slong len1,
+               nn_srcptr poly2, slong len2, slong nlo, slong nhi,
+               const nmod_t * mod, int force);
+
+FLINT_STATIC_NOINLINE void
+_mulmid_karatsuba_peeled(nn_ptr res, nn_srcptr poly1, slong l1,
+                         nn_srcptr poly2, slong l2, slong nhi, slong pr,
+                         const nmod_t * mod, int force)
+{
+    ulong b = poly2[l2 - 1];
+    slong h = FLINT_MIN(nhi, l1 + l2 - 2);
+
+    if (l1 == l2)
+    {
+        slong k = l2 - pr, i;
+
+        h = FLINT_MIN(nhi, 2 * k - 1);
+        _mulmid_karatsuba(res, poly1, k, poly2, k, 0, h, mod, force);
+        for (i = h; i < nhi; i++)
+            res[i] = 0;
+        for (i = 0; i < pr && k + i < nhi; i++)
+        {
+            slong t = FLINT_MIN(k, nhi - (k + i));
+
+            _nmod_vec_scalar_addmul_nmod(res + k + i, poly2, t,
+                                         poly1[k + i], *mod);
+            _nmod_vec_scalar_addmul_nmod(res + k + i, poly1, t,
+                                         poly2[k + i], *mod);
+        }
+        if (nhi > 2 * k)
+        {
+            if (pr == 1)
+                res[2 * k] = nmod_mul(poly1[k], b, *mod);
+            else
+            {
+                ulong t[32];
+                slong c = FLINT_MIN(2 * pr - 1, nhi - 2 * k);
+
+                FLINT_ASSERT(2 * pr - 1 <= 32);
+                _nmod_poly_mullow_classical(t, poly1 + k, pr,
+                                            poly2 + k, pr, c, *mod);
+                _nmod_vec_add(res + 2 * k, res + 2 * k, t, c, *mod);
+            }
+        }
+        return;
+    }
+
+    _mulmid_karatsuba(res, poly1, l1, poly2, l2 - 1, 0, h, mod, force);
+    if (nhi > h)
+        res[h] = 0;
+    if (nhi > l2 - 1)
+        _nmod_vec_scalar_addmul_nmod(res + l2 - 1, poly1,
+                             FLINT_MIN(l1, nhi - (l2 - 1)), b, *mod);
+    return;
+}
+
 static void
 _mulmid_karatsuba(nn_ptr res, nn_srcptr poly1, slong len1, nn_srcptr poly2,
                   slong len2, slong nlo, slong nhi, const nmod_t * mod,
@@ -3840,7 +4053,7 @@ _mulmid_karatsuba(nn_ptr res, nn_srcptr poly1, slong len1, nn_srcptr poly2,
     if (nlo == 0)
     {
         /* the full product of the operands truncated to nhi */
-        slong l1 = FLINT_MIN(len1, nhi), l2 = FLINT_MIN(len2, nhi);
+        slong l1 = FLINT_MIN(len1, nhi), l2 = FLINT_MIN(len2, nhi), pr;
         ulong * c;
         int run, exact;
 
@@ -3852,6 +4065,29 @@ _mulmid_karatsuba(nn_ptr res, nn_srcptr poly1, slong len1, nn_srcptr poly2,
 
         run = _kara_engine(mod->n, l2, l2, 0, force);
         exact = (run == _KARA_RUN_EXACT);
+
+        /* a shorter operand of 16 k + 1 coefficients (32 k + 1 with IFMA)
+           takes a whole block more, and subproduct trees and powers make
+           these lengths: the product without its last coefficient b, then b
+           times the longer operand added; for operands of the same length,
+           without the last r coefficients of both, (A' + A'' x^k)
+           (B' + B'' x^k), the r coefficients of A'' and B'' by scalar
+           addmuls and A'' B'' by the classical code; not for every such
+           shape (_kara_peel) */
+        if ((exact || run == _KARA_RUN_REDUCED
+#if NMOD_POLY_HAVE_IFMA
+             || run == _KARA_RUN_IFMA
+#endif
+#if NMOD_POLY_HAVE_KARATSUBA_FP50
+             || run == _KARA_RUN_DOUBLES
+#endif
+             ) && (pr = _kara_peel(l1, l2, run, mod->n, nhi == l1 + l2 - 1,
+                                  poly1 == poly2 && l1 == l2)) != 0)
+        {
+            _mulmid_karatsuba_peeled(res, poly1, l1, poly2, l2, nhi, pr, mod,
+                                     force);
+            return;
+        }
 
         if (exact || run == _KARA_RUN_REDUCED)
         {

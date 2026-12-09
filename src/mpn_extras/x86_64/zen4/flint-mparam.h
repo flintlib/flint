@@ -197,8 +197,8 @@
     (measured on Zen 4)
 */
 #define FLINT_NMOD_POLY_IFMA_MAX_LEN(bits) \
-    ((bits) <= 20 ? 192 : (bits) <= 26 ? 384 : (bits) <= 45 ? 192 \
-     : (bits) <= 52 ? 384 : 128)
+    ((bits) <= 20 ? 192 : (bits) <= 26 ? 384 : (bits) <= 39 ? 192 \
+     : (bits) <= 52 ? 150 : 320)
 #define FLINT_NMOD_POLY_IFMA_MAX_LEN_FFT_PRIME 64
 #define FLINT_NMOD_POLY_IFMA_LOW_MAX_LEN(bits) \
     ((bits) <= 4 ? 511 : (bits) <= 20 ? 672 : (bits) <= 26 ? 928 \
@@ -208,8 +208,18 @@
 #define FLINT_NMOD_POLY_IFMA_LOW_MAX_LEN_DIRECT(bits) 416
 #define FLINT_NMOD_POLY_IFMA_CRT_MIN_LEN 64
 #define FLINT_NMOD_POLY_IFMA_MIN_LEN_ABOVE_52 12
+#define FLINT_NMOD_POLY_IFMA_MIN_LEN_ABOVE_52_UNB 12
+#define FLINT_NMOD_POLY_IFMA_MID_MAX_LEN(bits) \
+    ((bits) >= 40 && (bits) <= 52 ? FLINT_NMOD_POLY_IFMA_MAX_LEN(bits) \
+     : FLINT_NMOD_POLY_IFMA_BALANCED_MAX_LEN(bits))
 #define FLINT_NMOD_POLY_IFMA_BALANCED_MAX_LEN(bits) \
-    ((bits) <= 26 || (bits) > 45 ? FLINT_NMOD_POLY_IFMA_MAX_LEN(bits) : 256)
+    ((bits) <= 26 || (bits) > 52 ? FLINT_NMOD_POLY_IFMA_MAX_LEN(bits) \
+     : (bits) <= 39 ? 256 : (bits) <= 51 ? 183 : 176)
+#define FLINT_NMOD_POLY_IFMA_SQR_MAX_LEN(bits) \
+    ((bits) > 52 ? 208 : (bits) == 52 ? 176 \
+     : FLINT_NMOD_POLY_IFMA_BALANCED_MAX_LEN(bits))
+#define FLINT_NMOD_POLY_IFMA_PAD_MAX_LEN(bits) 0
+#define FLINT_NMOD_POLY_IFMA_LOWSQR_MIN_LEN 7
 
 /*
     nmod_poly, Karatsuba (see "The parameters from flint-mparam.h" in
@@ -241,5 +251,25 @@
 
 #define FLINT_NMOD_POLY_KARA_ONE_PRIME_MAX_LEN 320
 #define FLINT_NMOD_POLY_KARA_TWO_PRIMES_MAX_LEN 1024
+/* the trailing coefficients that the Karatsuba peels off, for products
+   and squares (measured on Zen 4) */
+#define FLINT_NMOD_POLY_KARA_PEEL_MAX(bits, blk, b) \
+    ((blk) * (b) == 128 && (bits) >= 30 && (bits) <= 50 ? 3 : 0)
+#define FLINT_NMOD_POLY_KARA_PEEL_SQR_MAX(bits, blk, b) FLINT_NMOD_POLY_KARA_PEEL_MAX(bits, blk, b)
+#define FLINT_NMOD_POLY_FFT_SMALL_MUL_MIN_LEN(bits) 0
+#define FLINT_NMOD_POLY_FFT_SMALL_SQR_MIN_LEN(bits) 0
+#define FLINT_NMOD_POLY_FFT_SMALL_MULLOW_MIN_LEN(bits) 0
+#define FLINT_NMOD_POLY_FFT_SMALL_MULMID_MIN_LEN(bits) 0
+#define FLINT_NMOD_POLY_FFT_SMALL_MULMID_UNB_MIN_LEN(bits) \
+    FLINT_NMOD_POLY_FFT_SMALL_MULMID_MIN_LEN(bits)
+#define FLINT_NMOD_POLY_LOWSQR_CLASSICAL_MAX_LEN(bits) 160
+#define FLINT_NMOD_POLY_LOWSQR_FFT_SMALL_MIN_LEN(bits) \
+    (FLINT_NMOD_POLY_LOWSQR_CLASSICAL_MAX_LEN(bits) + 1)
+/* the classical code: the generic rule (the IFMA kernel takes these
+   lengths) */
+#define FLINT_NMOD_POLY_MUL_CLASSICAL_MAX_LEN(bits, sqr) 0
+
+/* fft_small after the doublings of its transform: none (IFMA) */
+#define FLINT_NMOD_POLY_FFT_SMALL_STEP_LEN(bits, k, p) 0
 
 #endif

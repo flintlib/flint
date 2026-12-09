@@ -212,7 +212,12 @@
     FLINT_NMOD_POLY_IFMA_LOW_MAX_LEN(bits)
 #define FLINT_NMOD_POLY_IFMA_CRT_MIN_LEN 0
 #define FLINT_NMOD_POLY_IFMA_MIN_LEN_ABOVE_52 8
+#define FLINT_NMOD_POLY_IFMA_MIN_LEN_ABOVE_52_UNB 8
+#define FLINT_NMOD_POLY_IFMA_MID_MAX_LEN(bits) FLINT_NMOD_POLY_IFMA_BALANCED_MAX_LEN(bits)
 #define FLINT_NMOD_POLY_IFMA_BALANCED_MAX_LEN(bits) FLINT_NMOD_POLY_IFMA_MAX_LEN(bits)
+#define FLINT_NMOD_POLY_IFMA_SQR_MAX_LEN(bits) FLINT_NMOD_POLY_IFMA_BALANCED_MAX_LEN(bits)
+#define FLINT_NMOD_POLY_IFMA_PAD_MAX_LEN(bits) 0
+#define FLINT_NMOD_POLY_IFMA_LOWSQR_MIN_LEN 6
 
 /*
     nmod_poly, Karatsuba (see "The parameters from flint-mparam.h" in
@@ -237,5 +242,60 @@
 
 #define FLINT_NMOD_POLY_KARA_ONE_PRIME_MAX_LEN 1024
 #define FLINT_NMOD_POLY_KARA_TWO_PRIMES_MAX_LEN 2048
+/* the trailing coefficients that the Karatsuba peels off, for products
+   and squares (measured on the M4) */
+#define FLINT_NMOD_POLY_KARA_PEEL_MAX(bits, blk, b) \
+    (((bits) == 31 || (bits) == 32) && (b) <= 8 \
+     ? ((b) == 1 ? 3 : (b) == 2 ? 5 : 6) : 0)
+#define FLINT_NMOD_POLY_KARA_PEEL_SQR_MAX(bits, blk, b) FLINT_NMOD_POLY_KARA_PEEL_MAX(bits, blk, b)
+/* fft_small from these lengths, in place of the generic tables (measured
+   on the M4; between the bit sizes measured, the values of the one below) */
+#define FLINT_NMOD_POLY_FFT_SMALL_MUL_MIN_LEN(bits) \
+    ((bits) < 40 ? 0 : (bits) <= 44 ? 240 : (bits) == 45 ? 208 \
+     : (bits) <= 47 ? 480 : (bits) <= 51 ? 448 : (bits) <= 53 ? 384 \
+     : (bits) <= 55 ? 352 : (bits) <= 60 ? 255 : (bits) <= 63 ? 240 : 224)
+#define FLINT_NMOD_POLY_FFT_SMALL_SQR_MIN_LEN(bits) \
+    ((bits) < 40 ? 0 : (bits) <= 44 ? 112 : (bits) == 45 ? 100 \
+     : (bits) == 46 ? 255 : (bits) <= 53 ? 240 : (bits) <= 55 ? 224 \
+     : (bits) <= 63 ? 0 : 106)
+#define FLINT_NMOD_POLY_FFT_SMALL_MULLOW_MIN_LEN(bits) \
+    ((bits) < 33 ? 0 : (bits) < 46 ? 208 : (bits) < 50 ? 352 \
+     : (bits) <= 56 ? 336 : (bits) <= 63 ? 320 : 192)
+#define FLINT_NMOD_POLY_FFT_SMALL_MULMID_MIN_LEN(bits) \
+    ((bits) < 40 ? 0 : (bits) <= 46 ? 112 : (bits) <= 63 ? 192 : 112)
+#define FLINT_NMOD_POLY_FFT_SMALL_MULMID_UNB_MIN_LEN(bits) \
+    FLINT_NMOD_POLY_FFT_SMALL_MULMID_MIN_LEN(bits)
+/* low squares at 31-50 bits (measured on the M4, whose builds use
+   arm64/flint-mparam.h) */
+#define FLINT_NMOD_POLY_LOWSQR_CLASSICAL_MAX_LEN(bits) \
+    ((bits) <= 32 ? 108 : (bits) <= 40 ? 192 : 320)
+#define FLINT_NMOD_POLY_LOWSQR_FFT_SMALL_MIN_LEN(bits) \
+    ((bits) <= 32 ? 320 : FLINT_NMOD_POLY_LOWSQR_CLASSICAL_MAX_LEN(bits) + 1)
+/* the classical code before KS and fft_small (measured on the M4; between the
+   bit sizes measured, the smaller of the two bounds around, at 61-62 bits
+   those of 63) */
+#define FLINT_NMOD_POLY_MUL_CLASSICAL_MAX_LEN(bits, sqr) \
+    ((sqr) ? ((bits) < 40 ? 0 : (bits) <= 44 ? 56 : (bits) <= 49 ? 96 \
+              : (bits) <= 51 ? 128 : (bits) <= 55 ? 144 : (bits) == 56 ? 192 \
+              : (bits) <= 60 ? 144 : (bits) <= 63 ? 176 : 84) \
+           : ((bits) < 45 ? 0 : (bits) <= 47 ? 44 : (bits) <= 49 ? 48 \
+              : (bits) <= 55 ? 56 : (bits) == 56 ? 84 : (bits) <= 60 ? 64 \
+              : (bits) <= 63 ? 68 : 0))
+
+/* fft_small after the doublings of its transform (measured on the M4) */
+#define FLINT_NMOD_POLY_FFT_SMALL_STEP_LEN(bits, k, p) \
+    ((k) == 0 ? ((p) == 256 ? (((bits) >= 40 && (bits) <= 44) \
+                               || ((bits) >= 56 && (bits) <= 59) ? 64 \
+                               : (bits) == 45 || ((bits) >= 60 && (bits) <= 63) \
+                               ? 48 : (bits) == 64 ? 32 : 0) \
+                 : (p) == 512 ? ((bits) == 46 || (bits) == 47 ? 64 \
+                                 : (bits) >= 48 && (bits) <= 51 ? 32 : 0) : 0) \
+     : (k) == 1 ? ((p) == 128 ? ((bits) >= 40 && (bits) <= 44 ? 48 \
+                                 : (bits) == 45 ? 32 : (bits) == 64 ? 40 : 0) \
+                   : (p) == 256 ? ((bits) >= 46 && (bits) <= 51 ? 48 \
+                                   : (bits) >= 52 && (bits) <= 55 ? 16 : 0) : 0) \
+     : (k) == 2 ? ((p) == 128 && (bits) >= 40 && (bits) <= 45 ? 16 \
+                   : (p) == 128 && (bits) == 46 ? 56 \
+                   : (p) == 128 && (bits) == 64 ? 8 : 0) : 0)
 
 #endif
