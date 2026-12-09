@@ -791,6 +791,43 @@ otherwise tests the numerator `f->zpoly`, as $f$ is its product by a
 nonzero rational content.
 :::
 
+```c example name=qqbar_evaluate_fmpz_mpoly_is_zero_enclosure_a1
+#include <flint/fmpz_mpoly.h>
+#include <flint/gr.h>
+#include <flint/qqbar.h>
+
+int main(void)
+{
+    const char * vars[] = {"x1", "x2", "x3"};
+    fmpz_mpoly_ctx_t ctx;
+    fmpz_mpoly_t f;
+    qqbar_ptr x;
+    slong i;
+
+    fmpz_mpoly_ctx_init(ctx, 3, ORD_LEX);
+    fmpz_mpoly_init(f, ctx);
+    x = _qqbar_vec_init(3);
+
+    /* x1 x2 - x3 vanishes at (sqrt 2, sqrt 3, sqrt 6), in a field of degree 4 */
+    fmpz_mpoly_set_str_pretty(f, "x1*x2 - x3", vars, ctx);
+    for (i = 0; i < 3; i++)
+    {
+        qqbar_set_ui(x + i, (i == 2) ? 6 : i + 2);
+        qqbar_sqrt(x + i, x + i);
+    }
+
+    truth_println(qqbar_evaluate_fmpz_mpoly_is_zero_enclosure(f, x, 4, 1000, ctx));
+
+    _qqbar_vec_clear(x, 3);
+    fmpz_mpoly_clear(f, ctx);
+    fmpz_mpoly_ctx_clear(ctx);
+    return 0;
+}
+```
+```output
+T_TRUE
+```
+
 ::: function
 truth_t _qqbar_evaluate_fmpz_mpoly_is_zero_enclosure(const fmpz_mpoly_t f, qqbar_srcptr x, slong D, slong prec_max, slong max_work, const fmpz_mpoly_ctx_t ctx)
 
@@ -832,47 +869,10 @@ $b_1$ with the maximum over the assignments is computed, if the number
 of assignments times the number of terms is at most `max_work`; each
 assignment costs one ball evaluation of the polynomial. If $b_1 < b$ and
 the last ball has modulus below $2^{-b_1}$, the answer is `T_TRUE`;
-otherwise `T_UNKNOWN`. The public function uses the limit 10000: up to
-it, the maximum costs no more than the zero test it completes.
+otherwise `T_UNKNOWN`. The public function uses the limit
+`QQBAR_IS_ZERO_MAX_WORK`.
 :::
 :::
-
-```c example name=qqbar_evaluate_fmpz_mpoly_is_zero_enclosure_a1
-#include <flint/fmpz_mpoly.h>
-#include <flint/gr.h>
-#include <flint/qqbar.h>
-
-int main(void)
-{
-    const char * vars[] = {"x1", "x2", "x3"};
-    fmpz_mpoly_ctx_t ctx;
-    fmpz_mpoly_t f;
-    qqbar_ptr x;
-    slong i;
-
-    fmpz_mpoly_ctx_init(ctx, 3, ORD_LEX);
-    fmpz_mpoly_init(f, ctx);
-    x = _qqbar_vec_init(3);
-
-    /* x1 x2 - x3 vanishes at (sqrt 2, sqrt 3, sqrt 6), in a field of degree 4 */
-    fmpz_mpoly_set_str_pretty(f, "x1*x2 - x3", vars, ctx);
-    for (i = 0; i < 3; i++)
-    {
-        qqbar_set_ui(x + i, (i == 2) ? 6 : i + 2);
-        qqbar_sqrt(x + i, x + i);
-    }
-
-    truth_println(qqbar_evaluate_fmpz_mpoly_is_zero_enclosure(f, x, 4, 1000, ctx));
-
-    _qqbar_vec_clear(x, 3);
-    fmpz_mpoly_clear(f, ctx);
-    fmpz_mpoly_ctx_clear(ctx);
-    return 0;
-}
-```
-```output
-T_TRUE
-```
 
 ::: function
 truth_t _qqbar_evaluate_fmpz_mpoly_is_zero_enclosure_ball(acb_t res, const fmpz_mpoly_t f, qqbar_srcptr x, slong D, slong prec_max, slong max_work, const fmpz_mpoly_ctx_t ctx)
@@ -897,6 +897,17 @@ that value, the precision of the current pass, and the separation bound
 `b` (field `b`, valid once the field `have_b` is set). The last ball is
 the field `v`; on `T_FALSE` it contains $E$ and excludes zero. The field
 `poly` is the merged polynomial, in the context of the test.
+:::
+
+::: macro
+QQBAR_IS_ZERO_MAX_WORK
+
+The limit of work, 10000, of the public zero tests by enclosures and of
+the dispatch: the largest number of term evaluations (assignments times
+terms of the merged polynomial) for which the maximum over the
+assignments is computed once the cap on the precision is reached with a
+ball that contains zero. It is the largest limit at which the maximum
+costs no more than the zero test it completes.
 :::
 
 ::: macro
@@ -991,40 +1002,6 @@ $\operatorname{Im} E$.
 :::
 :::
 
-::: function
-truth_t _qqbar_evaluate_fmpz_mpoly_conjugate_enclosure(acb_t res, const fmpz_mpoly_t f, qqbar_srcptr x, int sign, slong D, slong prec_max, const fmpz_mpoly_ctx_t ctx)
-
-Runs `_qqbar_evaluate_fmpz_mpoly_is_zero_enclosure_ball` with the limit
-of work `QQBAR_IS_ZERO_MAX_WORK` of the public zero test on $f(x) +
-\mathrm{sign} \cdot f(\bar{x})$, `sign` being 1 or $-1$, built in a
-context with twice the variables of `ctx`, and returns its answer; `res`
-(possibly `NULL`) is set as by that function. The degree bound `D`
-covers the entries and their conjugates. A context without variables is
-allowed. Throws if $D < 0$ or if `sign` is not $\pm 1$.
-:::
-
-::: type
-_qqbar_conjugate_struct
-_qqbar_conjugate_t
-
-The polynomial $f(x) + \mathrm{sign} \cdot f(\bar{x})$ of the variations:
-the field `ctx`, a context with twice the variables of that of $f$ and
-the same ordering, the polynomial `poly` in it, and the entries `x`
-followed by their conjugates (`NULL` for a context without variables).
-:::
-
-::: function
-void _qqbar_evaluate_fmpz_mpoly_conjugate_init(_qqbar_conjugate_t C, const fmpz_mpoly_t f, qqbar_srcptr x, int sign, const fmpz_mpoly_ctx_t ctx)
-void _qqbar_evaluate_fmpz_mpoly_conjugate_clear(_qqbar_conjugate_t C)
-
-Builds and releases the polynomial $f(x) + \mathrm{sign} \cdot
-f(\bar{x})$, `sign` being 1 or $-1$, as
-`_qqbar_evaluate_fmpz_mpoly_conjugate_enclosure` and the dispatch run
-the zero test on it. For a context without variables, `f` is a constant
-$c$ and `poly` the constant $(1 + \mathrm{sign}) c$. Throws if `sign` is
-not $\pm 1$.
-:::
-
 ```c example name=qqbar_evaluate_fmpz_mpoly_sgn_re_enclosure_a1
 #include <flint/fmpz_mpoly.h>
 #include <flint/qqbar.h>
@@ -1061,6 +1038,40 @@ int main(void)
 -1
 1
 ```
+
+::: function
+truth_t _qqbar_evaluate_fmpz_mpoly_conjugate_enclosure(acb_t res, const fmpz_mpoly_t f, qqbar_srcptr x, int sign, slong D, slong prec_max, const fmpz_mpoly_ctx_t ctx)
+
+Runs `_qqbar_evaluate_fmpz_mpoly_is_zero_enclosure_ball` with the limit
+of work `QQBAR_IS_ZERO_MAX_WORK` of the public zero test on $f(x) +
+\mathrm{sign} \cdot f(\bar{x})$, `sign` being 1 or $-1$, built in a
+context with twice the variables of `ctx`, and returns its answer; `res`
+(possibly `NULL`) is set as by that function. The degree bound `D`
+covers the entries and their conjugates. A context without variables is
+allowed. Throws if $D < 0$ or if `sign` is not $\pm 1$.
+:::
+
+::: type
+_qqbar_conjugate_struct
+_qqbar_conjugate_t
+
+The polynomial $f(x) + \mathrm{sign} \cdot f(\bar{x})$ of the variations:
+the field `ctx`, a context with twice the variables of that of $f$ and
+the same ordering, the polynomial `poly` in it, and the entries `x`
+followed by their conjugates (`NULL` for a context without variables).
+:::
+
+::: function
+void _qqbar_evaluate_fmpz_mpoly_conjugate_init(_qqbar_conjugate_t C, const fmpz_mpoly_t f, qqbar_srcptr x, int sign, const fmpz_mpoly_ctx_t ctx)
+void _qqbar_evaluate_fmpz_mpoly_conjugate_clear(_qqbar_conjugate_t C)
+
+Builds and releases the polynomial $f(x) + \mathrm{sign} \cdot
+f(\bar{x})$, `sign` being 1 or $-1$, as
+`_qqbar_evaluate_fmpz_mpoly_conjugate_enclosure` and the dispatch run
+the zero test on it. For a context without variables, `f` is a constant
+$c$ and `poly` the constant $(1 + \mathrm{sign}) c$. Throws if `sign` is
+not $\pm 1$.
+:::
 
 ## Zero test by enclosures or exactification {#zero-test-dispatch}
 
@@ -1131,20 +1142,6 @@ two routes were compared.
 :::
 :::
 
-::: function
-truth_t _qqbar_evaluate_fmpz_mpoly_dispatch(int * exact, qqbar_t y, acb_t res, const fmpz_mpoly_t f, qqbar_srcptr x, int sign, slong D, slong prec_max, const fmpz_mpoly_ctx_t ctx)
-
-The rule shared by the eight functions above, for the zero test
-(`sign` 0) or a variation on $f(x) + \mathrm{sign} \cdot f(\bar{x})$
-(`sign` 1 or $-1$). If exactification succeeds, sets `exact` to 1 and
-`y` to $E$, the value of `f` at `x`, and returns `T_UNKNOWN`; the caller
-reads its answer from `y`. Otherwise sets `exact` to 0 and returns the
-answer of the enclosures on $f$ or $f(x) \pm f(\bar{x})$; `res`
-(possibly `NULL`) is then set as by
-`_qqbar_evaluate_fmpz_mpoly_is_zero_enclosure_ball`, and to zero when
-`exact` is 1. Throws if $D < 0$ or if `sign` is not 0 or $\pm 1$.
-:::
-
 ```c example name=qqbar_evaluate_fmpz_mpoly_is_zero_a1
 #include <flint/fmpz_mpoly.h>
 #include <flint/gr.h>
@@ -1182,6 +1179,20 @@ int main(void)
 T_UNKNOWN
 T_TRUE
 ```
+
+::: function
+truth_t _qqbar_evaluate_fmpz_mpoly_dispatch(int * exact, qqbar_t y, acb_t res, const fmpz_mpoly_t f, qqbar_srcptr x, int sign, slong D, slong prec_max, const fmpz_mpoly_ctx_t ctx)
+
+The rule shared by the eight functions above, for the zero test
+(`sign` 0) or a variation on $f(x) + \mathrm{sign} \cdot f(\bar{x})$
+(`sign` 1 or $-1$). If exactification succeeds, sets `exact` to 1 and
+`y` to $E$, the value of `f` at `x`, and returns `T_UNKNOWN`; the caller
+reads its answer from `y`. Otherwise sets `exact` to 0 and returns the
+answer of the enclosures on $f$ or $f(x) \pm f(\bar{x})$; `res`
+(possibly `NULL`) is then set as by
+`_qqbar_evaluate_fmpz_mpoly_is_zero_enclosure_ball`, and to zero when
+`exact` is 1. Throws if $D < 0$ or if `sign` is not 0 or $\pm 1$.
+:::
 
 ## Polynomial roots {#roots}
 

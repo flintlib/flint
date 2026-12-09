@@ -17,9 +17,12 @@
 
 TEST_FUNCTION_START(qqbar_evaluate_fmpq_mpoly_sgn_enclosure, state)
 {
-    slong iter;
+    slong iter, num_iter, num_compared;
 
-    for (iter = 0; iter < 200 * flint_test_multiplier(); iter++)
+    num_iter = 200 * flint_test_multiplier();
+    num_compared = 0;
+
+    for (iter = 0; iter < num_iter; iter++)
     {
         slong i, n;
         fmpq_mpoly_ctx_t ctx;
@@ -63,6 +66,8 @@ TEST_FUNCTION_START(qqbar_evaluate_fmpq_mpoly_sgn_enclosure, state)
         }
         else if (qqbar_evaluate_fmpz_mpoly(E, f->zpoly, x, 100, 2000, ctx->zctx))
         {
+            num_compared++;
+
             /* E = content * value of zpoly */
             qqbar_set_fmpq(c, f->content);
             qqbar_mul(E, E, c);
@@ -92,6 +97,13 @@ TEST_FUNCTION_START(qqbar_evaluate_fmpq_mpoly_sgn_enclosure, state)
         qqbar_clear(E);
         qqbar_clear(c);
     }
+
+    /* the answers on a nonzero polynomial are compared only when
+       exactification computes E: a generator whose values it rarely reaches
+       would check almost nothing */
+    if (5 * num_compared < 2 * num_iter)
+        TEST_FUNCTION_FAIL("compared %wd iterations of %wd, expected at least 2/5\n",
+            num_compared, num_iter);
 
     /* -(x1 - x2)/3 at x1 = i, x2 = sqrt 2 */
     {
