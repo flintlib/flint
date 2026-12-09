@@ -13,43 +13,7 @@
 #include "fmpz_poly.h"
 #include "fmpq_mpoly.h"
 #include "qqbar.h"
-
-/* Entries drawn from a small pool, with repeats, negations and complex
-   conjugates, so that some of them are equal, opposite or conjugate. */
-static void
-_qqbar_vec_randtest_pool_fmpq_sgn(qqbar_ptr x, slong n, flint_rand_t state)
-{
-    slong i, pool_len, deg;
-    qqbar_ptr pool;
-    fmpz_poly_t p;
-
-    fmpz_poly_init(p);
-    do {
-        fmpz_poly_randtest_irreducible(p, state, 2 + n_randint(state, 4), 4);
-    } while (fmpz_poly_degree(p) < 1);
-
-    deg = fmpz_poly_degree(p);
-    pool_len = deg + 2;
-    pool = _qqbar_vec_init(pool_len);
-
-    qqbar_roots_fmpz_poly(pool, p, 0);
-    qqbar_randtest(pool + deg, state, 1 + n_randint(state, 3), 4);
-    qqbar_randtest(pool + deg + 1, state, 1 + n_randint(state, 3), 4);
-
-    for (i = 0; i < n; i++)
-    {
-        if (i > 0 && n_randint(state, 4) == 0)
-            qqbar_conj(x + i, x + n_randint(state, i));
-        else
-            qqbar_set(x + i, pool + n_randint(state, pool_len));
-
-        if (n_randint(state, 3) == 0)
-            qqbar_neg(x + i, x + i);
-    }
-
-    _qqbar_vec_clear(pool, pool_len);
-    fmpz_poly_clear(p);
-}
+#include "evaluate_mpoly_randtest.h"
 
 TEST_FUNCTION_START(qqbar_evaluate_fmpq_mpoly_sgn_enclosure, state)
 {
@@ -73,7 +37,7 @@ TEST_FUNCTION_START(qqbar_evaluate_fmpq_mpoly_sgn_enclosure, state)
         qqbar_init(E);
         qqbar_init(c);
 
-        _qqbar_vec_randtest_pool_fmpq_sgn(x, n, state);
+        _qqbar_vec_randtest_pool_sgn(x, n, state);
         if (n_randint(state, 10) == 0)
             fmpq_mpoly_zero(f, ctx);
         else
