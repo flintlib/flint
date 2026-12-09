@@ -24,15 +24,14 @@
 
 /* The separation bound isolates all the complex roots of the minimal
    polynomials of the used entries, at a cost that grows with their degree;
-   from some degree on it exceeds the passes up to IS_ZERO_BOUND_PREC,
+   from some degree on it exceeds the passes up to QQBAR_IS_ZERO_BOUND_PREC,
    which prove many nonzero values with some cancellation. When a used
    entry has a minimal polynomial of degree at least IS_ZERO_DEFER_DEGREE,
    the bound is computed at the first ball containing 0 at a working
-   precision of at least IS_ZERO_BOUND_PREC (or at prec_max if smaller),
-   and a ball containing 0 below it only leads to the next pass. For lower
-   degrees the bound costs less than those passes cost a zero, and it is
-   computed at the first ball containing 0. */
-#define IS_ZERO_BOUND_PREC 256
+   precision of at least QQBAR_IS_ZERO_BOUND_PREC (or at prec_max if
+   smaller), and a ball containing 0 below it only leads to the next pass.
+   For lower degrees the bound costs less than those passes cost a zero,
+   and it is computed at the first ball containing 0. */
 #define IS_ZERO_DEFER_DEGREE 12
 
 /* The bits added to the predicted precision, so that the ball at that
@@ -70,134 +69,188 @@ _is_zero_predicted_prec(slong prec, slong b, const mag_t m, slong prec_max)
     return (d <= prec || d >= prec_max) ? prec_max : d;
 }
 
-truth_t
-_qqbar_evaluate_fmpz_mpoly_is_zero_enclosure_ball(acb_t res,
+void
+_qqbar_evaluate_fmpz_mpoly_is_zero_enclosure_init(_qqbar_is_zero_enclosure_t S,
     const fmpz_mpoly_t f, qqbar_srcptr x, slong D, slong prec_max,
-    slong max_work, const fmpz_mpoly_ctx_t ctx)
+    const fmpz_mpoly_ctx_t ctx)
 {
     slong n = ctx->minfo->nvars;
-    slong j, prec, next, b, bound_prec, degree;
-    int have_b;
-    int * used;
-    truth_t result;
-    fmpz_mpoly_t g;
-    acb_ptr z;
-    acb_t v;
-    mag_t m;
+    slong j, degree;
 
     if (D < 0)
         flint_throw(FLINT_ERROR, "(%s): negative degree bound D = %wd\n",
             __func__, D);
 
-    fmpz_mpoly_init(g, ctx);
-    _qqbar_evaluate_fmpz_mpoly_merge(g, f, x, ctx);
+    S->x = x;
+    S->ctx = ctx;
+    S->D = D;
+    S->used = NULL;
+    S->z = NULL;
+    S->have_b = 0;
+    S->b = WORD_MAX;
+    S->evaluated = 0;
+    S->result = T_UNKNOWN;
+    acb_init(&S->v);
+    mag_init(&S->m);
 
-    /* merging keeps the value at x: a zero polynomial has the value 0 */
-    if (g->length == 0)
-    {
-        fmpz_mpoly_clear(g, ctx);
-        if (res != NULL)
-            acb_zero(res);
-        return T_TRUE;
-    }
-
-    used = flint_malloc(FLINT_MAX(n, 1) * sizeof(int));
-    fmpz_mpoly_used_vars(used, g, ctx);
-
-    z = _acb_vec_init(FLINT_MAX(n, 1));
-    acb_init(v);
-    mag_init(m);
+    fmpz_mpoly_init(&S->poly, ctx);
+    _qqbar_evaluate_fmpz_mpoly_merge(&S->poly, f, x, ctx);
 
     /* a working precision of at least 2 bits */
     prec_max = FLINT_MAX(prec_max, 2);
-    prec = FLINT_MIN(IS_ZERO_START_PREC, prec_max);
+    S->prec = FLINT_MIN(IS_ZERO_START_PREC, prec_max);
+    S->bound_prec = 0;
+
+    /* merging keeps the value at x: a zero polynomial has the value 0 */
+    if (S->poly.length == 0)
+    {
+        S->result = T_TRUE;
+        return;
+    }
+
+    S->used = flint_malloc(FLINT_MAX(n, 1) * sizeof(int));
+    fmpz_mpoly_used_vars(S->used, &S->poly, ctx);
+    S->z = _acb_vec_init(FLINT_MAX(n, 1));
 
     /* at most prec_max, so that the bound is known at the cap */
     degree = 0;
     for (j = 0; j < n; j++)
-        if (used[j])
+        if (S->used[j])
             degree = FLINT_MAX(degree, qqbar_degree(x + j));
-    bound_prec = (degree >= IS_ZERO_DEFER_DEGREE)
-        ? FLINT_MIN(IS_ZERO_BOUND_PREC, prec_max) : 0;
+    S->bound_prec = (degree >= IS_ZERO_DEFER_DEGREE)
+        ? FLINT_MIN(QQBAR_IS_ZERO_BOUND_PREC, prec_max) : 0;
+}
 
-    have_b = 0;
-    b = WORD_MAX;
-    result = T_UNKNOWN;
+truth_t
+_qqbar_evaluate_fmpz_mpoly_is_zero_enclosure_run(_qqbar_is_zero_enclosure_t S,
+    slong prec_max)
+{
+    slong n = S->ctx->minfo->nvars;
+    slong j, next;
+
+    if (S->result != T_UNKNOWN)
+        return S->result;
+
+    prec_max = FLINT_MAX(prec_max, 2);
 
     for (;;)
     {
-        for (j = 0; j < n; j++)
-            if (used[j])
-                qqbar_get_acb(z + j, x + j, prec);
-
-        fmpz_mpoly_evaluate_acb(v, g, z, prec, ctx);
-
-        /* the ball contains E */
-        if (!acb_contains_zero(v))
+        if (!S->evaluated)
         {
-            result = T_FALSE;
-            goto cleanup;
-        }
+            for (j = 0; j < n; j++)
+                if (S->used[j])
+                    qqbar_get_acb(S->z + j, S->x + j, S->prec);
 
-        if (!have_b && prec >= bound_prec)
-        {
-            b = _qqbar_evaluate_fmpz_mpoly_separation_bits(g, x, D, 0, ctx);
-            have_b = 1;
+            fmpz_mpoly_evaluate_acb(&S->v, &S->poly, S->z, S->prec, S->ctx);
+            S->evaluated = 1;
 
-            if (b == -WORD_MAX)
+            /* the ball contains E */
+            if (!acb_contains_zero(&S->v))
             {
-                result = T_TRUE;
-                goto cleanup;
+                S->result = T_FALSE;
+                return S->result;
+            }
+
+            if (!S->have_b && S->prec >= S->bound_prec)
+            {
+                S->b = _qqbar_evaluate_fmpz_mpoly_separation_bits(&S->poly,
+                    S->x, S->D, 0, S->ctx);
+                S->have_b = 1;
+
+                if (S->b == -WORD_MAX)
+                {
+                    S->result = T_TRUE;
+                    return S->result;
+                }
+            }
+
+            /* |E| is at most the upper end of |ball|, and |E| < 2^-b forces
+               E = 0 */
+            acb_get_mag(&S->m, &S->v);
+            if (S->b != WORD_MAX && mag_cmp_2exp_si(&S->m, -S->b) < 0)
+            {
+                S->result = T_TRUE;
+                return S->result;
             }
         }
 
-        /* |E| is at most the upper end of |ball|, and |E| < 2^-b forces
-           E = 0 */
-        acb_get_mag(m, v);
-        if (b != WORD_MAX && mag_cmp_2exp_si(m, -b) < 0)
-        {
-            result = T_TRUE;
-            goto cleanup;
-        }
-
-        if (prec >= prec_max)
-            break;
+        if (S->prec >= prec_max)
+            return T_UNKNOWN;
 
         /* a step that would pass the predicted precision stops on it */
-        next = (prec > prec_max / IS_ZERO_GROWTH) ? prec_max
-            : IS_ZERO_GROWTH * prec;
-        if (b != WORD_MAX)
-            next = FLINT_MIN(next, _is_zero_predicted_prec(prec, b, m, prec_max));
-        prec = FLINT_MIN(next, prec_max);
+        next = (S->prec > prec_max / IS_ZERO_GROWTH) ? prec_max
+            : IS_ZERO_GROWTH * S->prec;
+        if (S->b != WORD_MAX)
+            next = FLINT_MIN(next,
+                _is_zero_predicted_prec(S->prec, S->b, &S->m, prec_max));
+        S->prec = FLINT_MIN(next, prec_max);
+        S->evaluated = 0;
     }
+}
+
+truth_t
+_qqbar_evaluate_fmpz_mpoly_is_zero_enclosure_maximum(
+    _qqbar_is_zero_enclosure_t S, slong max_work)
+{
+    slong b1;
+
+    if (S->result != T_UNKNOWN)
+        return S->result;
 
     /* The cap is reached and the last ball holds 0. The maximum of |Q| over
        the assignments is a valid B in the norm form of the bound, so the
        bits b1 it gives are a separation bound as well; each assignment
        costs one ball evaluation of the T terms of the merged polynomial. */
-    if (max_work > 0 && max_work / g->length > 0)
+    if (max_work > 0 && max_work / S->poly.length > 0)
     {
-        slong b1 = _qqbar_evaluate_fmpz_mpoly_separation_bits(g, x, D,
-            max_work / g->length, ctx);
+        b1 = _qqbar_evaluate_fmpz_mpoly_separation_bits(&S->poly, S->x, S->D,
+            max_work / S->poly.length, S->ctx);
 
-        if (b1 < b && (b1 == -WORD_MAX || mag_cmp_2exp_si(m, -b1) < 0))
-            result = T_TRUE;
+        if (b1 < S->b && (b1 == -WORD_MAX || mag_cmp_2exp_si(&S->m, -b1) < 0))
+            S->result = T_TRUE;
     }
 
-cleanup:
+    return S->result;
+}
+
+void
+_qqbar_evaluate_fmpz_mpoly_is_zero_enclosure_clear(_qqbar_is_zero_enclosure_t S)
+{
+    slong n = S->ctx->minfo->nvars;
+
+    if (S->z != NULL)
+        _acb_vec_clear(S->z, FLINT_MAX(n, 1));
+    flint_free(S->used);
+    acb_clear(&S->v);
+    mag_clear(&S->m);
+    fmpz_mpoly_clear(&S->poly, S->ctx);
+}
+
+truth_t
+_qqbar_evaluate_fmpz_mpoly_is_zero_enclosure_ball(acb_t res,
+    const fmpz_mpoly_t f, qqbar_srcptr x, slong D, slong prec_max,
+    slong max_work, const fmpz_mpoly_ctx_t ctx)
+{
+    _qqbar_is_zero_enclosure_t S;
+    truth_t result;
+
+    _qqbar_evaluate_fmpz_mpoly_is_zero_enclosure_init(S, f, x, D, prec_max,
+        ctx);
+
+    result = _qqbar_evaluate_fmpz_mpoly_is_zero_enclosure_run(S, prec_max);
+    if (result == T_UNKNOWN)
+        result = _qqbar_evaluate_fmpz_mpoly_is_zero_enclosure_maximum(S,
+            max_work);
+
     if (res != NULL)
     {
         if (result == T_FALSE)
-            acb_swap(res, v);
+            acb_swap(res, &S->v);
         else
             acb_zero(res);
     }
 
-    _acb_vec_clear(z, FLINT_MAX(n, 1));
-    acb_clear(v);
-    mag_clear(m);
-    flint_free(used);
-    fmpz_mpoly_clear(g, ctx);
+    _qqbar_evaluate_fmpz_mpoly_is_zero_enclosure_clear(S);
 
     return result;
 }
