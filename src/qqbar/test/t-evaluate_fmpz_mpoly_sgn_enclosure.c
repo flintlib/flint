@@ -101,9 +101,12 @@ _check_fixed_sgn(const char * name, const char * fstr, qqbar_srcptr x,
 
 TEST_FUNCTION_START(qqbar_evaluate_fmpz_mpoly_sgn_enclosure, state)
 {
-    slong iter;
+    slong iter, num_iter, num_compared;
 
-    for (iter = 0; iter < 300 * flint_test_multiplier(); iter++)
+    num_iter = 300 * flint_test_multiplier();
+    num_compared = 0;
+
+    for (iter = 0; iter < num_iter; iter++)
     {
         slong i, n, D, k;
         slong Ds[2];
@@ -137,6 +140,7 @@ TEST_FUNCTION_START(qqbar_evaluate_fmpz_mpoly_sgn_enclosure, state)
 
         if (qqbar_evaluate_fmpz_mpoly(E, f, x, 100, 2000, ctx))
         {
+            num_compared++;
             for (k = 0; k < 2 && !fail; k++)
             {
                 D = Ds[k];
@@ -179,6 +183,12 @@ TEST_FUNCTION_START(qqbar_evaluate_fmpz_mpoly_sgn_enclosure, state)
         _qqbar_vec_clear(x, n);
         qqbar_clear(E);
     }
+
+    /* the answers are compared only when exactification computes E: a
+       generator whose values it rarely reaches would check almost nothing */
+    if (5 * num_compared < 2 * num_iter)
+        TEST_FUNCTION_FAIL("compared %wd iterations of %wd, expected at least 2/5\n",
+            num_compared, num_iter);
 
     /* x1 = i, x2 = sqrt 2 */
     {

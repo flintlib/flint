@@ -124,9 +124,12 @@ _check_fixed_is_zero(const char * name, const char * fstr, qqbar_srcptr x,
 
 TEST_FUNCTION_START(qqbar_evaluate_fmpz_mpoly_is_zero_enclosure, state)
 {
-    slong iter;
+    slong iter, num_iter, num_compared;
 
-    for (iter = 0; iter < 1000 * flint_test_multiplier(); iter++)
+    num_iter = 1000 * flint_test_multiplier();
+    num_compared = 0;
+
+    for (iter = 0; iter < num_iter; iter++)
     {
         slong i, j, n, D, b, prec_max, max_work;
         fmpz_mpoly_ctx_t ctx;
@@ -194,6 +197,7 @@ TEST_FUNCTION_START(qqbar_evaluate_fmpz_mpoly_is_zero_enclosure, state)
 
         if (!fail && qqbar_evaluate_fmpz_mpoly(E, f, x, 100, 2000, ctx))
         {
+            num_compared++;
             zero = qqbar_is_zero(E);
 
             if ((zero && (r == T_FALSE || rw == T_FALSE)) ||
@@ -232,6 +236,12 @@ TEST_FUNCTION_START(qqbar_evaluate_fmpz_mpoly_is_zero_enclosure, state)
         qqbar_clear(E);
         flint_free(used);
     }
+
+    /* the answers are compared only when exactification computes E: a
+       generator whose values it rarely reaches would check almost nothing */
+    if (5 * num_compared < 2 * num_iter)
+        TEST_FUNCTION_FAIL("compared %wd iterations of %wd, expected at least 2/5\n",
+            num_compared, num_iter);
 
     /* zeros that merging does not decide */
     {

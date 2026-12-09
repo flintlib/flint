@@ -91,9 +91,12 @@ _fmpq_mpoly_randtest_vanish_is_zero(fmpq_mpoly_t f, qqbar_srcptr x, slong n,
 
 TEST_FUNCTION_START(qqbar_evaluate_fmpq_mpoly_is_zero_enclosure, state)
 {
-    slong iter;
+    slong iter, num_iter, num_compared;
 
-    for (iter = 0; iter < 500 * flint_test_multiplier(); iter++)
+    num_iter = 500 * flint_test_multiplier();
+    num_compared = 0;
+
+    for (iter = 0; iter < num_iter; iter++)
     {
         slong i, n, D, prec_max;
         fmpq_mpoly_ctx_t ctx;
@@ -138,6 +141,7 @@ TEST_FUNCTION_START(qqbar_evaluate_fmpq_mpoly_is_zero_enclosure, state)
         }
         else if (qqbar_evaluate_fmpz_mpoly(E, f->zpoly, x, 100, 2000, ctx->zctx))
         {
+            num_compared++;
             if ((qqbar_is_zero(E) && r == T_FALSE) ||
                 (!qqbar_is_zero(E) && r == T_TRUE))
                 fail = 3;
@@ -162,6 +166,13 @@ TEST_FUNCTION_START(qqbar_evaluate_fmpq_mpoly_is_zero_enclosure, state)
         _qqbar_vec_clear(x, n);
         qqbar_clear(E);
     }
+
+    /* the answers on a nonzero polynomial are compared only when
+       exactification computes E: a generator whose values it rarely reaches
+       would check almost nothing */
+    if (5 * num_compared < 2 * num_iter)
+        TEST_FUNCTION_FAIL("compared %wd iterations of %wd, expected at least 2/5\n",
+            num_compared, num_iter);
 
     TEST_FUNCTION_END(state);
 }
