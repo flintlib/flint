@@ -13,7 +13,7 @@ the primality of integers of up to about 6000 digits, in time
 $(\log n)^{O(\log \log \log n)}$, and its main step consists of many
 independent tests that run in parallel when threads are available.
 `fmpz_is_prime` uses it for its final proof below the size from which
-[ECPP](ecpp) is faster (250 bits with one thread, more with several), and
+[ECPP](ecpp) is faster (200 bits with one thread, more with several), and
 as a fallback.
 
 Most users should call `fmpz_is_prime`, which also handles the easy cases

@@ -64,6 +64,9 @@ title: References
 [EHJ2016]: A. Enge, W. Hart and F. Johansson, "Short addition sequences for theta functions", preprint (2016), https://arxiv.org/abs/1608.06810
 [Enge2024]: A. Enge, "FastECPP over MPI", Mathematical Software - ICMS 2024: 8th International Conference, Durham, UK, July 22-25, 2024, Proceedings, Springer-Verlag, Berlin, Heidelberg, 36-45. https://doi.org/10.1007/978-3-031-64529-7_4
 [EngeCM]: A. Enge, CM - a library for the computation of class polynomials and elliptic curve primality proving, https://www.multiprecision.org/cm/
+[Gee1999]: A. Gee, "Class invariants by Shimura's reciprocity law", Journal de Théorie des Nombres de Bordeaux 11 (1999), 45-72
+[HanrotMorain2001]: G. Hanrot and F. Morain, "Solvability by radicals from an algorithmic point of view", Proceedings of ISSAC 2001, ACM (2001), 175-182, https://doi.org/10.1145/384101.384125
+[IrelandRosen1990]: K. Ireland and M. Rosen, "A Classical Introduction to Modern Number Theory", 2nd edition, Graduate Texts in Mathematics 84, Springer (1990)
 [EngeMorain2003]: A. Enge and F. Morain, "Fast decomposition of polynomials with known Galois group", Applied Algebra, Algebraic Algorithms and Error-Correcting Codes (AAECC-15), LNCS 2643, Springer (2003), 254-264
 [FKMW2004]: J. Franke, T. Kleinjung, F. Morain and T. Wirth, "Proving the primality of very large numbers with fastECPP", Algorithmic Number Theory (ANTS-VI), LNCS 3076, Springer (2004), 194-207
 [Morain2007]: F. Morain, "Implementing the asymptotically fast version of the elliptic curve primality proving algorithm", Mathematics of Computation 76 (2007), 493-505
@@ -216,6 +219,7 @@ title: References
 [Mon1985]: P. L. Montgomery, "Modular multiplication without trial division", Mathematics of Computation 44 (1985), 519–521
 [Sho2021]: V. Shoup, "Arithmetic software libraries", chapter 9 of *Computational Cryptography*, Cambridge University Press (2021), https://doi.org/10.1017/9781108854207.012
 [BA2008]: H.-J. Boehm and S. V. Adve, "Foundations of the C++ concurrency memory model", Proceedings of the 29th ACM SIGPLAN Conference on Programming Language Design and Implementation (PLDI 2008), 68–78
+[BerSmooth2004]: D. J. Bernstein, "How to find smooth parts of integers", draft (2004), https://cr.yp.to/papers.html#smoothparts
 [Ber2008]: D. J. Bernstein, "Fast multiplication and its applications", in *Algorithmic Number Theory*, MSRI Publications 44 (2008), 325–384
 [BGS2007]: A. Bostan, P. Gaudry and É. Schost, "Linear recurrences with polynomial coefficients and application to integer factorization and Cartier–Manin operator", SIAM Journal on Computing 36 (2007), 1777–1806
 [BLS1975]: J. Brillhart, D. H. Lehmer and J. L. Selfridge, "New primality criteria and factorizations of 2^m ± 1", Mathematics of Computation 29 (1975), 620–647

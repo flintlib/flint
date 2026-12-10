@@ -1,6 +1,6 @@
 /*
     Copyright (C) 2026 Fredrik Johansson
-    Developed using Claude Fable 5.1
+    Developed using Claude Opus 5.5
 
     This file is part of FLINT.
 
@@ -11,16 +11,84 @@
 */
 
 #include <string.h>
-#include <stdio.h>
+#include <ctype.h>
 #include "fmpz.h"
-#include "fmpz_mod.h"
-#include "ecpp.h"
+#include "gr.h"
+#include "ecpp/impl.h"
+
+void
+ecpp_point_init(ecpp_point_t P)
+{
+    fmpz_init(&P->x);
+    fmpz_init(&P->y);
+    P->zero = 1;
+}
+
+void
+ecpp_point_clear(ecpp_point_t P)
+{
+    fmpz_clear(&P->x);
+    fmpz_clear(&P->y);
+}
+
+void
+ecpp_point_set(ecpp_point_t P, const ecpp_point_t Q)
+{
+    fmpz_set(&P->x, &Q->x);
+    fmpz_set(&P->y, &Q->y);
+    P->zero = Q->zero;
+}
+
+void
+ecpp_point_set_affine(ecpp_point_t P, const fmpz_t x, const fmpz_t y)
+{
+    fmpz_set(&P->x, x);
+    fmpz_set(&P->y, y);
+    P->zero = 0;
+}
+
+void
+ecpp_point_zero(ecpp_point_t P)
+{
+    fmpz_zero(&P->x);
+    fmpz_zero(&P->y);
+    P->zero = 1;
+}
+
+int
+ecpp_point_is_zero(const ecpp_point_t P)
+{
+    return P->zero;
+}
+
+static void
+_step_init(ecpp_step_struct * s)
+{
+    fmpz_init(s->n);
+    fmpz_init(s->a);
+    fmpz_init(s->b);
+    fmpz_init(s->m);
+    fmpz_init(s->q);
+    ecpp_point_init(s->P);
+    s->D = 0;
+}
+
+static void
+_step_clear(ecpp_step_struct * s)
+{
+    fmpz_clear(s->n);
+    fmpz_clear(s->a);
+    fmpz_clear(s->b);
+    fmpz_clear(s->m);
+    fmpz_clear(s->q);
+    ecpp_point_clear(s->P);
+}
 
 void
 ecpp_cert_init(ecpp_cert_t cert)
 {
     cert->steps = NULL;
-    cert->num = 0;
+    cert->length = 0;
     cert->alloc = 0;
 }
 
@@ -28,62 +96,58 @@ void
 ecpp_cert_clear(ecpp_cert_t cert)
 {
     slong i;
-
     for (i = 0; i < cert->alloc; i++)
-    {
-        ecpp_step_struct * s = cert->steps + i;
-        fmpz_clear(s->n);
-        fmpz_clear(s->a);
-        fmpz_clear(s->b);
-        fmpz_clear(s->m);
-        fmpz_clear(s->q);
-        fmpz_clear(s->x);
-        fmpz_clear(s->y);
-    }
-
+        _step_clear(cert->steps + i);
     flint_free(cert->steps);
 }
 
-/* append an (initialised, zero) step and return it */
+void
+ecpp_cert_reset(ecpp_cert_t cert)
+{
+    cert->length = 0;
+}
+
 ecpp_step_struct *
 ecpp_cert_push(ecpp_cert_t cert)
 {
     ecpp_step_struct * s;
 
-    if (cert->num == cert->alloc)
+    if (cert->length == cert->alloc)
     {
-        slong i, new_alloc = FLINT_MAX(2 * cert->alloc, 8);
-
+        slong i, new_alloc = FLINT_MAX(8, 2 * cert->alloc);
         cert->steps = flint_realloc(cert->steps, new_alloc * sizeof(ecpp_step_struct));
         for (i = cert->alloc; i < new_alloc; i++)
-        {
-            s = cert->steps + i;
-            fmpz_init(s->n);
-            fmpz_init(s->a);
-            fmpz_init(s->b);
-            fmpz_init(s->m);
-            fmpz_init(s->q);
-            fmpz_init(s->x);
-            fmpz_init(s->y);
-            s->D = 0;
-        }
+            _step_init(cert->steps + i);
         cert->alloc = new_alloc;
     }
 
-    return cert->steps + cert->num++;
+    s = cert->steps + cert->length;
+    cert->length++;
+    fmpz_zero(s->n);
+    fmpz_zero(s->a);
+    fmpz_zero(s->b);
+    fmpz_zero(s->m);
+    fmpz_zero(s->q);
+    ecpp_point_zero(s->P);
+    s->D = 0;
+    return s;
 }
 
 void
 ecpp_cert_pop(ecpp_cert_t cert)
 {
-    if (cert->num > 0)
-        cert->num--;
+    if (cert->length > 0)
+        cert->length--;
 }
 
-/*
-    Text formats. ECPP_CERT_FORMAT_FLINT:
+/* String conversion *********************************************************/
 
-        ecpp certificate, k steps
+/*
+    Two formats are written and read:
+
+    ECPP_CERT_FORMAT_FLINT:
+
+        ecpp certificate, <length> steps
         [0] n = ...
             D = ...
             a = ...
@@ -92,109 +156,126 @@ ecpp_cert_pop(ecpp_cert_t cert)
             q = ...
             x = ...
             y = ...
-        ...
+        [1] n = ...
 
-    ECPP_CERT_FORMAT_PARI, the primecert format of PARI/GP: a vector of
-    [N, t, s, a, [x, y]] with N + 1 - t = s q the order of the curve
-    y^2 = x^3 + a x + b (b = y^2 - x^3 - a x mod N) and q the next N.
+    ECPP_CERT_FORMAT_PARI, the primecert syntax of PARI/GP, a vector of
+    [N, t, s, a4, [x, y]] with m = N + 1 - t = s q:
+
+        [[N, t, s, a4, [x, y]], ...]
+
+    which does not record b (it is determined by the point) or D (read
+    back as 0).
 */
 
+/* writing to a string stream cannot fail */
 static void
-_cert_write(char ** str, slong * len, slong * alloc, const char * piece)
+_put(gr_stream_t b, const char * t)
 {
-    slong l = strlen(piece);
-    if (*len + l + 1 > *alloc)
-    {
-        *alloc = FLINT_MAX(2 * *alloc, *len + l + 1);
-        *str = flint_realloc(*str, *alloc);
-    }
-    memcpy(*str + *len, piece, l + 1);
-    *len += l;
+    GR_IGNORE(gr_stream_write(b, t));
 }
 
 static void
-_cert_write_fmpz(char ** str, slong * len, slong * alloc, const fmpz_t x)
+_put_fmpz(gr_stream_t b, const fmpz_t x)
 {
-    char * t = fmpz_get_str(NULL, 10, x);
-    _cert_write(str, len, alloc, t);
-    flint_free(t);
+    GR_IGNORE(gr_stream_write_fmpz(b, x));
+}
+
+static void
+_put_si(gr_stream_t b, slong x)
+{
+    GR_IGNORE(gr_stream_write_si(b, x));
 }
 
 char *
 ecpp_cert_get_str(const ecpp_cert_t cert, int format)
 {
-    slong i, len = 0, alloc = 256;
-    char * str = flint_malloc(alloc);
-    char buf[64];
-    str[0] = '\0';
+    gr_stream_t b;
+    slong i;
+
+    gr_stream_init_str(b);
 
     if (format == ECPP_CERT_FORMAT_PARI)
     {
-        fmpz_t t, s;
+        fmpz_t t, k;
+
         fmpz_init(t);
-        fmpz_init(s);
-        _cert_write(&str, &len, &alloc, "[");
-        for (i = 0; i < cert->num; i++)
+        fmpz_init(k);
+
+        _put(b, "[");
+        for (i = 0; i < cert->length; i++)
         {
-            const ecpp_step_struct * st = cert->steps + i;
-            fmpz_add_ui(t, st->n, 1);
-            fmpz_sub(t, t, st->m);              /* t = n + 1 - m */
-            fmpz_divexact(s, st->m, st->q);     /* s = m / q */
-            _cert_write(&str, &len, &alloc, i > 0 ? ", [" : "[");
-            _cert_write_fmpz(&str, &len, &alloc, st->n);
-            _cert_write(&str, &len, &alloc, ", ");
-            _cert_write_fmpz(&str, &len, &alloc, t);
-            _cert_write(&str, &len, &alloc, ", ");
-            _cert_write_fmpz(&str, &len, &alloc, s);
-            _cert_write(&str, &len, &alloc, ", ");
-            _cert_write_fmpz(&str, &len, &alloc, st->a);
-            _cert_write(&str, &len, &alloc, ", [");
-            _cert_write_fmpz(&str, &len, &alloc, st->x);
-            _cert_write(&str, &len, &alloc, ", ");
-            _cert_write_fmpz(&str, &len, &alloc, st->y);
-            _cert_write(&str, &len, &alloc, "]]");
+            const ecpp_step_struct * s = cert->steps + i;
+
+            /* t = n + 1 - m, k = m / q */
+            fmpz_add_ui(t, s->n, 1);
+            fmpz_sub(t, t, s->m);
+            if (fmpz_is_zero(s->q))
+                fmpz_zero(k);
+            else
+                fmpz_tdiv_q(k, s->m, s->q);
+
+            if (i > 0)
+                _put(b, ", ");
+            _put(b, "[");
+            _put_fmpz(b, s->n);
+            _put(b, ", ");
+            _put_fmpz(b, t);
+            _put(b, ", ");
+            _put_fmpz(b, k);
+            _put(b, ", ");
+            _put_fmpz(b, s->a);
+            _put(b, ", [");
+            _put_fmpz(b, &s->P->x);
+            _put(b, ", ");
+            _put_fmpz(b, &s->P->y);
+            _put(b, "]]");
         }
-        _cert_write(&str, &len, &alloc, "]");
+        _put(b, "]");
+
         fmpz_clear(t);
-        fmpz_clear(s);
+        fmpz_clear(k);
     }
     else
     {
-        flint_sprintf(buf, "ecpp certificate, %wd steps\n", cert->num);
-        _cert_write(&str, &len, &alloc, buf);
-        for (i = 0; i < cert->num; i++)
+        _put(b, "ecpp certificate, ");
+        _put_si(b, cert->length);
+        _put(b, " steps\n");
+
+        for (i = 0; i < cert->length; i++)
         {
-            const ecpp_step_struct * st = cert->steps + i;
-            flint_sprintf(buf, "[%wd] n = ", i);
-            _cert_write(&str, &len, &alloc, buf);
-            _cert_write_fmpz(&str, &len, &alloc, st->n);
-            flint_sprintf(buf, "\n    D = %wd\n    a = ", st->D);
-            _cert_write(&str, &len, &alloc, buf);
-            _cert_write_fmpz(&str, &len, &alloc, st->a);
-            _cert_write(&str, &len, &alloc, "\n    b = ");
-            _cert_write_fmpz(&str, &len, &alloc, st->b);
-            _cert_write(&str, &len, &alloc, "\n    m = ");
-            _cert_write_fmpz(&str, &len, &alloc, st->m);
-            _cert_write(&str, &len, &alloc, "\n    q = ");
-            _cert_write_fmpz(&str, &len, &alloc, st->q);
-            _cert_write(&str, &len, &alloc, "\n    x = ");
-            _cert_write_fmpz(&str, &len, &alloc, st->x);
-            _cert_write(&str, &len, &alloc, "\n    y = ");
-            _cert_write_fmpz(&str, &len, &alloc, st->y);
-            _cert_write(&str, &len, &alloc, "\n");
+            const ecpp_step_struct * s = cert->steps + i;
+
+            _put(b, "[");
+            _put_si(b, i);
+            _put(b, "] n = ");
+            _put_fmpz(b, s->n);
+            _put(b, "\n    D = ");
+            _put_si(b, s->D);
+            _put(b, "\n    a = ");
+            _put_fmpz(b, s->a);
+            _put(b, "\n    b = ");
+            _put_fmpz(b, s->b);
+            _put(b, "\n    m = ");
+            _put_fmpz(b, s->m);
+            _put(b, "\n    q = ");
+            _put_fmpz(b, s->q);
+            _put(b, "\n    x = ");
+            _put_fmpz(b, &s->P->x);
+            _put(b, "\n    y = ");
+            _put_fmpz(b, &s->P->y);
+            _put(b, "\n");
         }
     }
-    return str;
+
+    return b->s;
 }
 
 void
 ecpp_cert_fprint(FILE * file, const ecpp_cert_t cert, int format)
 {
-    char * str = ecpp_cert_get_str(cert, format);
-    fputs(str, file);
-    if (format == ECPP_CERT_FORMAT_PARI)
-        fputc('\n', file);
-    flint_free(str);
+    char * s = ecpp_cert_get_str(cert, format);
+    fputs(s, file);
+    flint_free(s);
 }
 
 void
@@ -203,151 +284,198 @@ ecpp_cert_print(const ecpp_cert_t cert, int format)
     ecpp_cert_fprint(stdout, cert, format);
 }
 
-/* reads the decimal integer at *p (optional sign), advances *p; 0 on failure */
-static int
-_read_int(fmpz_t x, const char ** p)
+/* Parsing: a cursor over the string */
+
+static const char *
+_skip_space(const char * s)
 {
-    const char * q;
-    char * buf;
-    slong l;
-    int ok;
-    while (**p == ' ' || **p == '\n' || **p == '\t' || **p == '\r')
-        (*p)++;
-    q = *p;
-    if (*q == '-' || *q == '+')
-        q++;
-    if (*q < '0' || *q > '9')
-        return 0;
-    while (*q >= '0' && *q <= '9')
-        q++;
-    l = q - *p;
-    buf = flint_malloc(l + 1);
-    memcpy(buf, *p, l);
-    buf[l] = '\0';
-    ok = (fmpz_set_str(x, buf, 10) == 0);
-    flint_free(buf);
-    *p = q;
-    return ok;
+    while (*s != '\0' && isspace((unsigned char) *s))
+        s++;
+    return s;
 }
 
-/* skips whitespace and the expected character; 0 if absent */
-static int
-_expect(const char ** p, char c)
+/* expect the literal t (after optional white space) */
+static const char *
+_expect(const char * s, const char * t)
 {
-    while (**p == ' ' || **p == '\n' || **p == '\t' || **p == '\r')
-        (*p)++;
-    if (**p != c)
-        return 0;
-    (*p)++;
-    return 1;
+    size_t l = strlen(t);
+
+    if (s == NULL)
+        return NULL;
+    s = _skip_space(s);
+    if (strncmp(s, t, l) != 0)
+        return NULL;
+    return s + l;
+}
+
+/* an optionally signed decimal integer (after optional white space) */
+static const char *
+_read_fmpz(fmpz_t x, const char * s)
+{
+    const char * u;
+    char * t;
+    size_t l;
+    int ok;
+
+    if (s == NULL)
+        return NULL;
+    s = _skip_space(s);
+    u = s;
+    if (*u == '-')
+        u++;
+    if (!isdigit((unsigned char) *u))
+        return NULL;
+    while (isdigit((unsigned char) *u))
+        u++;
+
+    l = u - s;
+    t = flint_malloc(l + 1);
+    memcpy(t, s, l);
+    t[l] = '\0';
+    ok = (fmpz_set_str(x, t, 10) == 0);
+    flint_free(t);
+
+    return ok ? u : NULL;
+}
+
+static const char *
+_read_flint(ecpp_cert_t cert, const char * s)
+{
+    fmpz_t x;
+    slong len, i;
+
+    fmpz_init(x);
+
+    s = _expect(s, "ecpp certificate,");
+    s = _read_fmpz(x, s);
+    s = _expect(s, "steps");
+    if (s == NULL || fmpz_sgn(x) < 0 || !fmpz_fits_si(x))
+    {
+        s = NULL;
+        goto cleanup;
+    }
+    len = fmpz_get_si(x);
+
+    for (i = 0; i < len && s != NULL; i++)
+    {
+        ecpp_step_struct * st = ecpp_cert_push(cert);
+
+        s = _expect(s, "[");
+        s = _read_fmpz(x, s);
+        s = _expect(s, "]");
+        if (s == NULL || fmpz_cmp_si(x, i) != 0)
+        {
+            s = NULL;
+            break;
+        }
+
+        s = _read_fmpz(st->n, _expect(_expect(s, "n"), "="));
+        s = _read_fmpz(x, _expect(_expect(s, "D"), "="));
+        if (s == NULL || !fmpz_fits_si(x))
+        {
+            s = NULL;
+            break;
+        }
+        st->D = fmpz_get_si(x);
+        s = _read_fmpz(st->a, _expect(_expect(s, "a"), "="));
+        s = _read_fmpz(st->b, _expect(_expect(s, "b"), "="));
+        s = _read_fmpz(st->m, _expect(_expect(s, "m"), "="));
+        s = _read_fmpz(st->q, _expect(_expect(s, "q"), "="));
+        s = _read_fmpz(&st->P->x, _expect(_expect(s, "x"), "="));
+        s = _read_fmpz(&st->P->y, _expect(_expect(s, "y"), "="));
+        st->P->zero = 0;
+    }
+
+cleanup:
+    fmpz_clear(x);
+    return s;
+}
+
+static const char *
+_read_pari(ecpp_cert_t cert, const char * s)
+{
+    fmpz_t t, k, u;
+    int first = 1;
+
+    fmpz_init(t);
+    fmpz_init(k);
+    fmpz_init(u);
+
+    s = _expect(s, "[");
+
+    while (s != NULL)
+    {
+        ecpp_step_struct * st;
+        const char * r = _expect(s, "]");
+
+        if (r != NULL)
+        {
+            s = r;
+            break;
+        }
+
+        if (!first)
+            s = _expect(s, ",");
+        first = 0;
+
+        st = ecpp_cert_push(cert);
+        s = _read_fmpz(st->n, _expect(s, "["));
+        s = _read_fmpz(t, _expect(s, ","));
+        s = _read_fmpz(k, _expect(s, ","));
+        s = _read_fmpz(st->a, _expect(s, ","));
+        s = _read_fmpz(&st->P->x, _expect(_expect(s, ","), "["));
+        s = _read_fmpz(&st->P->y, _expect(s, ","));
+        s = _expect(_expect(s, "]"), "]");
+        if (s == NULL || fmpz_sgn(k) <= 0 || fmpz_sgn(st->n) <= 0)
+        {
+            s = NULL;
+            break;
+        }
+
+        /* m = n + 1 - t, q = m / k, b = y^2 - x^3 - a x mod n */
+        fmpz_add_ui(st->m, st->n, 1);
+        fmpz_sub(st->m, st->m, t);
+        fmpz_fdiv_qr(st->q, u, st->m, k);
+        if (!fmpz_is_zero(u))
+        {
+            s = NULL;
+            break;
+        }
+
+        fmpz_mul(u, &st->P->x, &st->P->x);
+        fmpz_add(u, u, st->a);
+        fmpz_mul(u, u, &st->P->x);
+        fmpz_mul(t, &st->P->y, &st->P->y);
+        fmpz_sub(u, t, u);
+        fmpz_mod(st->b, u, st->n);
+        st->D = 0;
+        st->P->zero = 0;
+    }
+
+    fmpz_clear(t);
+    fmpz_clear(k);
+    fmpz_clear(u);
+    return s;
 }
 
 int
 ecpp_cert_set_str(ecpp_cert_t cert, const char * str)
 {
-    const char * p = str;
-    int ok = 1;
+    const char * s;
 
-    cert->num = 0;
-    while (*p == ' ' || *p == '\n' || *p == '\t' || *p == '\r')
-        p++;
+    ecpp_cert_reset(cert);
 
-    if (*p == '[')
-    {
-        /* PARI/GP: [[N, t, s, a, [x, y]], ...] */
-        fmpz_t t, s, u;
-        fmpz_mod_ctx_t ctx;
-        fmpz_init(t); fmpz_init(s); fmpz_init(u);
-        p++;
-        while (ok)
-        {
-            ecpp_step_struct * st;
-            while (*p == ' ' || *p == '\n' || *p == '\t' || *p == '\r')
-                p++;
-            if (*p == ']')
-            {
-                p++;
-                break;
-            }
-            if (cert->num > 0 && !_expect(&p, ','))
-            {
-                ok = 0;
-                break;
-            }
-            if (!_expect(&p, '['))
-            {
-                ok = 0;
-                break;
-            }
-            st = ecpp_cert_push(cert);
-            ok = _read_int(st->n, &p) && _expect(&p, ',') && _read_int(t, &p) && _expect(&p, ',')
-              && _read_int(s, &p) && _expect(&p, ',') && _read_int(st->a, &p) && _expect(&p, ',')
-              && _expect(&p, '[') && _read_int(st->x, &p) && _expect(&p, ',') && _read_int(st->y, &p)
-              && _expect(&p, ']') && _expect(&p, ']');
-            if (!ok || fmpz_cmp_ui(st->n, 3) < 0 || fmpz_sgn(s) <= 0)
-            {
-                ok = 0;
-                break;
-            }
-            /* m = n + 1 - t, q = m / s (must be exact), b = y^2 - x^3 - a x */
-            fmpz_add_ui(st->m, st->n, 1);
-            fmpz_sub(st->m, st->m, t);
-            fmpz_fdiv_qr(st->q, u, st->m, s);
-            if (!fmpz_is_zero(u))
-            {
-                ok = 0;
-                break;
-            }
-            fmpz_mod_ctx_init(ctx, st->n);
-            fmpz_mod_set_fmpz(st->a, st->a, ctx);
-            fmpz_mod_set_fmpz(st->x, st->x, ctx);
-            fmpz_mod_set_fmpz(st->y, st->y, ctx);
-            fmpz_mod_mul(u, st->x, st->x, ctx);
-            fmpz_mod_mul(u, u, st->x, ctx);         /* x^3 */
-            fmpz_mod_mul(st->b, st->y, st->y, ctx);
-            fmpz_mod_sub(st->b, st->b, u, ctx);
-            fmpz_mod_mul(u, st->a, st->x, ctx);
-            fmpz_mod_sub(st->b, st->b, u, ctx);
-            fmpz_mod_ctx_clear(ctx);
-            st->D = 0;                              /* not part of the format */
-        }
-        fmpz_clear(t); fmpz_clear(s); fmpz_clear(u);
-    }
+    s = _skip_space(str);
+    if (*s == '[')
+        s = _read_pari(cert, s);
     else
-    {
-        /* FLINT: "ecpp certificate, k steps" then the labelled steps */
-        const char * labels[8] = {"n =", "D =", "a =", "b =", "m =", "q =", "x =", "y ="};
-        fmpz_t Dz;
-        fmpz_init(Dz);
-        p = strstr(p, "[0]");
-        while (ok && p != NULL)
-        {
-            ecpp_step_struct * st = ecpp_cert_push(cert);
-            fmpz * fields[8] = {st->n, Dz, st->a, st->b, st->m, st->q, st->x, st->y};
-            slong f;
-            for (f = 0; f < 8 && ok; f++)
-            {
-                const char * q = strstr(p, labels[f]);
-                if (q == NULL)
-                {
-                    ok = 0;
-                    break;
-                }
-                q += 3;
-                ok = _read_int(fields[f], &q);
-                p = q;
-            }
-            if (ok)
-                st->D = fmpz_get_si(Dz);
-            p = strstr(p, "\n[");
-        }
-        fmpz_clear(Dz);
-    }
+        s = _read_flint(cert, s);
 
-    if (!ok || cert->num == 0)
+    if (s == NULL || *_skip_space(s) != '\0')
     {
-        cert->num = 0;
+        ecpp_cert_reset(cert);
         return 0;
     }
+
     return 1;
 }

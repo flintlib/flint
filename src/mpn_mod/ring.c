@@ -504,6 +504,14 @@ mpn_mod_mul(nn_ptr res, nn_srcptr x, nn_srcptr y, gr_ctx_t ctx)
     {
         flint_mpn_mulmod_preinvn_2(res, x, y, MPN_MOD_CTX_MODULUS_NORMED(ctx), MPN_MOD_CTX_MODULUS_PREINV(ctx), MPN_MOD_CTX_NORM(ctx));
     }
+    else if (n == 3)
+    {
+        flint_mpn_mulmod_preinvn_3(res, x, y, MPN_MOD_CTX_MODULUS_NORMED(ctx), MPN_MOD_CTX_MODULUS_PREINV(ctx), MPN_MOD_CTX_NORM(ctx));
+    }
+    else if (n == 4)
+    {
+        flint_mpn_mulmod_preinvn_4(res, x, y, MPN_MOD_CTX_MODULUS_NORMED(ctx), MPN_MOD_CTX_MODULUS_PREINV(ctx), MPN_MOD_CTX_NORM(ctx));
+    }
     else
     {
         ulong t[5 * MPN_MOD_MAX_LIMBS];

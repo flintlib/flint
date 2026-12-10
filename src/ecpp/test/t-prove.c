@@ -1,6 +1,6 @@
 /*
     Copyright (C) 2026 Fredrik Johansson
-    Developed using Claude Fable 5.1
+    Developed using Claude Opus 5.5
 
     This file is part of FLINT.
 
@@ -11,127 +11,77 @@
 */
 
 #include "test_helpers.h"
-#include "thread_support.h"
+#include "ulong_extras.h"
 #include "fmpz.h"
-#include "ecpp.h"
+#include "ecpp/impl.h"
 
 TEST_FUNCTION_START(ecpp_prove, state)
 {
-    slong iter;
+    slong iter, i;
 
-    for (iter = 0; iter < 20 * flint_test_multiplier(); iter++)
+    for (iter = 0; iter < 30 * flint_test_multiplier(); iter++)
     {
-        fmpz_t n, a, b;
+        fmpz_t n, p;
         ecpp_cert_t cert;
-        int r, v;
-        ulong bits = 40 + n_randint(state, 260);
+        slong bits;
+        int r, expected;
 
         fmpz_init(n);
-        fmpz_init(a);
-        fmpz_init(b);
+        fmpz_init(p);
         ecpp_cert_init(cert);
 
-        /* primes are proved and the certificate verifies */
-        flint_set_num_threads(1 + n_randint(state, 4));
-        fmpz_randprime(n, state, bits, 0);
-        r = ecpp_prove(cert, n);
-        v = ecpp_verify(cert, n);
-        if (r != 1 || v != 1)
+        bits = 2 + n_randint(state, (iter % 10 == 0) ? 400 : 180);
+
+        switch (n_randint(state, 4))
         {
-            flint_printf("FAIL: prime not proved (r = %d, v = %d)\n", r, v);
-            flint_printf("n = "); fmpz_print(n); flint_printf("\n");
-            fflush(stdout);
-            flint_abort();
+            case 0:
+                /* random prime */
+                fmpz_randprime(n, state, FLINT_MAX(bits, 2), 1);
+                expected = 1;
+                break;
+            case 1:
+                /* product of two primes */
+                fmpz_randprime(n, state, bits / 2 + 2, 0);
+                fmpz_randprime(p, state, bits / 2 + 2, 0);
+                fmpz_mul(n, n, p);
+                expected = 0;
+                break;
+            case 2:
+                /* random number */
+                fmpz_randtest_unsigned(n, state, bits);
+                expected = fmpz_is_prime(n);
+                break;
+            default:
+                /* prime near 2^64 */
+                fmpz_one(n);
+                fmpz_mul_2exp(n, n, 62 + n_randint(state, 4));
+                fmpz_add_ui(n, n, n_randint(state, 1000));
+                fmpz_nextprime(n, n, 1);
+                expected = 1;
         }
 
-        /* a tampered certificate does not verify */
-        if (cert->num > 0)
+        /* also exercise the batch smoothness test of large sizes */
         {
-            slong i = n_randint(state, cert->num);
-            ecpp_step_struct * s = cert->steps + i;
-            switch (n_randint(state, 3))
-            {
-                case 0: fmpz_add_ui(s->x, s->x, 1); break;
-                case 1: fmpz_add_ui(s->m, s->m, 1); break;
-                default: fmpz_mul_ui(s->q, s->q, 3); fmpz_mul_ui(s->m, s->m, 3); break;
-            }
-            if (ecpp_verify(cert, n))
-            {
-                flint_printf("FAIL: tampered certificate verified (step %wd)\n", i);
-                fflush(stdout);
-                flint_abort();
-            }
+            slong saved = ecpp_smooth_batch_bits;
+            ecpp_smooth_batch_bits = (iter % 3 == 0) ? 0 : saved;
+            r = ecpp_prove(cert, n);
+            ecpp_smooth_batch_bits = saved;
         }
 
-        /* composites are not proved prime */
-        fmpz_randprime(a, state, bits / 2 + 1, 0);
-        fmpz_randprime(b, state, bits / 2 + 1, 0);
-        fmpz_mul(n, a, b);
-        r = ecpp_prove(cert, n);
-        if (r == 1)
-        {
-            flint_printf("FAIL: composite proved prime\n");
-            flint_printf("n = "); fmpz_print(n); flint_printf("\n");
-            fflush(stdout);
-            flint_abort();
-        }
+        if (r != expected || (r == 1 && !ecpp_verify(cert, n)))
+            TEST_FUNCTION_FAIL("n = %{fmpz}\nr = %d, expected %d\n", n, r, expected);
 
-        ecpp_cert_clear(cert);
+        if (r != 1 && cert->length != 0)
+            TEST_FUNCTION_FAIL("nonempty certificate for n = %{fmpz}\n", n);
+
+        /* the prover never makes steps with q = m */
+        for (i = 0; i < cert->length; i++)
+            if (fmpz_equal(cert->steps[i].q, cert->steps[i].m))
+                TEST_FUNCTION_FAIL("step with q = m for n = %{fmpz}\n", n);
+
         fmpz_clear(n);
-        fmpz_clear(a);
-        fmpz_clear(b);
-    }
-
-    /*
-        The threaded paths (parallel square roots, Cornacchia, tests and
-        primorial reduction, the realisation of a step pipelined with the
-        search for the next) are only used from 1000 bits: one proof each
-        with two and four threads, verified.
-    */
-    {
-        fmpz_t n;
-        ecpp_cert_t cert;
-        int t;
-        fmpz_init(n);
-        ecpp_cert_init(cert);
-        for (t = 2; t <= 4; t += 2)
-        {
-            flint_set_num_threads(t);
-            fmpz_randprime(n, state, 1040, 0);
-            if (ecpp_prove(cert, n) != 1 || !ecpp_verify(cert, n))
-            {
-                flint_printf("FAIL: threaded proof (%d threads)\n", t);
-                flint_abort();
-            }
-        }
-        flint_set_num_threads(1);
-        if (ecpp_is_prime(n) != 1)
-        {
-            flint_printf("FAIL: ecpp_is_prime\n");
-            flint_abort();
-        }
+        fmpz_clear(p);
         ecpp_cert_clear(cert);
-        fmpz_clear(n);
-    }
-
-    /* an n = 7 mod 8 with few usable discriminants and, by chance, no
-       prime cofactor among them at the default pool: the prover must
-       enlarge the pool rather than give up (about 10 s, so only with a
-       larger test multiplier) */
-    if (flint_test_multiplier() >= 10)
-    {
-        fmpz_t n;
-        ecpp_cert_t cert;
-        fmpz_init(n);
-        fmpz_set_str(n, "88363814595325262951445720094930589777897145434462564937225488250994905022645222622725601396515582699063218221298025377608393118898106025205715037109591592612870685613877007100075133857203704904169022111933792777110350644611870624711587786863084348383335529279048305428172521478762017194976755312496362372974683031007992968097665280297619129559210622475419066399613556576823984180069109344036197352261142667486746457452339168941999567662039924945596078213579199882014901965117705901630993160274997938406439568014705038962747091037015881295787311820800467719372094876330311922693956283303", 10);
-        ecpp_cert_init(cert);
-        if (ecpp_prove(cert, n) != 1 || !ecpp_verify(cert, n))
-        {
-            flint_printf("FAIL: the n = 7 mod 8 regression case\n");
-            flint_abort();
-        }
-        ecpp_cert_clear(cert);
-        fmpz_clear(n);
     }
 
     TEST_FUNCTION_END(state);

@@ -1,6 +1,6 @@
 /*
     Copyright (C) 2026 Fredrik Johansson
-    Developed using Claude Fable 5.1
+    Developed using Claude Opus 5.5
 
     This file is part of FLINT.
 
@@ -10,85 +10,59 @@
     (at your option) any later version.  See <https://www.gnu.org/licenses/>.
 */
 
-#include <math.h>
 #include "test_helpers.h"
+#include "ulong_extras.h"
 #include "fmpz.h"
-#include "ecpp.h"
+#include "ecpp/impl.h"
 
 TEST_FUNCTION_START(ecpp_cornacchia, state)
 {
     slong iter;
 
-    for (iter = 0; iter < 200 * flint_test_multiplier(); iter++)
+    for (iter = 0; iter < 500 * flint_test_multiplier(); iter++)
     {
-        fmpz_t n, D, sqrtD, t, v, u;
-        slong Dv;
-        int r;
+        fmpz_t N, t, v, t2, v2, s, x;
+        ecpp_sqrt_ctx_t ctx;
+        slong D;
 
-        fmpz_init(n); fmpz_init(D); fmpz_init(sqrtD);
-        fmpz_init(t); fmpz_init(v); fmpz_init(u);
+        fmpz_init(N); fmpz_init(t); fmpz_init(v); fmpz_init(t2);
+        fmpz_init(v2); fmpz_init(s); fmpz_init(x);
 
-        /* random prime and small discriminant with (D/n) = 1 */
-        fmpz_randprime(n, state, 10 + n_randint(state, 300), 0);
-        do
+        /* N = (t^2 + |D| v^2) / 4 prime */
+        while (1)
         {
-            Dv = -(slong) (3 + n_randint(state, 2000));
-            if ((-Dv) % 4 != 3 && (-Dv) % 4 != 0)
+            D = -(slong) (3 + n_randint(state, 5000));
+            if (((-D) & 3) == 1 || ((-D) & 3) == 2)
                 continue;
-            fmpz_set_si(D, Dv);
-            fmpz_mod(D, D, n);
-        } while (fmpz_jacobi(D, n) != 1);
-
-        if (!fmpz_sqrtmod(sqrtD, D, n))
-            flint_abort();
-
-        r = ecpp_cornacchia(t, v, n, Dv, sqrtD);
-
-        if (r)
-        {
-            /* t^2 + |D| v^2 = 4n */
-            fmpz_mul(u, t, t);
-            fmpz_mul(v, v, v);
-            fmpz_mul_si(v, v, -Dv);
-            fmpz_add(u, u, v);
-            fmpz_mul_2exp(t, n, 2);
-            if (!fmpz_equal(u, t))
-            {
-                flint_printf("FAIL: t^2 + |D| v^2 != 4n\n");
-                flint_printf("n = "); fmpz_print(n); flint_printf(" D = %wd\n", Dv);
-                fflush(stdout);
-                flint_abort();
-            }
-        }
-        else
-        {
-            /* verify there is really no solution by brute force for small n */
-            if (fmpz_bits(n) <= 20)
-            {
-                slong nn = fmpz_get_si(n), tt, found = 0;
-                for (tt = 0; tt * tt <= 4 * nn; tt++)
-                {
-                    slong rem = 4 * nn - tt * tt;
-                    if (rem % (-Dv) == 0)
-                    {
-                        slong vv = rem / (-Dv), sq = (slong) sqrt((double) vv);
-                        while (sq * sq < vv) sq++;
-                        while (sq * sq > vv) sq--;
-                        if (sq * sq == vv)
-                            found = 1;
-                    }
-                }
-                if (found)
-                {
-                    flint_printf("FAIL: missed a solution, n = %wd D = %wd\n", nn, Dv);
-                    fflush(stdout);
-                    flint_abort();
-                }
-            }
+            fmpz_randtest_unsigned(t, state, 1 + n_randint(state, 150));
+            fmpz_randtest_unsigned(v, state, 1 + n_randint(state, 150));
+            fmpz_mul(N, v, v);
+            fmpz_mul_ui(N, N, -D);
+            fmpz_addmul(N, t, t);
+            if (fmpz_fdiv_ui(N, 4) != 0)
+                continue;
+            fmpz_fdiv_q_2exp(N, N, 2);
+            if (fmpz_cmp_ui(N, (ulong) (-D)) > 0 && fmpz_is_prime(N))
+                break;
         }
 
-        fmpz_clear(n); fmpz_clear(D); fmpz_clear(sqrtD);
-        fmpz_clear(t); fmpz_clear(v); fmpz_clear(u);
+        ecpp_sqrt_ctx_init(ctx, N);
+        if (ecpp_sqrt_si(s, D, ctx) != 1)
+            TEST_FUNCTION_FAIL("sqrt failed: N = %{fmpz}, D = %wd\n", N, D);
+
+        if (!ecpp_solve_norm_equation(t2, v2, N, D, s))
+            TEST_FUNCTION_FAIL("no solution: N = %{fmpz}, D = %wd\n", N, D);
+
+        fmpz_mul(x, v2, v2);
+        fmpz_mul_ui(x, x, -D);
+        fmpz_addmul(x, t2, t2);
+        fmpz_fdiv_q_2exp(x, x, 2);
+        if (!fmpz_equal(x, N))
+            TEST_FUNCTION_FAIL("wrong solution: N = %{fmpz}, D = %wd\n", N, D);
+
+        ecpp_sqrt_ctx_clear(ctx);
+        fmpz_clear(N); fmpz_clear(t); fmpz_clear(v); fmpz_clear(t2);
+        fmpz_clear(v2); fmpz_clear(s); fmpz_clear(x);
     }
 
     TEST_FUNCTION_END(state);

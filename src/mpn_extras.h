@@ -287,6 +287,12 @@ flint_mpn_signed_div2(mp_ptr res, mp_srcptr x, mp_size_t n)
 void flint_mpn_mulmod_preinvn_2(mp_ptr r,
         mp_srcptr a, mp_srcptr b,
         mp_srcptr d, mp_srcptr dinv, ulong norm);
+void flint_mpn_mulmod_preinvn_3(mp_ptr r,
+        mp_srcptr a, mp_srcptr b,
+        mp_srcptr d, mp_srcptr dinv, ulong norm);
+void flint_mpn_mulmod_preinvn_4(mp_ptr r,
+        mp_srcptr a, mp_srcptr b,
+        mp_srcptr d, mp_srcptr dinv, ulong norm);
 
 char * flint_mpn_get_str(char * res, int base, mp_srcptr x, mp_size_t xn, int negative);
 

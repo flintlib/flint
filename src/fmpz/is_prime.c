@@ -19,19 +19,24 @@
 #include "ecpp.h"
 
 /*
-    ECPP versus APRCL for the final proof: single-threaded, ECPP is the
-    faster from about 250 bits on (means over random primes); APRCL parallelises better (its
-    Jacobi sums are independent), ECPP's chain is largely serial, so the
-    crossover moves up with the number of threads (measured on random
-    primes: 250 bits with one thread, 550 with two, 1000 with three, 2000
-    with four).
+    ECPP versus APRCL for the final proof: with one or two threads, ECPP is
+    the faster at every size beyond the reach of the certified Miller-Rabin
+    test of n_ll_is_prime (which covers all n < 2^81 and the 82-bit n below
+    3.3 * 10^24, so that ECPP is used for every 82-bit n it does not
+    certify): by 1.6x at 96 bits and 2x at 400 bits with one thread, and
+    still by 1.05-1.35x with two (means over random primes). With 32-bit
+    limbs, n_ll_is_prime decides every two-limb n (n < 2^64), and ECPP is
+    faster than APRCL for all larger n (2-3x at 65 to 81 bits). APRCL parallelises better (its Jacobi sums are independent),
+    while in ECPP only the probable prime tests of the down-run and the
+    up-run run in parallel, so the crossover moves up with more threads
+    (the values for three or more threads were measured with an earlier
+    version of ECPP and are probably conservative).
 */
 static slong
 _fmpz_is_prime_ecpp_bits(void)
 {
     slong t = flint_get_num_available_threads();
-    if (t <= 1) return 250;
-    if (t == 2) return 550;
+    if (t <= 2) return (FLINT_BITS == 64) ? 82 : 65;
     if (t == 3) return 1000;
     if (t == 4) return 2000;
     if (t <= 8) return 8000;
@@ -60,7 +65,7 @@ static int _fmpz_is_prime(const fmpz_t n, int proved)
    const double * pinv;
 
    fmpz_t F1, Fsqr, Fcub, R;
-   int res = -1;
+   int res = -1, ecpp_mode;
 
     if (!COEFF_IS_MPZ(*n))
     {
@@ -90,12 +95,12 @@ static int _fmpz_is_prime(const fmpz_t n, int proved)
       if (d[0] % 2 == 0)
           return 0;
 
-      if (size == 2 && FLINT_BITS == 64)
+      if (size == 2)
       {
          /* n_ll_is_prime does trial division, a base-2 sprp test, and may
-            additionally be able to certify some inputs. Currently the
-            certifications in n_ll_is_prime are faster than a Lucas test,
-            so use it even when !proved. */
+            additionally be able to certify some inputs (all of them with
+            32-bit limbs). Currently the certifications in n_ll_is_prime
+            are faster than a Lucas test, so use it even when !proved. */
          res = n_ll_is_prime(d[1], d[0]);
          if (res != -1)
             return res;
@@ -127,22 +132,37 @@ static int _fmpz_is_prime(const fmpz_t n, int proved)
    logd = fmpz_dlog(n);
    limit = (ulong) (logd*logd*logd/100.0) + 20;
 
-   /* Below about 260 bits, a 10x larger trial factor base measurably
-      increases the fraction of inputs proven by the n +- 1 tests alone
-      (for instance from 43% to 69% of random 96-bit primes) while the
-      scan remains far cheaper than the APRCL fallback it avoids, for
-      10-15% faster average proving times at 96-128 bits. Above that
-      size the n +- 1 route essentially never completes for random
-      inputs and a larger factor base is pure overhead. */
-   if (logd < 180.0)
+   ecpp_mode = ((slong) fmpz_bits(n) >= _fmpz_is_prime_ecpp_bits());
+
+   if (ecpp_mode)
+   {
+      /* The proof will be done by ECPP, which is cheaper on average than
+         attempting the n +- 1 tests first (1.4 against 3.7 million
+         instructions at 96 bits, 3.5 against 8.8 million at 128 bits,
+         for random primes). Only numbers of special form, for which
+         the primes below 100 already give F1 > sqrt(n) with F1 | n - 1
+         (such as k 2^e + 1 with k < 2^e), are proved by the Pocklington
+         test (see the feasibility check below). */
+      limit = 100;
+   }
+   else if (logd < 180.0)
+   {
+      /* Below about 260 bits, a 10x larger trial factor base measurably
+         increases the fraction of inputs proven by the n +- 1 tests alone
+         (for instance from 43% to 69% of random 96-bit primes) while the
+         scan remains far cheaper than the APRCL fallback it avoids, for
+         10-15% faster average proving times at 96-128 bits. Above that
+         size the n +- 1 route essentially never completes for random
+         inputs and a larger factor base is pure overhead. */
       limit *= 10;
+   }
 
    fmpz_init(F1);
    fmpz_init(R);
    fmpz_init(Fsqr);
    fmpz_init(Fcub);
 
-   for (l = 0; l < 4 && res == -1; l++, limit *= 10)
+   for (l = 0; l < (ecpp_mode ? 1 : 4) && res == -1; l++, limit *= 10)
    {
       num_pm1 = num_pp1 = 0;
 
@@ -207,6 +227,25 @@ static int _fmpz_is_prime(const fmpz_t n, int proved)
 
          fmpz_set_ui(Fc, 1);
 
+         if (ecpp_mode)
+         {
+            /* only the Pocklington test with F1 > sqrt(n) (numbers such
+               as k 2^e + 1): for anything weaker, the Morrison and
+               Brillhart-Lehmer-Selfridge tests and the recursive proofs
+               of cofactors cost more than ECPP (on average several times
+               more at 40 bits with 32-bit limbs) */
+            fmpz_sub_ui(Rc, n, 1);
+            for (i = 0; i < num_pm1; i++)
+            {
+               fmpz_set_ui(t, pm1[i]);
+               fmpz_pow_ui(t, t, fmpz_remove(Rc, Rc, t));
+               fmpz_mul(Fc, Fc, t);
+            }
+            fmpz_mul(t, Fc, Fc);
+            feasible = (fmpz_cmp(t, n) > 0);
+            side = 2;
+         }
+         else
          for (side = 0; side < 2 && !feasible; side++)
          {
             ulong * pf = (side == 0) ? pm1 : pp1;
@@ -228,11 +267,11 @@ static int _fmpz_is_prime(const fmpz_t n, int proved)
             }
 
             /* prime cofactor makes n -+ 1 fully factorable */
-            if (fmpz_is_one(Rc) || fmpz_is_strong_probabprime(Rc, &base2))
+            if (fmpz_is_one(Rc) || (!ecpp_mode && fmpz_is_strong_probabprime(Rc, &base2)))
                feasible = 1;
          }
 
-         if (!feasible)
+         if (!feasible && !ecpp_mode)
          {
             /* both 2-parts were included, so lcm(F1, F2) >= Fc / 2 */
             fmpz_tdiv_q_2exp(Fc, Fc, 1);
@@ -410,6 +449,10 @@ static int _fmpz_is_prime(const fmpz_t n, int proved)
       _nmod_vec_clear(pp1);
 
    }
+
+   /* the n +- 1 tests with the small factor base were inconclusive */
+   if (res < 0 && ecpp_mode)
+      res = _fmpz_is_prime_proof(n);
 
    /* aprcl_is_prime() actually throws, but it does not hurt to have
       this fallback here */
