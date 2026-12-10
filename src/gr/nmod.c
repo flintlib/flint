@@ -1347,15 +1347,52 @@ _gr_nmod_poly_divexact(nn_ptr Q, nn_srcptr A, slong lenA, nn_srcptr B, slong len
 }
 
 /* basecase -> Newton cutoffs */
-/* todo: better unbalanced tuning */
+/* todo for builds without fft-small: short-operand cutoffs that grow with n */
+
+/* With fft_small, the cutoffs of the series are set for ranges of the bit
+   size of the modulus, where the short products change algorithm: up to
+   26, 27-30, 31-32, 33-50, 51-52 and 53-64 bits; one set with AVX512-IFMA,
+   whose short products are faster, one for the other processors. Without
+   fft_small, for each bit size.
+
+   On operands of length flen much smaller than n, the algorithms in
+   O(n flen) (the basecase, Miller's recurrence) beat Newton's iteration up
+   to a length that grows with n, as Newton's iteration costs about a
+   product of length n: with fft_small, that length is
+   min(t[2], max(t[0], n >> t[1])) for the row t of a table of triples. */
+#if FLINT_HAVE_FFT_SMALL
+static int
+_nmod_series_bits_range(slong bits)
+{
+    return (bits <= 26) ? 0 : (bits <= 30) ? 1 : (bits <= 32) ? 2
+         : (bits <= 50) ? 3 : (bits <= 52) ? 4 : 5;
+}
+
+static slong
+_nmod_series_short_len(const short * t, slong n)
+{
+    return FLINT_MIN((slong) t[2], FLINT_MAX((slong) t[0], n >> t[1]));
+}
+
+# define SERIES_CUTOFF(tab, bits) ((slong) (tab)[_nmod_series_bits_range(bits)])
+# define SERIES_SHORT_LEN(tab, bits, n) \
+    _nmod_series_short_len((tab)[_nmod_series_bits_range(bits)], (n))
+/* Miller's recurrence is not used below 19 bits, where Newton's iteration is faster */
+# define SERIES_MILLER_LEN(tab, bits, n) \
+    (((bits) <= 18) ? 0 : SERIES_SHORT_LEN(tab, bits, n))
+#else
+# define SERIES_CUTOFF(tab, bits) ((slong) (tab)[(bits) - 1])
+# define SERIES_SHORT_LEN(tab, bits, n) ((slong) (tab)[(bits) - 1])
+# define SERIES_MILLER_LEN(tab, bits, n) ((slong) (tab)[(bits) - 1])
+#endif
 
 #if FLINT_HAVE_FFT_SMALL
 
-static const short inv_series_cutoff_tab[64] = {36, 37, 40, 44, 42, 46, 50, 81, 97,
-  106, 133, 152, 292, 279, 279, 191, 191, 191, 191, 200, 191, 407, 388, 407, 407,
-  407, 407, 407, 266, 292, 292, 292, 231, 242, 279, 279, 292, 292, 279, 292,
-  292, 279, 292, 292, 292, 370, 370, 370, 370, 370, 370, 388, 407, 448,
-  427, 407, 427, 427, 427, 427, 388, 370, 370, 353, };
+#if NMOD_POLY_HAVE_IFMA
+static const short inv_series_cutoff_tab[6] = {16, 24, 16, 24, 24, 32};
+#else
+static const short inv_series_cutoff_tab[6] = {32, 24, 64, 64, 96, 96};
+#endif
 
 #else
 
@@ -1389,11 +1426,8 @@ _gr_nmod_poly_inv_series_basecase(ulong * res,
    flen is smaller than this */
 #if FLINT_HAVE_FFT_SMALL
 
-static const short inv_series_short_cutoff_tab[64] = {
-    2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 138,
-    141, 141, 141, 141, 141, 141, 101, 97, 46, 40, 39, 39, 39, 48, 48, 48,
-    49, 51, 51, 51, 52, 52, 52, 64, 66, 67, 72, 75, 76, 83, 83, 85, 87, 87,
-    87, 87, 85, 85, 77, 76, 77 };
+static const short inv_series_short_cutoff_tab[6][3] = {
+    {3, 0, 3}, {3, 0, 3}, {3, 0, 3}, {3, 0, 3}, {3, 0, 3}, {3, 0, 3}};
 
 #else
 
@@ -1414,9 +1448,10 @@ _gr_nmod_poly_inv_series(ulong * res,
     flen = FLINT_MIN(flen, n);
 
     bits = NMOD_BITS(NMOD_CTX(ctx));
-    cutoff = inv_series_cutoff_tab[bits - 1];
+    cutoff = SERIES_CUTOFF(inv_series_cutoff_tab, bits);
 
-    if (n < cutoff || flen < inv_series_short_cutoff_tab[bits - 1])
+    if (n < cutoff
+        || flen < SERIES_SHORT_LEN(inv_series_short_cutoff_tab, bits, n))
         return _gr_poly_inv_series_basecase(res, f, flen, n, ctx);
     else
         return _gr_poly_inv_series_newton(res, f, flen, n, cutoff, ctx);
@@ -1442,11 +1477,11 @@ _gr_nmod_poly_div_series_basecase(ulong * res,
 
 #if FLINT_HAVE_FFT_SMALL
 
-static const short div_series_cutoff_tab[64] = {
-  85, 81, 85, 89, 106, 145, 166, 182, 210, 337, 321, 321, 306, 321, 321, 306, 321, 321,
-  321, 306, 626, 597, 597, 597, 597, 597, 597, 597, 370, 388, 388, 407, 321, 321, 321,
-  321, 321, 337, 321, 337, 321, 321, 337, 321, 337, 427, 427, 448, 427, 427, 448, 448,
-  470, 470, 470, 470, 470, 470, 493, 470, 427, 470, 448, 448, };
+#if NMOD_POLY_HAVE_IFMA
+static const short div_series_cutoff_tab[6] = {24, 24, 24, 32, 32, 32};
+#else
+static const short div_series_cutoff_tab[6] = {32, 24, 32, 256, 512, 512};
+#endif
 
 #else
 
@@ -1463,12 +1498,14 @@ static const short div_series_cutoff_tab[64] = {
    glen is smaller than this */
 #if FLINT_HAVE_FFT_SMALL
 
-static const short div_series_short_cutoff_tab[64] = {
-    5, 5, 20, 28, 38, 38, 41, 31, 39, 39, 32, 48, 55, 55, 58, 62, 65, 67,
-    188, 201, 211, 225, 225, 225, 220, 220, 220, 220, 210, 159, 156, 116,
-    108, 108, 108, 102, 102, 102, 104, 109, 116, 121, 163, 166, 170, 191,
-    195, 195, 195, 195, 195, 195, 200, 183, 187, 187, 187, 187, 191, 191,
-    205, 205, 211, 220 };
+#if NMOD_POLY_HAVE_IFMA
+static const short div_series_short_cutoff_tab[6][3] = {
+    {0, 7, 48}, {0, 5, 192}, {0, 5, 96}, {0, 5, 128}, {0, 5, 96}, {48, 3, 192}};
+#else
+static const short div_series_short_cutoff_tab[6][3] = {
+    {0, 5, 96}, {0, 4, 192}, {192, 0, 192}, {0, 0, 192}, {0, 0, 256},
+    {0, 0, 256}};
+#endif
 
 #else
 
@@ -1491,9 +1528,10 @@ _gr_nmod_poly_div_series(ulong * res,
     glen = FLINT_MIN(glen, n);
 
     bits = NMOD_BITS(NMOD_CTX(ctx));
-    cutoff = div_series_cutoff_tab[bits - 1];
+    cutoff = SERIES_CUTOFF(div_series_cutoff_tab, bits);
 
-    if (n < cutoff || glen < div_series_short_cutoff_tab[bits - 1])
+    if (n < cutoff
+        || glen < SERIES_SHORT_LEN(div_series_short_cutoff_tab, bits, n))
         return _gr_poly_div_series_basecase(res, f, flen, g, glen, n, ctx);
     else
         return _gr_poly_div_series_newton(res, f, flen, g, glen, n, cutoff, ctx);
@@ -1503,12 +1541,11 @@ _gr_nmod_poly_div_series(ulong * res,
 
 #if FLINT_HAVE_FFT_SMALL
 
-static const short rsqrt_series_cutoff_tab[64] = {
-    3, 15, 15, 15, 15, 16, 16, 16, 15, 14, 14, 14, 14, 14, 127, 127, 127,
-    127, 127, 210, 220, 427, 448, 470, 470, 470, 470, 470, 353, 337, 337,
-    166, 152, 152, 152, 210, 210, 220, 220, 220, 220, 220, 220, 220, 220,
-    279, 279, 279, 279, 279, 279, 279, 159, 166, 166, 166, 166, 166, 174,
-    182, 266, 266, 272, 279 };
+#if NMOD_POLY_HAVE_IFMA
+static const short rsqrt_series_cutoff_tab[6] = {16, 16, 24, 24, 16, 24};
+#else
+static const short rsqrt_series_cutoff_tab[6] = {12, 8, 48, 32, 192, 256};
+#endif
 
 #else
 
@@ -1525,17 +1562,18 @@ static const short rsqrt_series_cutoff_tab[64] = {
    is smaller than this, provided that 1, ..., n - 1 are invertible */
 #if FLINT_HAVE_FFT_SMALL
 
-static const short rsqrt_series_miller_cutoff_tab[64] = {
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 40, 73, 86, 112,
-    112, 112, 112, 117, 117, 117, 117, 102, 98, 49, 49, 49, 40, 43, 57, 57,
-    59, 64, 64, 64, 64, 112, 134, 134, 134, 134, 140, 140, 146, 146, 140,
-    146, 146, 146, 146, 153, 153, 175, 175, 153, 164, 175 };
-
-static const short sqrt_series_miller_cutoff_tab[64] = {
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 67, 73, 102, 140,
-    160, 160, 160, 160, 160, 146, 146, 140, 128, 86, 86, 79, 79, 79, 79, 79,
-    86, 86, 102, 117, 117, 128, 140, 160, 167, 167, 175, 183, 183, 183, 192,
-    192, 192, 192, 192, 192, 192, 183, 183, 175, 175, 175 };
+#if NMOD_POLY_HAVE_IFMA
+static const short rsqrt_series_miller_cutoff_tab[6][3] = {
+    {0, 8, 16}, {0, 6, 64}, {0, 6, 32}, {0, 6, 48}, {0, 6, 64}, {0, 3, 128}};
+static const short sqrt_series_miller_cutoff_tab[6][3] = {
+    {0, 6, 64}, {0, 6, 64}, {0, 6, 48}, {0, 6, 48}, {0, 6, 64}, {96, 4, 128}};
+#else
+static const short rsqrt_series_miller_cutoff_tab[6][3] = {
+    {0, 7, 32}, {0, 6, 48}, {0, 2, 64}, {0, 2, 64}, {192, 0, 192},
+    {192, 0, 192}};
+static const short sqrt_series_miller_cutoff_tab[6][3] = {
+    {0, 7, 48}, {0, 6, 48}, {0, 2, 64}, {0, 2, 96}, {0, 2, 192}, {0, 2, 192}};
+#endif
 
 #else
 
@@ -1566,14 +1604,14 @@ _gr_nmod_poly_rsqrt_series(ulong * res,
 
     /* The recurrence costs O(n flen); for flen close to n the O(n^2)
        basecase is faster. */
-    if (flen < rsqrt_series_miller_cutoff_tab[bits - 1] && 2 * flen < n &&
-        NMOD_CTX(ctx).n > (ulong) n)
+    if (flen < SERIES_MILLER_LEN(rsqrt_series_miller_cutoff_tab, bits, n)
+        && 2 * flen < n && NMOD_CTX(ctx).n > (ulong) n)
     {
         if (_gr_poly_rsqrt_series_miller(res, f, flen, n, ctx) == GR_SUCCESS)
             return GR_SUCCESS;
     }
 
-    cutoff = rsqrt_series_cutoff_tab[bits - 1];
+    cutoff = SERIES_CUTOFF(rsqrt_series_cutoff_tab, bits);
 
     if (n < cutoff)
         return _gr_poly_rsqrt_series_basecase(res, f, flen, n, ctx);
@@ -1583,12 +1621,11 @@ _gr_nmod_poly_rsqrt_series(ulong * res,
 
 #if FLINT_HAVE_FFT_SMALL
 
-static const short sqrt_series_cutoff_tab[64] = {
-    32767, 58, 80, 102, 158, 212, 332, 608, 608, 656, 656, 656, 656, 656,
-    656, 656, 656, 656, 656, 656, 1774, 1774, 1774, 1774, 1774, 1774, 1774,
-    1774, 1774, 1774, 1774, 708, 608, 608, 608, 608, 608, 608, 608, 608, 608,
-    608, 608, 608, 608, 891, 891, 891, 891, 891, 891, 891, 962, 962, 962,
-    962, 962, 891, 962, 891, 891, 891, 891, 891 };
+#if NMOD_POLY_HAVE_IFMA
+static const short sqrt_series_cutoff_tab[6] = {48, 48, 48, 48, 48, 96};
+#else
+static const short sqrt_series_cutoff_tab[6] = {128, 128, 768, 768, 1536, 1536};
+#endif
 
 #else
 
@@ -1613,8 +1650,8 @@ _gr_nmod_poly_sqrt_series(ulong * res,
 
     /* The recurrence costs O(n flen); for flen close to n the O(n^2)
        basecase is faster. */
-    if (flen < sqrt_series_miller_cutoff_tab[bits - 1] && 8 * flen < n &&
-        NMOD_CTX(ctx).n > (ulong) n)
+    if (flen < SERIES_MILLER_LEN(sqrt_series_miller_cutoff_tab, bits, n)
+        && 8 * flen < n && NMOD_CTX(ctx).n > (ulong) n)
     {
         if (_gr_poly_sqrt_series_miller(res, f, flen, n, ctx) == GR_SUCCESS)
             return GR_SUCCESS;
@@ -1623,21 +1660,23 @@ _gr_nmod_poly_sqrt_series(ulong * res,
     /* The Newton iteration computes the reciprocal square root with
        the rsqrt cutoff; sqrt_series_cutoff_tab only decides between
        the basecase and Newton at the top level. */
-    if (n < sqrt_series_cutoff_tab[bits - 1])
+    if (n < SERIES_CUTOFF(sqrt_series_cutoff_tab, bits))
         return _gr_poly_sqrt_series_basecase(res, f, flen, n, ctx);
     else
         return _gr_poly_sqrt_series_newton(res, f, flen, n,
-            rsqrt_series_cutoff_tab[bits - 1], ctx);
+            SERIES_CUTOFF(rsqrt_series_cutoff_tab, bits), ctx);
 }
 
 #if FLINT_HAVE_FFT_SMALL
 
-static const short exp_series_mul_cutoff_tab[] = { 470, 470, 470, 470,
-    470, 470, 470, 470, 470, 266, 266, 231, 279, 292, 292, 266, 266,
-    254, 266, 266, 448, 470, 470, 448, 448, 470, 493, 470, 337, 321,
-    427, 321, 292, 292, 292, 292, 292, 292, 279, 292, 292, 292, 279,
-    279, 292, 448, 448, 427, 448, 448, 448, 448, 448, 448, 427, 448,
-    427, 448, 448, 448, 353, 407, 407, 353, };
+/* the basecase for hlen smaller than this, else the basecase with
+   products up to the length of exp_series_newton_cutoff_tab */
+#if NMOD_POLY_HAVE_IFMA
+static const short exp_series_mul_cutoff_tab[6] = {128, 192, 32, 48, 48, 96};
+#else
+static const short exp_series_mul_cutoff_tab[6] = {
+    256, 256, 384, 512, 512, 512};
+#endif
 
 #else
 
@@ -1653,13 +1692,17 @@ static const short exp_series_mul_cutoff_tab[] = {
 
 #if FLINT_HAVE_FFT_SMALL
 
-static const short exp_series_newton_cutoff_tab[64] = { 470, 470, 470,
-    470, 470, 470, 517, 597, 689, 759, 689, 723, 626, 723, 723, 723,
-    723, 723, 723, 723, 1289, 1491, 1353, 1353, 1353, 1353, 1353, 1353,
-    964, 964, 1115, 1115, 835, 876, 876, 919, 876, 919, 919, 876, 919,
-    876, 835, 919, 919, 1228, 1170, 1289, 1228, 1228, 1353, 1353,
-    1353, 1228, 1228, 1228, 1289, 1353, 1228, 1170, 1115, 1115, 1170,
-    1353, };
+/* Newton's iteration with cutoff t[0] for hlen at least the length
+   of the row t (see above); it grows with n for short h */
+#if NMOD_POLY_HAVE_IFMA
+static const short exp_series_newton_cutoff_tab[6][3] = {
+    {192, 2, 512}, {256, 2, 512}, {96, 6, 256}, {64, 2, 768}, {64, 2, 768},
+    {768, 2, 1024}};
+#else
+static const short exp_series_newton_cutoff_tab[6][3] = {
+    {256, 0, 256}, {256, 2, 512}, {768, 0, 768}, {1024, 0, 1024},
+    {1536, 0, 1536}, {1536, 0, 1536}};
+#endif
 
 #else
 
@@ -1678,21 +1721,23 @@ static int
 _gr_nmod_poly_exp_series(ulong * res,
     const ulong * f, slong flen, slong n, gr_ctx_t ctx)
 {
-    slong cutoff1, cutoff2;
+    slong cutoff, bits;
 
     flen = FLINT_MIN(flen, n);
+    bits = NMOD_BITS(NMOD_CTX(ctx));
 
-    cutoff1 = exp_series_mul_cutoff_tab[NMOD_BITS(NMOD_CTX(ctx)) - 1];
-
-    if (flen < cutoff1)
+    if (flen < SERIES_CUTOFF(exp_series_mul_cutoff_tab, bits))
         return _gr_poly_exp_series_basecase(res, f, flen, n, ctx);
 
-    cutoff2 = exp_series_newton_cutoff_tab[NMOD_BITS(NMOD_CTX(ctx)) - 1];
-
-    if (flen < cutoff2)
+    if (flen < SERIES_SHORT_LEN(exp_series_newton_cutoff_tab, bits, n))
         return _gr_poly_exp_series_basecase_mul(res, f, flen, n, ctx);
 
-    return _gr_poly_exp_series_newton(res, NULL, f, flen, n, cutoff2, ctx);
+#if FLINT_HAVE_FFT_SMALL
+    cutoff = exp_series_newton_cutoff_tab[_nmod_series_bits_range(bits)][0];
+#else
+    cutoff = exp_series_newton_cutoff_tab[bits - 1];
+#endif
+    return _gr_poly_exp_series_newton(res, NULL, f, flen, n, cutoff, ctx);
 }
 
 static int
