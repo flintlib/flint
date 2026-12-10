@@ -26,10 +26,12 @@
 
 /* The vec4n operations used by the radix-2^56 shift-and-add loops of
    mp_real (loads and stores, add, sub, bitwise and/or, shifts by a
-   common count, the lane shift) and, with AVX2, the 32 x 32 -> 64-bit
-   products of nmod_vec and nmod_poly, lane by lane against scalar
-   references, with the backend that machine_vectors.h selects for
-   this build.  Only meaningful with 64-bit lanes. */
+   common count, the lane shift) and, with AVX2 or NEON, the 32 x 32 ->
+   64-bit products (used on AVX2 by nmod_vec and by the Karatsuba of
+   nmod_poly) and the sum modulo n <= 2^31 (used by that Karatsuba), lane
+   by lane against scalar references, with the backend that
+   machine_vectors.h selects for this build.  Only meaningful with 64-bit
+   lanes. */
 
 #define T_CHECK(name, z, ref) \
     do { \
@@ -87,8 +89,9 @@ TEST_FUNCTION_START(machine_vectors_vec4n, state)
         ref[0] = b[3]; ref[1] = a[0]; ref[2] = a[1]; ref[3] = a[2];
         T_CHECK("shift_lanes_up", vec4n_shift_lanes_up(va, vb), ref);
 
-#if defined(__AVX2__) && !defined(FLINT_MACHINE_VECTORS_GENERIC)
-        /* AVX2 only */
+#if (defined(__AVX2__) || (defined(__ARM_NEON) && defined(__aarch64__))) \
+        && !defined(FLINT_MACHINE_VECTORS_GENERIC)
+        /* AVX2 and NEON only */
         for (i = 0; i < 4; i++)
             ref[i] = (ulong) (uint32_t) a[i] * (ulong) (uint32_t) b[i];
         T_CHECK("mul", vec4n_mul(va, vb), ref);
@@ -96,6 +99,21 @@ TEST_FUNCTION_START(machine_vectors_vec4n, state)
             ref[i] = (ulong) ((slong) (int32_t) (uint32_t) a[i]
                               * (slong) (int32_t) (uint32_t) b[i]);
         T_CHECK("mul_signed", vec4n_mul_signed(va, vb), ref);
+        {
+            /* n <= 2^31 and a, b < n, with n - 1 and 2^31 often */
+            ulong n = (iter % 4 == 0) ? UWORD(1) << 31
+                    : 1 + n_randint(state, UWORD(1) << (1 + n_randint(state, 31)));
+            ulong x[4], y[4];
+
+            for (i = 0; i < 4; i++)
+            {
+                x[i] = (n_randint(state, 4) == 0) ? n - 1 : n_randint(state, n);
+                y[i] = (n_randint(state, 4) == 0) ? n - 1 : n_randint(state, n);
+                ref[i] = (x[i] + y[i] >= n) ? x[i] + y[i] - n : x[i] + y[i];
+            }
+            T_CHECK("addmod_31", vec4n_addmod_31(vec4n_load_unaligned(x),
+                    vec4n_load_unaligned(y), vec4n_set_n(n)), ref);
+        }
 #endif
 
         for (i = 0; i < 4; i++) ref[i] = a[0];

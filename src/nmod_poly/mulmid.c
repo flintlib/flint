@@ -26,8 +26,8 @@
     moduli where mul has KS variants in between; otherwise classical is
     used, or KS for small moduli and outputs much longer than len2.
 */
-int
-_nmod_poly_mulmid_want_fft_small(slong len2, slong m, nmod_t mod)
+static int
+_want_fft_small(slong len2, slong m, nmod_t mod, int tuned)
 {
 #if FLINT_HAVE_FFT_SMALL
     slong s = FLINT_MIN(len2, m);
@@ -36,16 +36,45 @@ _nmod_poly_mulmid_want_fft_small(slong len2, slong m, nmod_t mod)
 
     /* fft_mul_tab is the crossover of mul with KS, KS2 and KS4; with
        classical as the alternative, fft_small is better from about 100
-       for 9-15 bits and from 32 bits (22-31 bits: the table is kept) */
-    return _nmod_poly_mullow_want_fft_small(l, s, l + s - 1, 0, mod)
+       for 9-15 bits and from 32 bits (22-31 bits: the table is kept), or
+       from FLINT_NMOD_POLY_FFT_SMALL_MULMID_MIN_LEN(bits) where
+       flint-mparam.h sets it; not tuned: these rules (see
+       _nmod_poly_mullow_want_fft_small_generic) */
+    /* just after a doubling of its transform, where flint-mparam.h says so
+       (see impl.h) */
+    if (tuned && l < 2 * s && _nmod_poly_fft_small_step(l, s, s, 2, bits, mod.n))
+        return 0;
+
+    /* (from ..._MULMID_UNB_MIN_LEN(bits) for l >= 3 s) */
+    if (tuned && bits >= 32 && FLINT_NMOD_POLY_FFT_SMALL_MULMID_MIN_LEN(bits) != 0)
+        return FLINT_MIN(l, 2 * s) >= ((l >= 3 * s)
+                    ? FLINT_NMOD_POLY_FFT_SMALL_MULMID_UNB_MIN_LEN(bits)
+                    : FLINT_NMOD_POLY_FFT_SMALL_MULMID_MIN_LEN(bits));
+
+    return (tuned ? _nmod_poly_mullow_want_fft_small(l, s, l + s - 1, 0, mod)
+                  : _nmod_poly_mullow_want_fft_small_generic(l, s, l + s - 1,
+                                                             0, mod))
             || (((bits >= 9 && bits <= 15) || bits >= 32)
                 && FLINT_MIN(l, 2 * s) >= 100);
 #else
     (void) len2;
     (void) m;
     (void) mod;
+    (void) tuned;
     return 0;
 #endif
+}
+
+int
+_nmod_poly_mulmid_want_fft_small(slong len2, slong m, nmod_t mod)
+{
+    return _want_fft_small(len2, m, mod, 1);
+}
+
+int
+_nmod_poly_mulmid_want_fft_small_generic(slong len2, slong m, nmod_t mod)
+{
+    return _want_fft_small(len2, m, mod, 0);
 }
 
 /* the dispatch after the IFMA kernel and the Karatsuba (see impl.h) */
@@ -100,7 +129,9 @@ _nmod_poly_mulmid_other(nn_ptr res, nn_srcptr poly1, slong len1,
     }
 
 #if FLINT_HAVE_FFT_SMALL
-    if (_nmod_poly_mulmid_want_fft_small(len2, m, mod))
+    /* as in _nmod_poly_mul, fft_small needs at least 12 coefficients and
+       outputs */
+    if (FLINT_MIN(len2, m) >= 12 && _nmod_poly_mulmid_want_fft_small(len2, m, mod))
     {
         _nmod_poly_mulmid_fft_small(res, poly1, len1, poly2, len2, nlo, nhi, mod);
         return;
@@ -192,12 +223,31 @@ void
 _nmod_poly_mulmid(nn_ptr res, nn_srcptr poly1, slong len1,
                             nn_srcptr poly2, slong len2, slong nlo, slong nhi, nmod_t mod)
 {
+    /* at most 5 outputs, or an operand of 1 or 2 coefficients: every path
+       below runs the classical code there (the rows need len2 >= 3 and at
+       least 2 len2 outputs, the rows in one word len2 >= 3 and 8 outputs,
+       the kernels more), so at once, before the tests; and the middle
+       products of up to 7, 10 or 11 outputs where the classical code beats
+       the other algorithms (see impl.h) */
+    if (nhi - nlo <= 5 || FLINT_MIN(len1, len2) <= 2
+            || (nhi - nlo <= _NMOD_POLY_MID_CLASSICAL_MAX_OUT(NMOD_BITS(mod))
+                && FLINT_MIN(len1, len2) <= 16))
+    {
+        _nmod_poly_mulmid_classical(res, poly1, len1, poly2, len2, nlo, nhi,
+                                    mod);
+        return;
+    }
+
     /* short operands or few outputs, or no kernel in this build (see
        impl.h): at once the other algorithms (the Karatsuba from 12
-       coefficients) */
+       coefficients, or for the shapes of _nmod_poly_karatsuba_from_8) */
 #if NMOD_POLY_HAVE_IFMA
     if (nhi - nlo <= 5
-            || FLINT_MIN(len1, len2) < _NMOD_POLY_IFMA_MIN_LEN(NMOD_BITS(mod)))
+            || FLINT_MIN(len1, len2) < _NMOD_POLY_IFMA_MIN_LEN_ANY(NMOD_BITS(mod)))
+#elif _NMOD_POLY_NEON
+    if (FLINT_MIN(FLINT_MIN(len1, len2), nhi - nlo) < 12
+            && !(nlo > 0 && _nmod_poly_karatsuba_from_8(FLINT_MIN(len1, len2),
+                        nhi - nlo, _NMOD_POLY_KIND_MID, NMOD_BITS(mod))))
 #else
     if (!_NMOD_POLY_HAVE_KERNELS
             || FLINT_MIN(FLINT_MIN(len1, len2), nhi - nlo) < 12)

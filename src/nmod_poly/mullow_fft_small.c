@@ -14,6 +14,7 @@
 #include "nmod.h"
 #include "nmod_vec.h"
 #include "nmod_poly.h"
+#include "nmod_poly/impl.h"
 
 #if FLINT_HAVE_FFT_SMALL
 
@@ -554,6 +555,9 @@ _nmod_poly_mullow_fft_small(nn_ptr z, nn_srcptr a, slong an, nn_srcptr b, slong 
     _nmod_poly_mulmid_fft_small(z, a, an, b, bn, 0, zn, mod);
 }
 
+/* the crossovers of fft_small by bit size; flint-mparam.h may set its own
+   above 40 bits (FLINT_NMOD_POLY_FFT_SMALL_MUL_MIN_LEN, ..._SQR_MIN_LEN and
+   ..._MULLOW_MIN_LEN, 0 for the tables) */
 static const short fft_mul_tab[] = {1326, 1326, 1095, 802, 674, 537, 330, 306, 290,
 274, 200, 192, 182, 173, 163, 99, 97, 93, 90, 82, 80, 438, 414, 324, 393,
 298, 298, 268, 187, 185, 176, 176, 168, 167, 158, 158, 97, 96, 93, 92, 89,
@@ -574,8 +578,13 @@ static const short fft_mullow_tab[] = {1115, 1115, 597, 569, 407, 321, 306, 279,
 145, 139, 145, 145, 145, 182, 182, 182, 182, 182, 182, 191, 200, 220, 210,
 200, 210, 210, 210, 210, 191, 182, 182, 174, };
 
-int
-_nmod_poly_mullow_want_fft_small(slong len1, slong len2, slong n, int squaring, nmod_t mod)
+/* tuned: with the crossovers of flint-mparam.h where set (the dispatchers),
+   else the tables alone (the stored transforms of geometric_progression.c,
+   which save a third of fft_small, so that the crossovers measured without
+   them come too late there) */
+static int
+_want_fft_small(slong len1, slong len2, slong n, int squaring, nmod_t mod,
+                int tuned)
 {
     slong len, bits, cutoff_len;
 
@@ -607,8 +616,19 @@ _nmod_poly_mullow_want_fft_small(slong len1, slong len2, slong n, int squaring, 
             _fft_small_mpn_ctx_prime_index(get_default_mpn_ctx(), mod.n) >= 0)
             return 1;
 
-        if (squaring)
+        /* just after a doubling of its transform, where flint-mparam.h
+           says so (see impl.h) */
+        if (tuned && len1 < 2 * len2
+                && _nmod_poly_fft_small_step(len1, len2, len2, squaring,
+                                             bits, mod.n))
+            return 0;
+
+        if (squaring && tuned && FLINT_NMOD_POLY_FFT_SMALL_SQR_MIN_LEN(bits) != 0)
+            return cutoff_len >= FLINT_NMOD_POLY_FFT_SMALL_SQR_MIN_LEN(bits);
+        else if (squaring)
             return cutoff_len >= fft_sqr_tab[bits - 1];
+        else if (tuned && FLINT_NMOD_POLY_FFT_SMALL_MUL_MIN_LEN(bits) != 0)
+            return cutoff_len >= FLINT_NMOD_POLY_FFT_SMALL_MUL_MIN_LEN(bits);
         else
             return cutoff_len >= fft_mul_tab[bits - 1];
     }
@@ -632,8 +652,24 @@ _nmod_poly_mullow_want_fft_small(slong len1, slong len2, slong n, int squaring, 
             _fft_small_mpn_ctx_prime_index(get_default_mpn_ctx(), mod.n) >= 0)
             return 1;
 
+        if (tuned && FLINT_NMOD_POLY_FFT_SMALL_MULLOW_MIN_LEN(bits) != 0)
+            return cutoff_len >= FLINT_NMOD_POLY_FFT_SMALL_MULLOW_MIN_LEN(bits);
+
         return cutoff_len >= fft_mullow_tab[bits - 1];
     }
+}
+
+int
+_nmod_poly_mullow_want_fft_small(slong len1, slong len2, slong n, int squaring, nmod_t mod)
+{
+    return _want_fft_small(len1, len2, n, squaring, mod, 1);
+}
+
+int
+_nmod_poly_mullow_want_fft_small_generic(slong len1, slong len2, slong n,
+                                         int squaring, nmod_t mod)
+{
+    return _want_fft_small(len1, len2, n, squaring, mod, 0);
 }
 
 #else
@@ -646,6 +682,13 @@ _nmod_poly_mulmid_fft_small_repack(nn_ptr z, nn_srcptr a, slong an, nn_srcptr b,
 
 int
 _nmod_poly_mullow_want_fft_small(slong len1, slong len2, slong n, int squaring, nmod_t mod)
+{
+    return 0;
+}
+
+int
+_nmod_poly_mullow_want_fft_small_generic(slong len1, slong len2, slong n,
+                                         int squaring, nmod_t mod)
 {
     return 0;
 }

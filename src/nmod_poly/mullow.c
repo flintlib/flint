@@ -50,7 +50,9 @@ _nmod_poly_mullow_other(nn_ptr res, nn_srcptr poly1, slong len1,
         return;
     }
 
-    if (_nmod_poly_mullow_want_fft_small(len1, len2, n, squaring, mod))
+    /* as in _nmod_poly_mul, fft_small needs at least 12 coefficients */
+    if (FLINT_MIN(len1, len2) >= 12
+            && _nmod_poly_mullow_want_fft_small(len1, len2, n, squaring, mod))
     {
         _nmod_poly_mullow_fft_small(res, poly1, len1, poly2, len2, n, mod);
         return;
@@ -64,11 +66,12 @@ _nmod_poly_mullow_other(nn_ptr res, nn_srcptr poly1, slong len1,
        (see _nmod_poly_one_word_cutoff). With NEON, on the M4 KS wins from
        n = 8-14 below 24 bits, and for len2 from 6 below 16 bits, from 7
        above (Nov 2026): there the classical code only for n < 10, or
-       len2 < 6 below 16 bits and len2 < 7 from 16 bits */
+       len2 < 6 below 16 bits and len2 < 7 from 16 bits; above 32 bits
+       always, up to fft_small */
     if (rows)
         _nmod_poly_mulmid_rows(res, poly1, len1, poly2, len2, 0, n, mod);
     else if (_NMOD_POLY_NEON
-             ? (n < (bits < 24 ? 10 : 10 + bits * bits / 10)
+             ? (bits > 32 || n < (bits < 24 ? 10 : 10 + bits * bits / 10)
                 || (bits < 24 && len2 < (bits < 16 ? 6 : 7)))
              : (n < 10 + bits * bits / 10
                 || (one_word && (bits >= 16
@@ -124,6 +127,105 @@ void _nmod_poly_mullow(nn_ptr res, nn_srcptr poly1, slong len1,
                              nn_srcptr poly2, slong len2, slong n, nmod_t mod)
 {
     slong s = FLINT_MIN(len2, n);
+
+    /* the shortest products at once to the classical code, as in
+       _nmod_poly_mul: the rows need rows of 2 len2 coefficients (here
+       n - len2 + 1); and the balanced low products of up to 5-11
+       coefficients, but low squares with IFMA, and with NEON of 11 below
+       21 bits (see impl.h) */
+    if (s <= 2 || (s <= 5 && n < 3 * s - 1
+                   && (s < 4 || NMOD_BITS(mod) < FLINT_BITS))
+            || (n <= len2 && n <= _NMOD_POLY_LOW_CLASSICAL_MAX_LEN(NMOD_BITS(mod))
+                && !((NMOD_POLY_HAVE_IFMA
+                      || (_NMOD_POLY_NEON && n == 11 && NMOD_BITS(mod) <= 20))
+                     && poly1 == poly2 && len1 == len2)))
+    {
+        _nmod_poly_mullow_classical(res, poly1, FLINT_MIN(len1, n), poly2,
+                                    s, n, mod);
+        return;
+    }
+
+    /* low squares (see impl.h) */
+    if (poly1 == poly2 && len1 == len2)
+    {
+        slong l = FLINT_MIN(len1, n), bits = NMOD_BITS(mod);
+        int ks = (!NMOD_POLY_HAVE_IFMA && !_NMOD_POLY_NEON && bits <= 12);
+
+        if (_nmod_poly_lowsqr_classical(l, bits))
+        {
+            _nmod_poly_mullow_classical(res, poly1, l, poly1, l, n, mod);
+            return;
+        }
+#if FLINT_HAVE_FFT_SMALL
+        if (_nmod_poly_lowsqr_fft_small(l, bits))
+        {
+            _nmod_poly_mullow_fft_small(res, poly1, l, poly1, l, n, mod);
+            return;
+        }
+#endif
+#if NMOD_POLY_HAVE_IFMA
+        if (bits <= 20 && l < FLINT_NMOD_POLY_IFMA_LOWSQR_MIN_LEN
+                && n < 2 * l - 1)
+        {
+            _nmod_poly_mullow_classical(res, poly1, l, poly1, l, n, mod);
+            return;
+        }
+        if (bits == 52 && l >= 6 && n < 2 * l - 1
+                && l < _nmod_poly_ifma_min_len(l, n, bits, _NMOD_POLY_KIND_LOW))
+        {
+            _nmod_poly_mulmid_ifma_ptr(res, poly1, l, poly1, l, 0, n, &mod);
+            return;
+        }
+#else
+        if (FLINT_NMOD_POLY_KARA_AVX512_RULES && !_NMOD_POLY_NEON
+                && (bits == 31 || bits == 32) && l >= 12 && l <= 13
+                && n < 2 * l - 1)
+        {
+            _nmod_poly_mullow_KS(res, poly1, l, poly1, l, n, mod);
+            return;
+        }
+        if (ks && l >= 20 && n < 2 * l - 1
+                && l <= (FLINT_NMOD_POLY_KARA_AVX512_RULES
+                         ? ((bits <= 8) ? 28 : 24) : (bits <= 8) ? 25 : 0))
+        {
+            _nmod_poly_mullow_KS(res, poly1, l, poly1, l, n, mod);
+            return;
+        }
+        if (FLINT_NMOD_POLY_KARA_AVX512_RULES && !_NMOD_POLY_NEON
+                && l == 17 && bits >= 14 && bits <= 30 && n < 2 * l - 1)
+        {
+            _nmod_poly_mullow_classical(res, poly1, l, poly1, l, n, mod);
+            return;
+        }
+#if _NMOD_POLY_NEON
+        if (bits >= 8 && bits <= 20 && l >= 11 && l <= 17 && n < 2 * l - 1)
+        {
+            _nmod_poly_mulmid_karatsuba(res, poly1, l, poly1, l, 0, n, mod);
+            return;
+        }
+#endif
+#endif
+        /* from 128 (see impl.h; with KS, from 33), and not for
+           l = 2^k + 1 up to 1025 (with KS, up to 513) */
+        if (l >= (ks ? 33 : 128) && (((l - 1) & (l - 2)) != 0
+                                     || l > (ks ? 513 : 1025))
+                && _NMOD_POLY_HAVE_KERNELS
+                && (!NMOD_POLY_HAVE_IFMA
+                    || l > FLINT_NMOD_POLY_IFMA_LOW_MAX_LEN(bits))
+                && (ks || _nmod_poly_mullow_want_fft_small(l, l, 2 * l - 1, 1, mod)))
+        {
+            slong q = (3 * l) / 4;
+
+            if (!_nmod_poly_kernels_take(l, l, 2 * l - 1,
+                                         _NMOD_POLY_KIND_SQR, mod)
+                    && (ks || !_nmod_poly_kernels_take(q, q, 2 * q - 1,
+                                                 _NMOD_POLY_KIND_SQR, mod)))
+            {
+                _nmod_poly_mullow_other(res, poly1, l, poly1, l, n, mod);
+                return;
+            }
+        }
+    }
 
     /* as in _nmod_poly_mul */
     if (!_NMOD_POLY_HAVE_KERNELS

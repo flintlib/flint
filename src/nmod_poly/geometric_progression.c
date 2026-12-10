@@ -352,6 +352,34 @@ _fft_clear(mul_precomp_struct * F)
     }
 }
 
+/* Whether a stored transform should be used rather than the kernels of the
+   dispatchers (the IFMA kernel or the Karatsuba) for a product of operands
+   of len1 >= len2 coefficients giving m coefficients of the given kind. The
+   kernels beat a stored transform where they run far below their crossover
+   with fft_small; a stored transform saves one transform of three, which
+   moves that crossover down to about 0.54 of the length (0.7^(1/0.585)).
+   So it is used where the dispatchers run no kernel at the lengths
+   themselves or at 7/4 of them (both, since the rules are not monotonic:
+   at 20 bits the Karatsuba may run at 1024 points and fft_small at 768). */
+static int
+_fft_beats_kernels(slong len1, slong len2, slong m, int kind, nmod_t mod)
+{
+    slong l1, l2, mm;
+
+    if (!_nmod_poly_kernels_take(len1, len2, m, kind, mod))
+        return 1;
+
+    l2 = (7 * len2) / 4;
+    mm = (7 * m) / 4;
+    l1 = (7 * len1) / 4;
+    if (kind == _NMOD_POLY_KIND_MID)
+        l1 = FLINT_MAX(l1, l2 + mm - 1);
+    else if (kind != _NMOD_POLY_KIND_LOW)
+        mm = l1 + l2 - 1;
+
+    return !_nmod_poly_kernels_take(l1, l2, mm, kind, mod);
+}
+
 /* The operations below compute products with a fixed polynomial b, in the
    form of the coefficients [zl - s, zh - s) of a * (b + s) with b + s
    truncated to length bn >= an: through _nmod_poly_mullow if zl = s = 0, or
@@ -398,8 +426,12 @@ _fft_use_tr(const mul_precomp_struct * M, slong zl, slong zh, slong an,
     if (10 * M->P->ztrunc * M->P->depth > 17 * e * n_pow2(e))
         return 0;
 
-    /* only where the alternative would use fft_small */
-    if (!_nmod_poly_mulmid_want_fft_small(an, m, mod))
+    /* only where the alternative would use fft_small, and the stored
+       transform beats the kernels of the dispatchers (see
+       _fft_beats_kernels) */
+    if (!_nmod_poly_mulmid_want_fft_small_generic(an, m, mod)
+            || !_fft_beats_kernels(FLINT_MIN(bn, zl - s + m), an, m,
+                                   _NMOD_POLY_KIND_MID, mod))
         return 0;
 
     _fft_small_plan_set_window_nmod(Dw, zl - s, zh - s, an + bn - 1,
@@ -439,9 +471,18 @@ _fft_use(const mul_precomp_struct * M, slong zl, slong zh, slong an,
     if (2 * M->bn * M->P->depth > 3 * e * n_pow2(e))
         return 0;
 
-    /* only where the alternative would use fft_small */
-    if (zl == s ? !_nmod_poly_mullow_want_fft_small(bn, an, zh - zl, 0, mod)
-                : !_nmod_poly_mulmid_want_fft_small(an, zh - zl, mod))
+    /* only where the alternative would use fft_small, and the stored
+       transform beats the kernels of the dispatchers (see
+       _fft_beats_kernels) */
+    if (zl == s ? !_nmod_poly_mullow_want_fft_small_generic(bn, an, zh - zl, 0, mod)
+                : !_nmod_poly_mulmid_want_fft_small_generic(an, zh - zl, mod))
+        return 0;
+
+    if (zl == s ? !_fft_beats_kernels(FLINT_MIN(bn, zh), FLINT_MIN(an, zh),
+                     zh, (zh < FLINT_MIN(bn, zh) + FLINT_MIN(an, zh) - 1)
+                         ? _NMOD_POLY_KIND_LOW : _NMOD_POLY_KIND_MUL, mod)
+                : !_fft_beats_kernels(FLINT_MIN(bn, zh - s), an, zh - zl,
+                                      _NMOD_POLY_KIND_MID, mod))
         return 0;
 
     /* the transform length of F for this window, and the plan of the
@@ -598,7 +639,7 @@ _nmod_geometric_progression_init_fft(nmod_geometric_progression_t G,
     }
 
     if ((G->function & UWORD(1)) && ev_len > 0
-            && _nmod_poly_mulmid_want_fft_small(ev_len, len, mod))
+            && _nmod_poly_mulmid_want_fft_small_generic(ev_len, len, mod))
     {
         slong n = ev_len + len - 1;
         G->ev_f_fft = _fft_if_used(_fft_init_tr(G->ev_f->coeffs, n, ev_len, mod),
@@ -606,7 +647,7 @@ _nmod_geometric_progression_init_fft(nmod_geometric_progression_t G,
     }
 
     if ((G->function & UWORD(2)) && int_len > 0
-            && _nmod_poly_mullow_want_fft_small(int_len, int_len, int_len, 0, mod))
+            && _nmod_poly_mullow_want_fft_small_generic(int_len, int_len, int_len, 0, mod))
     {
         G->int_f_fft = _fft_if_used(_fft_init(G->int_f->coeffs, int_len, 2*int_len - 1, int_len, mod),
                                     0, int_len, int_len, 0, int_len, mod);
@@ -619,7 +660,7 @@ _nmod_geometric_progression_init_fft(nmod_geometric_progression_t G,
         slong elen = FLINT_MIN(ext_len, len / 2);
         slong an_max = FLINT_MIN(ext_len, len - 1);
 
-        if (elen > 0 && _nmod_poly_mulmid_want_fft_small(elen, len - elen, mod))
+        if (elen > 0 && _nmod_poly_mulmid_want_fft_small_generic(elen, len - elen, mod))
         {
             G->ext_ff_fft = _fft_if_used(_fft_init_tr(G->ext_ff->coeffs, len - 1, an_max, mod),
                                          elen - 1, len - 1, elen, 0, len - 1, mod);

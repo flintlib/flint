@@ -33,8 +33,10 @@ _nmod_poly_is_fft_small_prime(ulong n)
 
 /*
     Coefficients nlo to nhi - 1 of the product, for any n and a shorter
-    operand of at most 511 coefficients (see impl.h). Assumes len1, len2 >= 1
-    and 0 <= nlo < nhi <= len1 + len2 - 1, does not allow aliasing.
+    operand of at most 511 coefficients (see impl.h); beyond, by pieces of
+    at most 511 coefficients of the shorter operand, whose products are
+    added (_mulmid_ifma_pieces). Assumes len1, len2 >= 1 and
+    0 <= nlo < nhi <= len1 + len2 - 1, does not allow aliasing.
 
     With a the shorter operand, of length la, and b the longer one, of
     length lb, c[k] = sum_i a[i] b[k - i]. The outputs are computed by
@@ -82,56 +84,7 @@ _nmod_poly_is_fft_small_prime(ulong n)
 
 #include <immintrin.h>
 #include "nmod_mat/mul_u52_vec.h"
-
-#define IFMA_LO(acc, x, y) _mm512_madd52lo_epu64(acc, x, y)
-#define IFMA_HI(acc, x, y) _mm512_madd52hi_epu64(acc, x, y)
-
-/*
-    REDC in radix 2^52, n odd: a step maps X = x0 + 2^52 x1 (x0 < 2^52) to
-    (X + m n) / 2^52 with m = x0 n' mod 2^52 and n' = -1/n mod 2^52, that is
-    to x1 + hi52(m n) + [x0 != 0], since x0 + lo52(m n) is 0 or 2^52.
-    For X = lo + 2^52 hi, lo, hi < 2^62, a first step gives Y < 2^63, and a
-    second one a result below 2^11 + n <= 2n (n >= 2^11).
-*/
-typedef struct
-{
-    __m512i n;
-    __m512i nprime;     /* -1/n mod 2^52 */
-    __m512i mask52;
-    __m512i one;
-}
-redc52_consts;
-
-static void
-redc52_consts_init(redc52_consts * C, ulong n)
-{
-    C->n = _mm512_set1_epi64(n);
-    C->nprime = _mm512_set1_epi64((-n_binvert(n)) & ((UWORD(1) << 52) - 1));
-    C->mask52 = _mm512_set1_epi64((UWORD(1) << 52) - 1);
-    C->one = _mm512_set1_epi64(1);
-}
-
-FLINT_FORCE_INLINE __m512i
-redc52_step(__m512i x, __m512i x1, const redc52_consts * C)
-{
-    const __m512i zero = _mm512_setzero_si512();
-    __m512i x0 = _mm512_and_si512(x, C->mask52);
-    __m512i m = IFMA_LO(zero, x0, C->nprime);
-    __m512i r = IFMA_HI(x1, m, C->n);
-
-    return _mm512_mask_add_epi64(r, _mm512_test_epi64_mask(x0, x0), r, C->one);
-}
-
-/* (lo + 2^52 hi) 2^-104 mod n, canonical */
-FLINT_FORCE_INLINE __m512i
-redc52_2(__m512i lo, __m512i hi, const redc52_consts * C)
-{
-    __m512i r = redc52_step(lo, _mm512_add_epi64(hi, _mm512_srli_epi64(lo, 52)), C);
-
-    r = redc52_step(r, _mm512_srli_epi64(r, 52), C);
-
-    return _mm512_mask_sub_epi64(r, _mm512_cmpge_epu64_mask(r, C->n), r, C->n);
-}
+#include "impl_ifma.h"
 
 /*
     Two-limb REDC in radix 2^52, n = n0 + 2^52 n1 odd, 2^52 < n < 2^64:
@@ -746,6 +699,10 @@ _ifma64(nn_ptr res, nn_srcptr a, slong la, slong nlo, slong nhi,
    k0 - la + 1 to k0 + 8R - 1 */
 #define IFMA_MARGIN 72
 
+static void _mulmid_ifma_pieces(nn_ptr res, nn_srcptr a, slong la,
+                                nn_srcptr b, slong lb, slong nlo, slong nhi,
+                                const nmod_t * mod, slong crt_min_len);
+
 /* inlined in the three functions below: 2-4 ns less per call at lengths 8
    to 16 (Zen 4, Ice Lake); mod by pointer, as gcc 14 and 15 read a copy by
    value with one 16-byte load from the two 8-byte stores of the
@@ -774,8 +731,13 @@ _mulmid_ifma(nn_ptr res, nn_srcptr poly1, slong len1, nn_srcptr poly2,
     lb = FLINT_MIN(lb, nhi);
     C.lb = lb;
 
-    FLINT_ASSERT(la <= 511);
     FLINT_ASSERT(0 <= nlo && nlo < nhi && nhi <= la + lb - 1);
+
+    if (la > 511)
+    {
+        _mulmid_ifma_pieces(res, a, la, C.b, lb, nlo, nhi, mod, crt_min_len);
+        return;
+    }
 
     TMP_START;
 
@@ -809,6 +771,37 @@ _mulmid_ifma(nn_ptr res, nn_srcptr poly1, slong len1, nn_srcptr poly2,
         _ifma52(res, a, la, nlo, nhi, &C, as, *mod);
     else
         _ifma64(res, a, la, nlo, nhi, &C, as, *mod, crt_min_len);
+
+    TMP_END;
+}
+
+/* a of la > 511 coefficients, b of lb >= la: a = sum_t x^(t S) a_t with
+   pieces a_t of at most 511 coefficients, each a_t b giving its outputs
+   from nlo - t S to nhi - t S */
+static void
+_mulmid_ifma_pieces(nn_ptr res, nn_srcptr a, slong la, nn_srcptr b,
+                    slong lb, slong nlo, slong nhi, const nmod_t * mod,
+                    slong crt_min_len)
+{
+    slong k = (la + 510) / 511, S = (la + k - 1) / k, t, lt, lo, hi;
+    nn_ptr p;
+    TMP_INIT;
+
+    TMP_START;
+    p = TMP_ALLOC((nhi - nlo) * sizeof(ulong));
+    _nmod_vec_zero(res, nhi - nlo);
+
+    for (t = 0; t < la; t += S)
+    {
+        lt = FLINT_MIN(S, la - t);
+        lo = FLINT_MAX(nlo - t, 0);
+        hi = FLINT_MIN(nhi - t, lt + lb - 1);
+        if (lo >= hi)
+            continue;
+        _mulmid_ifma(p, a + t, lt, b, lb, lo, hi, mod, crt_min_len);
+        _nmod_vec_add(res + (t + lo - nlo), res + (t + lo - nlo), p, hi - lo,
+                      *mod);
+    }
 
     TMP_END;
 }
