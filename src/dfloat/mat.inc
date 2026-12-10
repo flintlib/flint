@@ -65,7 +65,7 @@
 #define DF_MV_ADD(a, b) vec4d_add(a, b)
 #define DF_MV_SUB(a, b) vec4d_sub(a, b)
 #define DF_MV_MUL(a, b) vec4d_mul(a, b)
-#define DF_MV_FMS(a, b, c) vec4d_fmsub_fused(a, b, c)
+#define DF_MV_FMS(a, b, c) vec4d_fmsub(a, b, c)
 #define DF_MV_SET_D(x) vec4d_set_d(x)
 #define DF_MV_ZERO() vec4d_zero()
 #define DF_MV_LOAD(p) vec4d_load_unaligned(p)

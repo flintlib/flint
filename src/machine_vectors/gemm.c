@@ -30,14 +30,17 @@
 #include <string.h>
 #include <math.h>
 /*
-    The generic vector backends express a fused multiply-add as the
-    expression a * b + c, which the compiler contracts into an FMA only
-    if it is allowed to. GCC in a strict ISO mode (FLINT builds with
-    -std=c11) defaults to -ffp-contract=on and does not contract, which
-    costs about 1.4x here; clang contracts under its default. Requesting
-    fast contraction for this file restores it. Contraction is safe for
-    everything in this file: no operation depends on the intermediate
-    product being rounded, and an FMA is at least as accurate.
+    The kernels use muladd, which is an FMA instruction on the AVX2,
+    AVX-512 and NEON backends. On the generic vector backends it is the
+    expression a * b + c (fmadd rounds once there, lane by lane, which
+    is slow without an FMA instruction), which the compiler contracts
+    into an FMA only if it is allowed to. GCC in a strict ISO mode
+    (FLINT builds with -std=c11) defaults to -ffp-contract=on and does
+    not contract, which costs about 1.4x here; clang contracts under its
+    default. Requesting fast contraction for this file restores it.
+    Contraction is safe for everything in this file: no operation
+    depends on the intermediate product being rounded, and an FMA is at
+    least as accurate.
 
     The AVX2/AVX512/NEON backends are unaffected either way, since they
     use fused intrinsics directly.
@@ -348,7 +351,7 @@ gemm_mt_barrier(_Atomic int * count, _Atomic int * bsense,
 #define GT_STOREU(p, v) GEMM_CAT(GEMM_VF, _store_unaligned)(p, v)
 #define GT_SETZERO() GEMM_CAT(GEMM_VF, _zero)()
 #define GT_BCAST(p) GEMM_CAT(GEMM_VF, _set_f)(*(p))
-#define GT_FMADD(a, b, c) GEMM_CAT(GEMM_VF, _fmadd)(a, b, c)
+#define GT_MULADD(a, b, c) GEMM_CAT(GEMM_VF, _muladd)(a, b, c)
 #include "gemm_templ.h"
 #undef GT_PRE
 #undef GT_T
@@ -360,7 +363,7 @@ gemm_mt_barrier(_Atomic int * count, _Atomic int * bsense,
 #undef GT_STOREU
 #undef GT_SETZERO
 #undef GT_BCAST
-#undef GT_FMADD
+#undef GT_MULADD
 
 /* double precision **********************************************************/
 
@@ -374,7 +377,7 @@ gemm_mt_barrier(_Atomic int * count, _Atomic int * bsense,
 #define GT_STOREU(p, v) GEMM_CAT(GEMM_VD, _store_unaligned)(p, v)
 #define GT_SETZERO() GEMM_CAT(GEMM_VD, _zero)()
 #define GT_BCAST(p) GEMM_CAT(GEMM_VD, _set_d)(*(p))
-#define GT_FMADD(a, b, c) GEMM_CAT(GEMM_VD, _fmadd)(a, b, c)
+#define GT_MULADD(a, b, c) GEMM_CAT(GEMM_VD, _muladd)(a, b, c)
 #include "gemm_templ.h"
 #undef GT_PRE
 #undef GT_T
@@ -386,7 +389,7 @@ gemm_mt_barrier(_Atomic int * count, _Atomic int * bsense,
 #undef GT_STOREU
 #undef GT_SETZERO
 #undef GT_BCAST
-#undef GT_FMADD
+#undef GT_MULADD
 #undef GEMM_PART_SERIAL
 #undef GEMM_PART_MT
 
