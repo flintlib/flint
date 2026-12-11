@@ -79,28 +79,31 @@ _nmod_poly_inv_series_basecase_preinv1(nn_ptr Qinv, nn_srcptr Q, slong Qlen, slo
     {
         slong i, l;
         ulong s;
+        nn_ptr Qq;
+        nn_srcptr Q1;
         const dot_params_t params = _nmod_vec_dot_params(FLINT_MIN(n, Qlen) - 1, mod);
+        TMP_INIT;
 
-        if (q != 1 && NMOD_CAN_USE_SHOUP(mod))
+        /* Qinv[i] = -q (Q[1] Qinv[i - 1] + ...): with Q[1], Q[2], ...
+           multiplied by q beforehand, no multiplication by q on the chain
+           of dependent coefficients. */
+        TMP_START;
+        if (q != 1)
         {
-            const ulong q_pr = n_mulmod_precomp_shoup_preinv(q, mod.n, mod.ninv);
-            for (i = 1; i < n; i++)
-            {
-                l = FLINT_MIN(i, Qlen - 1);
-                s = _nmod_vec_dot_rev(Q+1, Qinv + i-l, l, mod, params);
-                Qinv[i] = nmod_neg(n_mulmod_shoup(q, s, q_pr, mod.n), mod);
-            }
+            Qq = TMP_ALLOC((Qlen - 1) * sizeof(ulong));
+            _nmod_vec_scalar_mul_nmod(Qq, Q + 1, Qlen - 1, q, mod);
+            Q1 = Qq;
         }
-        else for (i = 1; i < n; i++)
+        else
+            Q1 = Q + 1;
+
+        for (i = 1; i < n; i++)
         {
             l = FLINT_MIN(i, Qlen - 1);
-            s = _nmod_vec_dot_rev(Q+1, Qinv + i-l, l, mod, params);
-
-            if (q == 1)
-                Qinv[i] = nmod_neg(s, mod);
-            else
-                Qinv[i] = nmod_neg(nmod_mul(s, q, mod), mod);
+            s = _nmod_vec_dot_rev(Q1, Qinv + i - l, l, mod, params);
+            Qinv[i] = nmod_neg(s, mod);
         }
+        TMP_END;
     }
 }
 
@@ -121,7 +124,11 @@ _nmod_poly_inv_series(nn_ptr Qinv, nn_srcptr Q, slong Qlen, slong n, nmod_t mod)
 {
     Qlen = FLINT_MIN(Qlen, n);
 
-    if (Qlen <= 10)
+    /* the basecase at once for the shortest series, and for Q of length
+       at most 2 (whose inverse is a geometric progression); otherwise the
+       tables of gr/nmod.c choose, also for short Q, for which Newton's
+       iteration can be the faster one on long series */
+    if (Qlen <= 2 || n <= 10)
     {
         _nmod_poly_inv_series_basecase(Qinv, Q, Qlen, n, mod);
     }

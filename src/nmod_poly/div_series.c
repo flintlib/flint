@@ -33,26 +33,39 @@ _nmod_poly_div_series_basecase_preinv1(nn_ptr Qinv, nn_srcptr P, slong Plen,
     }
     else
     {
-        Qinv[0] = nmod_mul(q, P[0], mod);
-
+        nn_ptr t;
+        nn_srcptr Q1, P1;
         const dot_params_t params = _nmod_vec_dot_params(FLINT_MIN(n, Qlen), mod);
+        TMP_INIT;
+
+        /* Qinv[i] = q (P[i] - Q[1] Qinv[i - 1] - ...): with P and Q[1],
+           Q[2], ... multiplied by q beforehand, no multiplication by q on
+           the chain of dependent coefficients. P[i] is read before
+           Qinv[i] is written, so Qinv may be P. */
+        TMP_START;
+        if (q != 1)
+        {
+            t = TMP_ALLOC((Qlen - 1 + Plen) * sizeof(ulong));
+            _nmod_vec_scalar_mul_nmod(t, Q + 1, Qlen - 1, q, mod);
+            _nmod_vec_scalar_mul_nmod(t + Qlen - 1, P, Plen, q, mod);
+            Q1 = t;
+            P1 = t + Qlen - 1;
+        }
+        else
+        {
+            Q1 = Q + 1;
+            P1 = P;
+        }
+
+        Qinv[0] = (Plen > 0) ? P1[0] : 0;
 
         for (i = 1; i < n; i++)
         {
             l = FLINT_MIN(i, Qlen - 1);
-
-            NMOD_VEC_DOT(s, j, l, Q[j + 1], Qinv[i - 1 - j], mod, params);
-
-            if (i < Plen)
-                s = nmod_sub(P[i], s, mod);
-            else
-                s = nmod_neg(s, mod);
-
-            if (q != 1)
-                Qinv[i] = nmod_mul(s, q, mod);
-            else
-                Qinv[i] = s;
+            NMOD_VEC_DOT(s, j, l, Q1[j], Qinv[i - 1 - j], mod, params);
+            Qinv[i] = (i < Plen) ? nmod_sub(P1[i], s, mod) : nmod_neg(s, mod);
         }
+        TMP_END;
     }
 }
 
