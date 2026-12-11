@@ -8915,20 +8915,6 @@ ZZx_fmpz_poly = PolynomialRing_fmpz_poly()
 QQx_fmpq_poly = PolynomialRing_fmpq_poly()
 
 
-class fmpz_poly(gr_poly):
-    _struct_type = fmpz_poly_struct
-
-    @staticmethod
-    def _default_context():
-        return ZZx_fmpz_poly
-
-    def __init__(self, val=None, context=None):
-        if isinstance(val, (list, tuple)):
-            gr_elem.__init__(self, ZZx_gr_poly(val), context)
-        else:
-            gr_elem.__init__(self, val, context)
-
-
 class fmpz_mpoly(gr_elem):
     _struct_type = fmpz_mpoly_struct
 
@@ -10475,6 +10461,12 @@ def test_psl2z():
     assert raises(lambda: PSL2Z(M([[1, 2], [3, 4]])), ValueError)
 
 def test_polynomial():
+    p = ZZx([1, 2])
+    assert type(p) is fmpz_poly
+    product = p * fmpz_poly([0, 1])
+    assert type(product) is fmpz_poly
+    assert product == ZZx([0, 1, 2])
+
     poly_types = [ZZx_fmpz_poly, ZZx_gr_poly, QQx_fmpq_poly, QQx_gr_poly]
     for A in poly_types:
         for B in poly_types + [VecZZ, VecQQ]:
