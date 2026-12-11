@@ -12,6 +12,7 @@
 #include "nmod.h"
 #include "mpn_extras.h"
 #include "ulong_extras.h"
+#include "ll_mont2.h"
 
 /* Fast implementation of the Sorenson-Webster certified Rabin-Miller
    primality test for integers up to about 81 bits. More precisely, the
@@ -367,17 +368,6 @@ void n_ll_small_2_powmod(nn_ptr res, nn_srcptr exp, nn_srcptr m, nn_srcptr minv)
     n_ll_small_reduce2_precise(res + 1, res, xr1, xr0, m1, m0, minv1, minv0);
 }
 
-#if FLINT_BITS == 32
-
-/* Todo: could implement a reasonable 64-bit primality test here. */
-int
-n_ll_is_prime(ulong nhi, ulong nlo)
-{
-    return -1;
-}
-
-#else
-
 static
 int n_ll_small_sprp_stage2(nn_srcptr y, slong s, nn_srcptr nm1, nn_srcptr n, nn_srcptr ninv)
 {
@@ -406,23 +396,14 @@ int n_ll_small_sprp_stage2(nn_srcptr y, slong s, nn_srcptr nm1, nn_srcptr n, nn_
     return res;
 }
 
-static int
-n_ll_small_is_prime_mr(ulong n1, ulong n0, int base2only)
+/* n - 1 = 2^s t with t odd */
+static slong
+n_ll_val2_nm1(nn_ptr t, nn_ptr nm1, ulong n1, ulong n0)
 {
-    ulong nm1[2], t[2], y[2];
-    slong s = 0;
-    slong i;
-    ulong n[2] = { n0, n1 };
-    ulong ninv[2];
+    slong s;
 
-    FLINT_ASSERT(n1 != 0);
-    FLINT_ASSERT(n0 % 2 != 0);
-
-    /* nm1 = n - 1 */
     sub_ddmmss(nm1[1], nm1[0], n1, n0, 0, 1);
 
-    /* s = val2(nm1) */
-    /* t = nm1 / 2^s */
     if (nm1[0] == 0)
     {
         s = FLINT_BITS + flint_ctz(nm1[1]);
@@ -432,20 +413,159 @@ n_ll_small_is_prime_mr(ulong n1, ulong n0, int base2only)
     else
     {
         s = flint_ctz(nm1[0]);
-        t[1] = nm1[1] >> s;
-        t[0] = (nm1[0] >> s) | (nm1[1] << (FLINT_BITS - s));
+        if (s == 0)
+        {
+            t[1] = nm1[1];
+            t[0] = nm1[0];
+        }
+        else
+        {
+            t[1] = nm1[1] >> s;
+            t[0] = (nm1[0] >> s) | (nm1[1] << (FLINT_BITS - s));
+        }
     }
 
+    return s;
+}
+
+/* The 1.5-limb code of n_ll_small_2_powmod handles the base-2 test for
+   (12 n)^2 < B^3, i.e. n_hi < B^(1/2) / 12 (2^92.4 with 64-bit limbs). */
+#define N_LL_SMALL_BASE2_BOUND ((UWORD(1) << (FLINT_BITS / 2)) / 12)
+
+/* Strong probable prime test with Montgomery arithmetic; the base {a1,a0}
+   is reduced and not 0, 1 or n - 1. */
+static int
+n_ll_sprp_mont(ulong n1, ulong n0, ulong a1, ulong a0)
+{
+    ll_mont_t M;
+    ulong nm1[2], t[2], x[2], mone[2];
+    slong s, i;
+
+    s = n_ll_val2_nm1(t, nm1, n1, n0);
+    ll_mont_init(M, n1, n0);
+
+    /* also for a = 2: with 4-bit windows, the products by powers of 2 are
+       cheaper than a doubling after every squaring, which lengthens the
+       chain of dependent operations */
+    ll_to_mont(x, a1, a0, M);
+    _n_ll_mont_powmod(x, x, t, 2, M);
+
+    /* -1 in Montgomery form */
+    sub_ddmmss(mone[1], mone[0], n1, n0, M->one[1], M->one[0]);
+
+    if ((x[0] == M->one[0] && x[1] == M->one[1]) ||
+        (x[0] == mone[0] && x[1] == mone[1]))
+        return 1;
+
+    for (i = 1; i < s; i++)
+    {
+        LL_SQRMOD(x[1], x[0], x[1], x[0], n1, n0, M->np);
+        if (x[0] == mone[0] && x[1] == mone[1])
+            return 1;
+        if (x[0] == M->one[0] && x[1] == M->one[1])
+            return 0;
+    }
+
+    return 0;
+}
+
+int
+n_ll_is_strong_probabprime2(ulong nhi, ulong nlo)
+{
+    FLINT_ASSERT(nhi != 0);
+    FLINT_ASSERT(nlo % 2 != 0);
+
+    if (nhi < N_LL_SMALL_BASE2_BOUND)
+    {
+        ulong n[2] = { nlo, nhi }, nm1[2], t[2], ninv[2], y[2];
+        slong s;
+
+        s = n_ll_val2_nm1(t, nm1, nhi, nlo);
+        n_ll_small_preinv(ninv, n);
+        n_ll_small_2_powmod(y, t, n, ninv);
+        return n_ll_small_sprp_stage2(y, s, nm1, n, ninv);
+    }
+
+    return n_ll_sprp_mont(nhi, nlo, 0, 2);
+}
+
+int
+n_ll_is_strong_probabprime(ulong nhi, ulong nlo, ulong ahi, ulong alo)
+{
+    ulong nm1hi, nm1lo;
+
+    FLINT_ASSERT(nhi != 0);
+    FLINT_ASSERT(nlo % 2 != 0);
+    FLINT_ASSERT(ahi < nhi || (ahi == nhi && alo < nlo));
+
+    sub_ddmmss(nm1hi, nm1lo, nhi, nlo, 0, 1);
+
+    if ((ahi == 0 && alo <= 1) || (ahi == nm1hi && alo == nm1lo))
+        return 1;
+
+    if (ahi == 0 && alo == 2)
+        return n_ll_is_strong_probabprime2(nhi, nlo);
+
+    return n_ll_sprp_mont(nhi, nlo, ahi, alo);
+}
+
+#if FLINT_BITS == 32
+
+/*
+    Every two-limb n (n < 2^64) is below the bound 3.3 * 10^24 of the
+    Sorenson-Webster test, so trial division and strong probable prime
+    tests to the first 13 prime bases decide primality.
+*/
+int
+n_ll_is_prime(ulong nhi, ulong nlo)
+{
+    static const unsigned char primes[] = { 3, 5, 7, 11, 13, 17, 19, 23, 29,
+        31, 37, 41, 43, 47, 53, 59, 61, 67, 71, 73, 79, 83, 89, 97 };
+    slong i;
+
+    FLINT_ASSERT(nhi != 0);
+
+    if (nlo % 2 == 0)
+        return 0;
+
+    for (i = 0; i < (slong) sizeof(primes); i++)
+    {
+        ulong p = primes[i];
+        if (n_ll_mod_preinv(nhi, nlo, p, n_preinvert_limb(p)) == 0)
+            return 0;
+    }
+
+    if (!n_ll_is_strong_probabprime2(nhi, nlo))
+        return 0;
+
+    for (i = 0; i < 12; i++)
+        if (!n_ll_is_strong_probabprime(nhi, nlo, 0, primes[i]))
+            return 0;
+
+    return 1;
+}
+
+#else
+
+static int
+n_ll_small_is_prime_mr(ulong n1, ulong n0)
+{
+    ulong nm1[2], t[2], y[2];
+    slong s;
+    slong i;
+    ulong n[2] = { n0, n1 };
+    ulong ninv[2];
+
+    FLINT_ASSERT(n1 != 0);
+    FLINT_ASSERT(n0 % 2 != 0);
+
+    s = n_ll_val2_nm1(t, nm1, n1, n0);
     n_ll_small_preinv(ninv, n);
 
     /* Base-2 test. */
     n_ll_small_2_powmod(y, t, n, ninv);
     if (!n_ll_small_sprp_stage2(y, s, nm1, n, ninv))
         return 0;
-
-    /* Only a probable prime */
-    if (base2only)
-        return -1;
 
     /* Odd base tests. */
     static const unsigned char bases[12] = { 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41 }; 
@@ -555,25 +675,6 @@ n_ll_le(ulong ahi, ulong alo, ulong bhi, ulong blo)
 }
 
 
-/* FIXME: until we have good double-limb implementation, mock one up. */
-#include <fmpz.h>
-
-static int
-n_ll_fallback_is_prime_base2(ulong nhi, ulong nlo)
-{
-    int res;
-    fmpz_t nn;
-    fmpz_init(nn);
-    fmpz_set_uiui(nn, nhi, nlo);
-    fmpz base2 = 2;
-    if (!fmpz_is_strong_probabprime(nn, &base2))
-        res = 0;
-    else
-        res = -1;
-    fmpz_clear(nn);
-    return res;
-}
-
 int
 n_ll_is_prime(ulong nhi, ulong nlo)
 {
@@ -623,10 +724,9 @@ n_ll_is_prime(ulong nhi, ulong nlo)
 
     if (n1 > SWbound[1] || (n1 == SWbound[1] && n0 >= SWbound[0]))
     {
-        /* 6 * 2 * (357913941 * 2^64) < 2^192, so we can use the fast
-           base-2 Miller-Rabin code */
-        if (n1 < UWORD(357913941))
-            return n_ll_small_is_prime_mr(n1, n0, 1);
+        /* below 2^92.4, the fast 1.5-limb base-2 Miller-Rabin code applies */
+        if (n1 < N_LL_SMALL_BASE2_BOUND)
+            return n_ll_is_strong_probabprime2(n1, n0) ? -1 : 0;
         else /* The base-2 test is slower now, so do some extra trial division. */
         {
             if (nhi < FAST_TRIAL_BOUND)
@@ -650,11 +750,11 @@ n_ll_is_prime(ulong nhi, ulong nlo)
                 }
             }
 
-            return n_ll_fallback_is_prime_base2(n1, n0);
+            return n_ll_is_strong_probabprime2(n1, n0) ? -1 : 0;
         }
     }
 
-    return n_ll_small_is_prime_mr(n1, n0, 0);
+    return n_ll_small_is_prime_mr(n1, n0);
 }
 
 #endif

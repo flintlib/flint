@@ -9,6 +9,7 @@
     (at your option) any later version.  See <https://www.gnu.org/licenses/>.
 */
 
+#include "ulong_extras.h"
 #include "fmpz.h"
 
 int fmpz_is_strong_probabprime(const fmpz_t n, const fmpz_t base)
@@ -18,6 +19,30 @@ int fmpz_is_strong_probabprime(const fmpz_t n, const fmpz_t base)
 
    if (fmpz_cmp_ui(n, 1) <= 0)
       return 0;
+
+   /* odd n of two limbs and a nonnegative base: two-limb Montgomery
+      arithmetic (with the base reduced mod n, as below; negative bases
+      take the generic path, which treats them slightly differently) */
+   if (fmpz_size(n) == 2 && fmpz_is_odd(n) && fmpz_sgn(base) >= 0)
+   {
+      ulong n1, n0, a1, a0;
+
+      fmpz_get_uiui(&n1, &n0, n);
+
+      if (fmpz_cmp(base, n) < 0)
+      {
+         fmpz_get_uiui(&a1, &a0, base);
+      }
+      else
+      {
+         fmpz_init(a);
+         fmpz_mod(a, base, n);
+         fmpz_get_uiui(&a1, &a0, a);
+         fmpz_clear(a);
+      }
+
+      return n_ll_is_strong_probabprime(n1, n0, a1, a0);
+   }
 
    fmpz_init(a);
    fmpz_init(t);

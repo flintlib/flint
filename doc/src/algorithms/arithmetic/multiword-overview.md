@@ -127,9 +127,9 @@ when `gr_ctx_init_mpn_mod` succeeds, and the `fmpz_mod` ring otherwise.
   $\Z[\zeta_{p^k}]/(n)$ with `mpn_mod` coefficients when $n$ has 2 to 16
   limbs (file `aprcl/unity_zp_mpn.c`); this is the bottleneck of the
   test.
-- The ECPP primality prover does its elliptic curve point arithmetic over
-  `mpn_mod` for moduli of 2 to 16 limbs and over `fmpz_mod` beyond (file
-  `ecpp/point_gr.c`).
+- The ECPP primality prover does its elliptic curve point arithmetic with
+  `flint_mpn_mulmod_preinvn` on residues shifted to the normalised modulus,
+  for any number of limbs (files `ecpp/fp.c` and `ecpp/curve.c`).
 - `fmpz_lucas_chain` evaluates Lucas sequences over `nmod`, `mpn_mod` or
   `fmpz_mod`.
 - `fmpz_poly_hensel_lift_tree_recursive` lifts factorisations over

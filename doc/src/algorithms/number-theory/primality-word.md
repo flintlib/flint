@@ -61,4 +61,7 @@ applications, or as certificates:
 - `n_ll_is_prime` handles two-word integers, deterministically below about
   $2^{81}$, with the double-word exponentiations `n_ll_small_2_powmod` and
   `n_ll_small_powmod_triple` reduced with the two-word Barrett
-  inverse $\lfloor B^3/n \rfloor$ computed by `n_ll_small_preinv`.
+  inverse $\lfloor B^3/n \rfloor$ computed by `n_ll_small_preinv`. Above
+  that, and for general bases (`n_ll_is_strong_probabprime`), the
+  exponentiations use two-word Montgomery arithmetic with 4-bit windows;
+  with 32-bit words, the 13-base test then decides every two-word integer.

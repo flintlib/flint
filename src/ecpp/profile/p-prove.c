@@ -1,6 +1,6 @@
 /*
     Copyright (C) 2026 Fredrik Johansson
-    Developed using Claude Fable 5.1
+    Developed using Claude Opus 5.5
 
     This file is part of FLINT.
 
@@ -11,53 +11,68 @@
 */
 
 /*
-    Timing of ECPP against APRCL on random primes.
+    Timings of ecpp_prove and ecpp_verify on random primes.
 
-    Usage: p-prove [bits] [threads] [seed] [aprcl]
-
-    Compile prove.c with -DECPP_PROFILE for a breakdown of the ECPP time.
+    usage: p-prove [maxbits [count [threads [verbose]]]]
 */
 
 #include <stdlib.h>
 #include "profiler.h"
 #include "fmpz.h"
-#include "aprcl.h"
 #include "ecpp.h"
 
-int
-main(int argc, char ** argv)
+int main(int argc, char * argv[])
 {
-    slong bits = argc > 1 ? atol(argv[1]) : 1000;
-    int nthreads = argc > 2 ? atoi(argv[2]) : 1;
-    ulong seed = argc > 3 ? atol(argv[3]) : 1;
-    int aprcl = argc > 4 ? atoi(argv[4]) : 0;
-    fmpz_t n;
+    slong maxbits = (argc > 1) ? atol(argv[1]) : 1024;
+    slong count = (argc > 2) ? atol(argv[2]) : 3;
+    slong threads = (argc > 3) ? atol(argv[3]) : 1;
+    int verbose = (argc > 4) ? atoi(argv[4]) : 0;
+    slong bits, i;
     flint_rand_t state;
-    ecpp_cert_t cert;
-    timeit_t t;
-    int r;
+    fmpz_t n;
 
-    flint_set_num_threads(nthreads);
-    fmpz_init(n);
+    flint_set_num_threads(threads);
+    ecpp_set_verbose(verbose);
     flint_rand_init(state);
-    flint_rand_set_seed(state, seed, seed + 7);
-    fmpz_randprime(n, state, bits, 0);
-    ecpp_cert_init(cert);
+    fmpz_init(n);
 
-    timeit_start(t);
-    if (aprcl)
-        r = aprcl_is_prime(n);
-    else
-        r = ecpp_prove(cert, n);
-    timeit_stop(t);
+    flint_printf("%8s %12s %12s %8s\n", "bits", "prove (s)", "verify (s)", "steps");
 
-    flint_printf("%s: %wd bits, %d threads, result %d, %wd steps, %.3f s\n",
-        aprcl ? "aprcl" : "ecpp", bits, nthreads, r, cert->num, t->wall / 1000.0);
-    if (!aprcl && r == 1 && !ecpp_verify(cert, n))
-        flint_printf("certificate does not verify!\n");
+    for (bits = 128; bits <= maxbits; bits *= 2)
+    {
+        double tp = 0.0, tv = 0.0, steps = 0.0;
+        timeit_t t;
 
-    ecpp_cert_clear(cert);
+        for (i = 0; i < count; i++)
+        {
+            ecpp_cert_t cert;
+            ecpp_cert_init(cert);
+
+            fmpz_randbits_unsigned(n, state, bits);
+            fmpz_setbit(n, bits - 1);
+            fmpz_nextprime(n, n, 0);
+
+            timeit_start(t);
+            if (ecpp_prove(cert, n) != 1)
+                flint_printf("FAIL: ecpp_prove did not prove %{fmpz}\n", n);
+            timeit_stop(t);
+            tp += t->wall * 0.001;
+
+            timeit_start(t);
+            if (!ecpp_verify(cert, n))
+                flint_printf("FAIL: ecpp_verify\n");
+            timeit_stop(t);
+            tv += t->wall * 0.001;
+
+            steps += cert->length;
+            ecpp_cert_clear(cert);
+        }
+
+        flint_printf("%8wd %12.4f %12.4f %8.1f\n", bits, tp / count, tv / count, steps / count);
+    }
+
     fmpz_clear(n);
     flint_rand_clear(state);
+    flint_cleanup_master();
     return 0;
 }

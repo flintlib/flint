@@ -1,6 +1,6 @@
 /*
     Copyright (C) 2026 Fredrik Johansson
-    Developed using Claude Fable 5.1
+    Developed using Claude Opus 5.5
 
     This file is part of FLINT.
 
@@ -12,132 +12,147 @@
 
 #include "ulong_extras.h"
 #include "fmpz.h"
-#include "fmpz_mod.h"
-#include "ecpp.h"
+#include "ecpp/impl.h"
 
 /*
-    Checks one step of a certificate. Returns 1 if the step is valid, i.e.
-    n is prime provided q is prime; 0 otherwise.
-*/
-int
-ecpp_verify_step(const ecpp_step_struct * s)
-{
-    int result = 0;
-    fmpz_t t, u, k, acc;
-    fmpz_mod_ctx_t ctx;
-    ecpp_point_t P, R;
+    Theorem (Goldwasser-Kilian, Atkin-Morain). Let n > 1 with gcd(n, 6) = 1,
+    E : y^2 = x^3 + a x + b with gcd(4 a^3 + 27 b^2, n) = 1, q a prime with
+    q > (n^(1/4) + 1)^2 and P in E(Z/nZ) such that, for every prime p | n,
+    Q = k P is not the point at infinity mod p and q Q is. Then n is prime.
 
-    if (fmpz_cmp_ui(s->n, 3) <= 0 || fmpz_is_even(s->n))
+    The conditions mod p for all p | n are established by ecpp_check_point.
+*/
+
+/* q > (n^(1/4) + 1)^2, checked as (isqrt(q) - 1)^4 > n */
+int
+ecpp_q_large_enough(const fmpz_t q, const fmpz_t n)
+{
+    fmpz_t s;
+    int ok;
+
+    /* q^2 < 2^(2 bits(q)) <= 2^(bits(n) - 1) <= n */
+    if (fmpz_sgn(q) <= 0 || 2 * fmpz_bits(q) < fmpz_bits(n))
+        return 0;
+    /* (isqrt(q) - 1)^4 >= 2^(2 bits(q) - 6) >= 2^(bits(n) + 3) > n */
+    if (2 * fmpz_bits(q) > fmpz_bits(n) + 8)
+        return 1;
+
+    fmpz_init(s);
+    fmpz_sqrt(s, q);
+    fmpz_sub_ui(s, s, 1);
+    fmpz_mul(s, s, s);
+    fmpz_mul(s, s, s);
+    ok = (fmpz_cmp(s, n) > 0);
+    fmpz_clear(s);
+    return ok;
+}
+
+int
+ecpp_verify_step(const ecpp_step_struct * st)
+{
+    fmpz_t a, b, x, y, t, u, k;
+    const fmpz * n = st->n;
+    int ok = 0;
+
+    if (fmpz_cmp_ui(n, 5) <= 0 || fmpz_is_even(n) || fmpz_divisible_si(n, 3))
+        return 0;
+    if (st->P->zero || fmpz_sgn(st->m) <= 0 || fmpz_cmp_ui(st->q, 3) < 0)
+        return 0;
+    if (!ecpp_q_large_enough(st->q, n))
         return 0;
 
-    fmpz_init(t);
-    fmpz_init(u);
-    fmpz_init(k);
-    fmpz_init(acc);
-    fmpz_mod_ctx_init(ctx, s->n);
-    ecpp_point_init(P);
-    ecpp_point_init(R);
+    fmpz_init(a); fmpz_init(b); fmpz_init(x); fmpz_init(y);
+    fmpz_init(t); fmpz_init(u); fmpz_init(k);
 
-    /* q | m, m = k q with k > 1 */
-    if (fmpz_cmp_ui(s->q, 1) <= 0 || !fmpz_divisible(s->m, s->q))
-        goto cleanup;
-    fmpz_divexact(k, s->m, s->q);
-    if (fmpz_cmp_ui(k, 1) <= 0)
+    fmpz_mod(a, st->a, n);
+    fmpz_mod(b, st->b, n);
+    fmpz_mod(x, &st->P->x, n);
+    fmpz_mod(y, &st->P->y, n);
+
+    /* q | m */
+    fmpz_fdiv_qr(k, t, st->m, st->q);
+    if (!fmpz_is_zero(t))
         goto cleanup;
 
-    /* q > (n^{1/4} + 1)^2, i.e. (sqrt(q) - 1)^4 > n; check via floor roots */
-    fmpz_sqrt(t, s->q);                     /* t = floor(sqrt(q)) */
-    fmpz_sub_ui(t, t, 1);
-    if (fmpz_sgn(t) <= 0)
-        goto cleanup;
-    fmpz_pow_ui(u, t, 4);                   /* (floor(sqrt q) - 1)^4 */
-    /* need (sqrt(q) - 1)^4 > n; sqrt(q) - 1 >= floor(sqrt(q)) - 1, so this suffices */
-    if (fmpz_cmp(u, s->n) <= 0)
-        goto cleanup;
-
-    /* gcd(6, n) = 1 and the curve is nonsingular: gcd(4a^3 + 27b^2, n) = 1 */
-    if (fmpz_divisible_si(s->n, 3))
-        goto cleanup;
-    fmpz_mod_mul(t, s->a, s->a, ctx);
-    fmpz_mod_mul(t, t, s->a, ctx);
-    fmpz_mod_mul_ui(t, t, 4, ctx);
-    fmpz_mod_mul(u, s->b, s->b, ctx);
-    fmpz_mod_mul_ui(u, u, 27, ctx);
-    fmpz_mod_add(t, t, u, ctx);
-    fmpz_gcd(t, t, s->n);
+    /* gcd(4 a^3 + 27 b^2, n) = 1 */
+    fmpz_powm_ui(t, a, 3, n);
+    fmpz_mul_ui(t, t, 4);
+    fmpz_powm_ui(u, b, 2, n);
+    fmpz_addmul_ui(t, u, 27);
+    fmpz_gcd(t, t, n);
     if (!fmpz_is_one(t))
         goto cleanup;
 
     /* P on the curve */
-    fmpz_mod_mul(t, s->x, s->x, ctx);
-    fmpz_mod_add(t, t, s->a, ctx);
-    fmpz_mod_mul(t, t, s->x, ctx);
-    fmpz_mod_add(t, t, s->b, ctx);
-    fmpz_mod_mul(u, s->y, s->y, ctx);
-    if (!fmpz_equal(t, u))
+    fmpz_mul(t, x, x);
+    fmpz_add(t, t, a);
+    fmpz_mul(t, t, x);
+    fmpz_add(t, t, b);
+    fmpz_submul(t, y, y);
+    fmpz_mod(t, t, n);
+    if (!fmpz_is_zero(t))
         goto cleanup;
 
-    ecpp_point_set_affine(P, s->x, s->y);
-    fmpz_one(acc);
+    {
+        ecpp_fp_ctx_t ctx;
+        nn_ptr tmp;
+        slong nl;
 
-    /* m P = O */
-    ecpp_point_mul(R, P, s->m, s->a, acc, ctx);
-    if (!ecpp_point_is_zero(R))
-        goto cleanup;
+        if (fmpz_size(n) > ECPP_FP_MAX_LIMBS)
+            goto cleanup;
 
-    /* (m / q) P != O */
-    ecpp_point_mul(R, P, k, s->a, acc, ctx);
-    if (ecpp_point_is_zero(R))
-        goto cleanup;
-
-    /* all case distinctions were legitimate */
-    fmpz_gcd(t, acc, s->n);
-    if (!fmpz_is_one(t))
-        goto cleanup;
-
-    result = 1;
+        ecpp_fp_ctx_init(ctx, n);
+        nl = ctx->n;
+        tmp = flint_malloc(3 * nl * sizeof(ulong));
+        ecpp_fp_set_fmpz(tmp, x, ctx);
+        ecpp_fp_set_fmpz(tmp + nl, y, ctx);
+        ecpp_fp_set_fmpz(tmp + 2 * nl, a, ctx);
+        ok = (ecpp_check_point(NULL, NULL, tmp, tmp + nl, tmp + 2 * nl, k, st->q, ctx) == 1);
+        flint_free(tmp);
+        ecpp_fp_ctx_clear(ctx);
+    }
 
 cleanup:
-    ecpp_point_clear(P);
-    ecpp_point_clear(R);
-    fmpz_mod_ctx_clear(ctx);
-    fmpz_clear(t);
-    fmpz_clear(u);
-    fmpz_clear(k);
-    fmpz_clear(acc);
-
-    return result;
+    fmpz_clear(a); fmpz_clear(b); fmpz_clear(x); fmpz_clear(y);
+    fmpz_clear(t); fmpz_clear(u); fmpz_clear(k);
+    return ok;
 }
 
-/*
-    Returns 1 if the certificate proves that n is prime, 0 otherwise. The
-    chain must start at n and be consecutive (n_{i+1} = q_i), and end with
-    a q < 2^64 which is checked directly. For n < 2^64 the certificate is
-    empty and n is checked directly.
-*/
+/* the end of the chain: below 2^64, where primality is decided directly
+   (also on 32-bit systems, so that certificates are portable) */
+static int
+_small_is_prime(const fmpz_t q)
+{
+    if (fmpz_sgn(q) <= 0 || fmpz_bits(q) > 64)
+        return 0;
+    if (fmpz_abs_fits_ui(q))
+        return n_is_prime(fmpz_get_ui(q));
+    return fmpz_is_prime(q) == 1;
+}
+
 int
 ecpp_verify(const ecpp_cert_t cert, const fmpz_t n)
 {
     slong i;
     const fmpz * last;
 
-    if (cert->num == 0)
-        return fmpz_sgn(n) > 0 && fmpz_bits(n) <= 64 && fmpz_is_prime(n);
+    if (fmpz_sgn(n) <= 0)
+        return 0;
+
+    if (cert->length == 0)
+        return _small_is_prime(n);
 
     if (!fmpz_equal(cert->steps[0].n, n))
         return 0;
 
-    for (i = 0; i < cert->num; i++)
+    for (i = 0; i < cert->length; i++)
     {
-        const ecpp_step_struct * s = cert->steps + i;
-
-        if (i > 0 && !fmpz_equal(s->n, cert->steps[i - 1].q))
+        if (i > 0 && !fmpz_equal(cert->steps[i].n, cert->steps[i - 1].q))
             return 0;
-
-        if (!ecpp_verify_step(s))
+        if (!ecpp_verify_step(cert->steps + i))
             return 0;
     }
 
-    last = cert->steps[cert->num - 1].q;
-    return fmpz_sgn(last) > 0 && fmpz_bits(last) <= 64 && fmpz_is_prime(last);
+    last = cert->steps[cert->length - 1].q;
+    return _small_is_prime(last);
 }

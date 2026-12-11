@@ -1842,6 +1842,15 @@ result are *not* shifted: only `d` holds the shifted modulus.
 :::
 
 ::: function
+void flint_mpn_mulmod_preinvn_3(mp_ptr r, mp_srcptr a, mp_srcptr b, mp_srcptr d, mp_srcptr dinv, ulong norm)
+void flint_mpn_mulmod_preinvn_4(mp_ptr r, mp_srcptr a, mp_srcptr b, mp_srcptr d, mp_srcptr dinv, ulong norm)
+
+The same as `flint_mpn_mulmod_preinvn_2` for $n = 3$ and $n = 4$. These
+sizes, like $n = 2$, use straight-line code with the products computed
+inline (also in `flint_mpn_mulmod_preinvn`).
+:::
+
+::: function
 void flint_mpn_powmod_preinvn(mp_ptr res, mp_srcptr a, mp_srcptr e, mp_size_t en, mp_size_t n, mp_srcptr d, mp_srcptr dinv, ulong norm)
 
 Sets $(\mathit{res}, n)$ to $a^e \bmod d$, where the exponent is the
@@ -1949,7 +1958,9 @@ when $s \le 2$ ($a^{(d+1)/4}$, or Atkin's formula); Tonelli–Shanks is used
 for $3 \le s < 32$, and Müller's variant of the Cipolla–Lehmer algorithm,
 whose cost does not depend on $s$, for $s \ge 32$. See
 [](algorithms/number-theory/sqrt-mod-p). The arithmetic is
-`flint_mpn_mulmod_preinvn` and `flint_mpn_powmod_preinvn` throughout.
+`flint_mpn_mulmod_preinvn` and `flint_mpn_powmod_preinvn` throughout,
+except for $n = 2$ and $s < 32$, which is handed to `n_ll_sqrtmod`
+(Montgomery arithmetic).
 :::
 :::
 

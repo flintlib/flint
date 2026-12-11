@@ -33,16 +33,6 @@
 
 #if FLINT_BITS == 64
 
-typedef struct
-{
-    ulong n0, n1, np;
-    ulong one[2];    /* R mod n */
-    ulong R2[2];     /* R^2 mod n */
-}
-ll_mont_s;
-
-typedef ll_mont_s ll_mont_t[1];
-
 #define MMUL(r, a, b) \
     LL_MULMOD((r)[1], (r)[0], (a)[1], (a)[0], (b)[1], (b)[0], M->n1, M->n0, M->np)
 #define MADD(r, a, b) \
@@ -51,34 +41,6 @@ typedef ll_mont_s ll_mont_t[1];
     LL_SUBMOD((r)[1], (r)[0], (a)[1], (a)[0], (b)[1], (b)[0], M->n1, M->n0)
 #define MSQR(r, a) \
     LL_SQRMOD((r)[1], (r)[0], (a)[1], (a)[0], M->n1, M->n0, M->np)
-
-static void
-ll_mont_init(ll_mont_t M, ulong n1, ulong n0)
-{
-    ulong num[5], quot[4], nvec[2];
-
-    M->n0 = n0;
-    M->n1 = n1;
-    M->np = LL_NEG_NINV(n0);
-
-    nvec[0] = n0;
-    nvec[1] = n1;
-
-    /* R^2 mod n, where R = 2^(2*FLINT_BITS) */
-    num[0] = num[1] = num[2] = num[3] = 0;
-    num[4] = 1;
-    flint_mpn_tdiv_qr(quot, M->R2, num, 5, nvec, 2);
-
-    /* R mod n = R^2 / R */
-    LL_MULMOD(M->one[1], M->one[0], M->R2[1], M->R2[0], 0, 1, n1, n0, M->np);
-}
-
-/* convert the two-word value {a1,a0} in [0,n) into Montgomery form */
-static void
-ll_to_mont(nn_ptr r, ulong a1, ulong a0, const ll_mont_t M)
-{
-    LL_MULMOD(r[1], r[0], a1, a0, M->R2[1], M->R2[0], M->n1, M->n0, M->np);
-}
 
 /*
    Montgomery curve arithmetic on (X : Z) coordinates.  In both routines
