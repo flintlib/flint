@@ -202,7 +202,7 @@ TEST_FUNCTION_START(qqbar_evaluate_fmpz_mpoly_is_zero, state)
         qqbar_ptr x;
         qqbar_t E;
         _dispatch_answers_struct a, b, c;
-        int fail, gate;
+        int fail, gate, scaled;
 
         n = 1 + n_randint(state, 4);
         fmpz_mpoly_ctx_init(ctx, n, ORD_LEX);
@@ -228,6 +228,7 @@ TEST_FUNCTION_START(qqbar_evaluate_fmpz_mpoly_is_zero, state)
 
         fail = 0;
         gate = 0;
+        scaled = 0;
 
         if (qqbar_evaluate_fmpz_mpoly(E, f, x, 100, 2000, ctx))
         {
@@ -239,6 +240,7 @@ TEST_FUNCTION_START(qqbar_evaluate_fmpz_mpoly_is_zero, state)
             {
                 fmpz_randbits_unsigned(k, state, 66 + n_randint(state, 35));
                 fmpz_mpoly_scalar_mul_fmpz(f, f, k, ctx);
+                scaled = 1;
                 _qqbar_evaluate_fmpz_mpoly_merge(h, f, x, ctx);
                 gate = FLINT_ABS(fmpz_mpoly_max_bits(h)) > 64;
             }
@@ -277,7 +279,17 @@ TEST_FUNCTION_START(qqbar_evaluate_fmpz_mpoly_is_zero, state)
             {
                 flint_printf("x%wd = ", i + 1); qqbar_print(x + i); flint_printf("\n\n");
             }
-            flint_printf("E = "); qqbar_print(E); flint_printf("\n\n");
+            if (scaled)
+            {
+                /* f was multiplied by the factor after E was computed */
+                flint_printf("factor = "); fmpz_print(k); flint_printf("\n\n");
+                flint_printf("E (value of f before the factor) = ");
+            }
+            else
+            {
+                flint_printf("E = ");
+            }
+            qqbar_print(E); flint_printf("\n\n");
             flint_printf("prec_max = %wd, above the height gate %d\n", prec_max, gate);
             _dispatch_answers_print("dispatch", &a);
             _dispatch_answers_print("enclosures", &b);

@@ -9883,11 +9883,17 @@ def _qqbar_evaluate_entries(f, x):
 
 
 def _qqbar_evaluate_check_D(D):
+    # ctypes converts to a C integer only an object with __index__: Python
+    # integers and the integers of this module
+    if not hasattr(type(D), "__index__"):
+        raise TypeError(f"D = {D} must be an integer, not {type(D).__name__}")
     if not 0 <= D <= WORD_MAX:
         raise ValueError(f"D = {D} must be a nonnegative word")
 
 
 def _qqbar_evaluate_check_prec_max(prec_max):
+    if not hasattr(type(prec_max), "__index__"):
+        raise TypeError(f"prec_max = {prec_max} must be an integer, not {type(prec_max).__name__}")
     if not 2 <= prec_max <= WORD_MAX:
         raise ValueError(f"prec_max = {prec_max} must be a word of at least 2")
 
@@ -9956,6 +9962,10 @@ class fmpz_mpoly(gr_elem):
             Traceback (most recent call last):
               ...
             ValueError: D = -1 must be a nonnegative word
+            >>> (x1*x2 - x3).qqbar_evaluate_separation_bits(x, D=4.0)
+            Traceback (most recent call last):
+              ...
+            TypeError: D = 4.0 must be an integer, not float
         """
         _qqbar_evaluate_check_D(D)
         entries, array = _qqbar_evaluate_entries(self, x)
@@ -9999,6 +10009,10 @@ class fmpz_mpoly(gr_elem):
             Traceback (most recent call last):
               ...
             ValueError: prec_max = 1 must be a word of at least 2
+            >>> (x1*x2 - x3).qqbar_evaluate_is_zero(x, prec_max=100.0)
+            Traceback (most recent call last):
+              ...
+            TypeError: prec_max = 100.0 must be an integer, not float
         """
         return _qqbar_evaluate_predicate(self, x, D, prec_max,
             libcalcium.qqbar_evaluate_fmpz_mpoly_is_zero,

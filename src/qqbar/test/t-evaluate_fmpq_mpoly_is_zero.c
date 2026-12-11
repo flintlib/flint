@@ -93,19 +93,17 @@ _fmpq_dispatch_answers_equal(const _fmpq_dispatch_answers_struct * a,
    zero test, the signs and the reality of f(x). A constant factor would go
    to the content and leave the numerator f->zpoly unchanged; the constant
    term k + m(0) of g puts it, and its merged form unless it is zero, above
-   the height gate of the dispatch. */
+   the height gate of the dispatch. The factor g is returned. */
 static void
-_fmpq_mpoly_mul_large_positive(fmpq_mpoly_t f, qqbar_srcptr x, slong n,
-    flint_rand_t state, const fmpq_mpoly_ctx_t ctx)
+_fmpq_mpoly_mul_large_positive(fmpq_mpoly_t f, fmpq_mpoly_t g,
+    qqbar_srcptr x, slong n, flint_rand_t state, const fmpq_mpoly_ctx_t ctx)
 {
     slong j;
     fmpz_t k;
     fmpq_poly_t m;
-    fmpq_mpoly_t g;
 
     fmpz_init(k);
     fmpq_poly_init(m);
-    fmpq_mpoly_init(g, ctx);
 
     j = n_randint(state, n);
     fmpz_randbits_unsigned(k, state, 66 + n_randint(state, 35));
@@ -116,7 +114,6 @@ _fmpq_mpoly_mul_large_positive(fmpq_mpoly_t f, qqbar_srcptr x, slong n,
 
     fmpz_clear(k);
     fmpq_poly_clear(m);
-    fmpq_mpoly_clear(g, ctx);
 }
 
 static void
@@ -167,17 +164,18 @@ TEST_FUNCTION_START(qqbar_evaluate_fmpq_mpoly_is_zero, state)
     {
         slong i, n, prec_max;
         fmpq_mpoly_ctx_t ctx;
-        fmpq_mpoly_t f;
+        fmpq_mpoly_t f, g;
         fmpz_mpoly_t h;
         qqbar_ptr x;
         qqbar_t E, c;
         _fmpq_dispatch_answers_struct a, b, d;
-        int fail, have_E, gate;
+        int fail, have_E, gate, scaled;
 
         n = 1 + n_randint(state, 4);
         fmpq_mpoly_ctx_init(ctx, n, ORD_LEX);
 
         fmpq_mpoly_init(f, ctx);
+        fmpq_mpoly_init(g, ctx);
         fmpz_mpoly_init(h, ctx->zctx);
         x = _qqbar_vec_init(n);
         qqbar_init(E);
@@ -208,12 +206,14 @@ TEST_FUNCTION_START(qqbar_evaluate_fmpq_mpoly_is_zero, state)
 
         fail = 0;
         gate = 0;
+        scaled = 0;
 
         if (have_E)
         {
             if (n_randint(state, 4) == 0)
             {
-                _fmpq_mpoly_mul_large_positive(f, x, n, state, ctx);
+                _fmpq_mpoly_mul_large_positive(f, g, x, n, state, ctx);
+                scaled = 1;
                 _qqbar_evaluate_fmpz_mpoly_merge(h, f->zpoly, x, ctx->zctx);
                 gate = FLINT_ABS(fmpz_mpoly_max_bits(h)) > 64;
             }
@@ -250,7 +250,17 @@ TEST_FUNCTION_START(qqbar_evaluate_fmpq_mpoly_is_zero, state)
             {
                 flint_printf("x%wd = ", i + 1); qqbar_print(x + i); flint_printf("\n\n");
             }
-            flint_printf("E = "); qqbar_print(E); flint_printf("\n\n");
+            if (scaled)
+            {
+                /* f was multiplied by the factor after E was computed */
+                flint_printf("factor = "); fmpq_mpoly_print_pretty(g, NULL, ctx); flint_printf("\n\n");
+                flint_printf("E (value of f before the factor) = ");
+            }
+            else
+            {
+                flint_printf("E = ");
+            }
+            qqbar_print(E); flint_printf("\n\n");
             flint_printf("prec_max = %wd, above the height gate %d\n", prec_max, gate);
             _fmpq_dispatch_answers_print("dispatch", &a);
             _fmpq_dispatch_answers_print("enclosures", &b);
@@ -259,6 +269,7 @@ TEST_FUNCTION_START(qqbar_evaluate_fmpq_mpoly_is_zero, state)
         }
 
         fmpq_mpoly_clear(f, ctx);
+        fmpq_mpoly_clear(g, ctx);
         fmpz_mpoly_clear(h, ctx->zctx);
         fmpq_mpoly_ctx_clear(ctx);
         _qqbar_vec_clear(x, n);
