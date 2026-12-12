@@ -77,5 +77,51 @@ TEST_FUNCTION_START(n_ll_is_prime, state)
 
 #endif
 
+    /* random two-limb n: a definite answer is that of a BPSW test (exact
+       in this range), and -1 (for base-2 strong probable primes) only
+       beyond the bound of the certified test (never with 32-bit limbs) */
+    {
+        fmpz_t n, p;
+        slong iter;
+
+        fmpz_init(n);
+        fmpz_init(p);
+
+        for (iter = 0; iter < 10000 * flint_test_multiplier(); iter++)
+        {
+            ulong n1, n0;
+            int r, e;
+
+            do {
+                switch (n_randint(state, 3))
+                {
+                    case 0:
+                        fmpz_randtest_unsigned(n, state, 2 * FLINT_BITS);
+                        break;
+                    case 1:
+                        fmpz_randtest_unsigned(n, state, 2 * FLINT_BITS);
+                        fmpz_nextprime(n, n, 0);
+                        break;
+                    default:
+                        fmpz_randtest_unsigned(p, state, FLINT_BITS);
+                        fmpz_nextprime(p, p, 0);
+                        fmpz_mul_2exp(n, p, 1);
+                        fmpz_sub_ui(n, n, 1);
+                        fmpz_mul(n, n, p);
+                }
+            } while (fmpz_size(n) != 2);
+
+            fmpz_get_uiui(&n1, &n0, n);
+            r = n_ll_is_prime(n1, n0);
+            e = fmpz_is_probabprime(n);
+
+            if (!(r == e || (r == -1 && FLINT_BITS == 64 && fmpz_bits(n) >= 82)))
+                TEST_FUNCTION_FAIL("n = %{fmpz}: %d, expected %d\n", n, r, e);
+        }
+
+        fmpz_clear(n);
+        fmpz_clear(p);
+    }
+
     TEST_FUNCTION_END(state);
 }

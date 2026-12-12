@@ -28,8 +28,8 @@ small risk is acceptable in exchange for speed:
 | Proved | Not proved |
 |---|---|
 | `n_is_prime`: deterministic for every word-size $n$ | `n_is_probabprime`: obsolete, now the same as `n_is_prime` |
-| `n_ll_is_prime`: proves or disproves primality of two-limb integers up to about 81 bits, and returns $-1$ (unknown) above | |
-| `fmpz_is_prime`: a proof (Pocklington, Morrison or Brillhart–Lehmer–Selfridge tests, APRCL or ECPP) | `fmpz_is_probabprime`: exact up to 64 bits, and up to about 81 bits where `n_ll_is_prime` decides; above that the Baillie–PSW test |
+| `n_ll_is_prime`: proves or disproves primality of two-limb integers up to about 81 bits (all of them with 32-bit limbs), and returns $-1$ (unknown) above | |
+| `fmpz_is_prime`: a proof (Pocklington, Morrison or Brillhart–Lehmer–Selfridge tests, APRCL or ECPP) | `fmpz_is_probabprime`: exact up to 64 bits, and up to about 81 bits where `n_ll_is_prime` decides (64-bit limbs); above that the Baillie–PSW test |
 | `fmpzi_is_prime` | `fmpzi_is_probabprime` |
 | `fmpz_nextprime(res, n, 1)`, `fmpz_randprime(f, state, bits, 1)` | the same with `proved = 0`, which for large numbers use GMP's `mpz_nextprime` |
 | `fmpz_factor`: every factor is proved prime | `fmpz_factor_smooth(..., proved = 0)`: factors are probable primes |

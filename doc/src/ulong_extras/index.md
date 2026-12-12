@@ -818,14 +818,31 @@ int n_ll_is_prime(ulong nhi, ulong nlo)
 
 Primality test for the two-limb integer $n = n_{hi} B + n_{lo}$ with
 $n_{hi} \ne 0$. Returns 1 (prime), 0 (composite) or $-1$ (unknown). The
-answer is always definite below about $2^{81}$ on 64-bit machines.
+answer is always definite below about $2^{81}$ on 64-bit machines, and for
+every two-limb $n$ (that is, $n < 2^{64}$) on 32-bit machines.
 
 ::: details
 For $n$ up to about 81 bits, trial division is followed by a strong probable
 prime test with the first 13 primes as bases, which proves primality in this
 range [@SorWeb2016]. For larger $n$, trial division and a base-2 test are
 done and the function returns 0 or $-1$; use `fmpz_is_prime` for a proof.
-On 32-bit machines the function currently always returns $-1$.
+:::
+:::
+
+::: function
+int n_ll_is_strong_probabprime2(ulong nhi, ulong nlo)
+int n_ll_is_strong_probabprime(ulong nhi, ulong nlo, ulong ahi, ulong alo)
+
+Test whether the odd two-limb integer $n = n_{hi} B + n_{lo}$ ($n_{hi} \ne
+0$) is a strong probable prime to base 2, respectively to base $a = a_{hi} B
++ a_{lo}$ with $0 \le a < n$. Returns 1 or 0; as for
+`fmpz_is_strong_probabprime`, $a \in \{0, 1, n - 1\}$ gives 1.
+
+::: details
+Two-word Montgomery arithmetic with 4-bit windows; for base 2 below about
+$2^{92}$ ($n_{hi} < B^{1/2}/12$), the "1.5-limb" Barrett arithmetic of
+`n_ll_small_2_powmod`, where the doublings cost almost nothing. Used by
+`n_ll_is_prime` and by `fmpz_is_strong_probabprime` for two-limb $n$.
 :::
 :::
 
@@ -1145,6 +1162,27 @@ $[0, p/2]$, or 0 if $a$ is not a square. Requires $a < p$.
 If $p$ is not prime, the result is either 0 or a genuine square root of $a$
 modulo $p$. This is a wrapper of `nmod_sqrt`, which should be called
 directly when an `nmod_t` for $p$ is available.
+:::
+:::
+
+::: function
+int n_ll_sqrtmod(nn_ptr r, ulong ahi, ulong alo, ulong nhi, ulong nlo)
+
+Square root of $a = a_{hi} B + a_{lo}$ modulo the odd two-limb prime $n =
+n_{hi} B + n_{lo}$ ($n_{hi} \ne 0$), for $0 \le a < n$, with the conventions
+of `flint_mpn_sqrtmod`: sets $(r, 2)$ to a square root and returns 1;
+returns 0, setting $r$ to zero, if the Jacobi symbol $(a/n)$ is $-1$
+(conclusive whether or not $n$ is prime), and $-1$ if the algorithm failed
+(for $n$ not prime, or, as for `flint_mpn_sqrtmod`, for a prime whose least
+quadratic nonresidue exceeds $2^{20}$, which is not known to occur). A
+returned root is always genuine.
+
+::: details
+Two-word Montgomery arithmetic: for $n - 1 = 2^s q$ with $q$ odd, a single
+exponentiation when $s \le 2$ ($a^{(n+1)/4}$, or Atkin's formula), and
+Tonelli–Shanks with a small nonresidue otherwise, which costs two
+exponentiations plus $O(s^2)$ products (`flint_mpn_sqrtmod` uses this
+function for two limbs when $s < 32$, and Müller's algorithm beyond).
 :::
 :::
 

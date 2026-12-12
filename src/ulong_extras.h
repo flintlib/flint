@@ -856,6 +856,9 @@ void n_prime_pi_bounds(ulong *lo, ulong *hi, ulong n);
 ulong n_nextprime(ulong n, int FLINT_UNUSED(proved));
 
 int n_ll_is_prime(ulong nhi, ulong nlo);
+int n_ll_is_strong_probabprime2(ulong nhi, ulong nlo);
+int n_ll_is_strong_probabprime(ulong nhi, ulong nlo, ulong ahi, ulong alo);
+int n_ll_sqrtmod(nn_ptr r, ulong ahi, ulong alo, ulong nhi, ulong nlo);
 
 /* Factorisation *************************************************************/
 

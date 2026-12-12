@@ -1044,7 +1044,9 @@ Runs the extended Euclidean algorithm on $r_2 > r_1 > 0$ until the
 remainder drops to at most $L$, with Lehmer's acceleration. On return
 $r_2$ and $r_1$ are the last two remainders and `co2`, `co1` the
 corresponding cofactors, with `co2`$\cdot r_1 -$ `co1`$\cdot r_2 = \pm
-r_{2,\mathrm{orig}}$. No aliasing is allowed.
+r_{2,\mathrm{orig}}$. The algorithm stops exactly at the first remainder
+$r_1 \le L$ of the Euclidean remainder sequence, so that $r_2 > L$ unless
+no step was needed. No aliasing is allowed.
 :::
 
 ## Chinese remaindering {#crt}
@@ -1360,8 +1362,9 @@ positive divisors of $n$, and to 0 for $n = 0$. Factors $n$.
 int fmpz_is_probabprime(const fmpz_t p)
 
 Returns 0 if $p$ is composite and 1 if it is a probable prime. For $p$ up
-to about 81 bits on 64-bit machines (where `n_is_prime` and
-`n_ll_is_prime` decide primality), the answer is exact; otherwise the
+to about 81 bits on 64-bit machines and 64 bits on 32-bit machines (where
+`n_is_prime` and `n_ll_is_prime` decide primality), the answer is exact;
+otherwise the
 test is trial division, a perfect square check and the
 Baillie–PSW test (a base-2 strong probable prime test and a Lucas test),
 for which no composite that passes is known.
@@ -1376,9 +1379,10 @@ Returns 1 if $n$ is prime and 0 otherwise, with a proof.
 After the tests of `fmpz_is_probabprime` (which settle every $n$ up to
 about 81 bits on 64-bit machines), the function trial factors $n - 1$ and $n + 1$ and tries the
 Pocklington, Morrison and Brillhart–Lehmer–Selfridge tests [@BLS1975]. If
-these do not succeed, the proof is done by ECPP (`ecpp_is_prime`) from 250
-bits with one thread (the crossover rises with the number of threads)
-and by APRCL (`aprcl_is_prime`) otherwise. If neither can decide, an exception is
+these do not succeed, the proof is done by ECPP (`ecpp_is_prime`) from 82
+bits (65 bits with 32-bit limbs) with one or two threads (the crossover rises with the number of
+threads; when ECPP is used, the $n \pm 1$ tests are only tried for
+numbers of special form) and by APRCL (`aprcl_is_prime`) otherwise. If neither can decide, an exception is
 raised; this is not expected to happen.
 :::
 :::
@@ -1387,6 +1391,7 @@ raised; this is not expected to happen.
 int fmpz_is_strong_probabprime(const fmpz_t n, const fmpz_t a)
 
 Returns 1 if $n$ is a strong probable prime to base $a$, and 0 otherwise.
+For odd $n$ of two limbs this uses `n_ll_is_strong_probabprime`.
 :::
 
 ::: function

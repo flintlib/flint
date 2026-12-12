@@ -12,7 +12,9 @@
 
 /*
    Two-word Montgomery arithmetic, shared by the double-word factoring
-   routines (ll_factor_rho.c, ll_factor_ecm.c).
+   routines (ll_factor_rho.c, ll_factor_ecm.c), the strong probable prime
+   tests (ll_is_prime.c) and square roots (ll_sqrtmod.c), and used by the
+   ecpp module. The macros work for both word sizes.
 
    The modulus n = {n1,n0} must be odd with n1 != 0, and np = -n^(-1) mod
    2^FLINT_BITS.  Values are held as ordinary two-word residues in [0,n);
@@ -28,8 +30,6 @@
 #include "longlong.h"
 #include "mpn_extras.h"
 #include "ulong_extras.h"
-
-#if FLINT_BITS == 64
 
 /*
    Products are computed with the existing mpn_extras macros:
@@ -116,6 +116,54 @@
 */
 #define LL_NEG_NINV(n0) (-n_binvert(n0))
 
-#endif
+/* Montgomery context: the modulus, -1/n mod B, R mod n and R^2 mod n */
+typedef struct
+{
+    ulong n0, n1, np;
+    ulong one[2];    /* R mod n */
+    ulong R2[2];     /* R^2 mod n */
+}
+ll_mont_s;
+
+typedef ll_mont_s ll_mont_t[1];
+
+FLINT_FORCE_INLINE void
+ll_mont_init(ll_mont_t M, ulong n1, ulong n0)
+{
+    ulong num[5], quot[4], nvec[2];
+
+    M->n0 = n0;
+    M->n1 = n1;
+    M->np = LL_NEG_NINV(n0);
+
+    nvec[0] = n0;
+    nvec[1] = n1;
+
+    /* R^2 mod n, where R = 2^(2*FLINT_BITS) */
+    num[0] = num[1] = num[2] = num[3] = 0;
+    num[4] = 1;
+    flint_mpn_tdiv_qr(quot, M->R2, num, 5, nvec, 2);
+
+    /* R mod n = R^2 / R */
+    LL_MULMOD(M->one[1], M->one[0], M->R2[1], M->R2[0], 0, 1, n1, n0, M->np);
+}
+
+/* convert the two-word value {a1,a0} in [0,n) into Montgomery form */
+FLINT_FORCE_INLINE void
+ll_to_mont(nn_ptr r, ulong a1, ulong a0, const ll_mont_t M)
+{
+    LL_MULMOD(r[1], r[0], a1, a0, M->R2[1], M->R2[0], M->n1, M->n0, M->np);
+}
+
+/* convert out of Montgomery form */
+FLINT_FORCE_INLINE void
+ll_from_mont(nn_ptr r, nn_srcptr a, const ll_mont_t M)
+{
+    LL_MULMOD(r[1], r[0], a[1], a[0], 0, 1, M->n1, M->n0, M->np);
+}
+
+/* r = x^e for x in Montgomery form and e of elen limbs (leading zero limbs
+   allowed); r may alias x */
+void _n_ll_mont_powmod(nn_ptr r, nn_srcptr x, nn_srcptr e, slong elen, const ll_mont_t M);
 
 #endif
