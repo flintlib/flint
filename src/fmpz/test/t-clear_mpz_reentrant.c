@@ -26,13 +26,15 @@ static void * (* sys_alloc)(size_t);
 static void * (* sys_calloc)(size_t, size_t);
 static void * (* sys_realloc)(void *, size_t);
 static void (* sys_free)(void *);
+static void * (* sys_aligned_alloc)(size_t, size_t);
+static void (* sys_aligned_free)(void *);
 
 /* "Finalizers": integers cleared by the next allocation */
 static fmpz * pending;
 static slong num_pending;
 static int in_finalizers;
 
-/* Blocks returned by gc_realloc, with their requested sizes */
+/* Blocks returned by gc_alloc and gc_realloc, with their requested sizes */
 static void * tracked_ptr[NUM_TRACKED];
 static size_t tracked_size[NUM_TRACKED];
 static slong num_tracked;
@@ -57,10 +59,34 @@ run_finalizers(void)
     in_finalizers = 0;
 }
 
+/* Zeroed block with room for twice the requested size, so that a stale
+   write past the end of the requested size stays within the block. */
+static void *
+new_tracked(size_t n)
+{
+    void * p;
+
+    if (num_tracked == NUM_TRACKED)
+        return NULL;
+
+    p = sys_calloc(2 * n, 1);
+    tracked_ptr[num_tracked] = p;
+    tracked_size[num_tracked] = n;
+    num_tracked++;
+
+    return p;
+}
+
+/* flint_realloc(NULL, n) calls the allocate function, so mpz_free_arr is
+   first allocated here: track it, so that gc_realloc moves it. */
 static void *
 gc_alloc(size_t n)
 {
-    void * p = sys_alloc(n);
+    void * p = new_tracked(n);
+
+    if (p == NULL)
+        p = sys_alloc(n);
+
     run_finalizers();
     return p;
 }
@@ -73,38 +99,34 @@ gc_calloc(size_t n, size_t m)
     return p;
 }
 
-/* Moving realloc: the new block is zeroed beyond the old contents, and has
-   room for twice the requested size so that a stale write past the end of
-   the old size stays within the block. */
+/* Moving realloc for tracked blocks: the new block is a tracked block
+   holding the old contents, and the old block is released. flint_realloc
+   never passes p == NULL. */
 static void *
 gc_realloc(void * p, size_t n)
 {
-    slong i = 0;
+    slong i;
     void * q;
 
-    if (p != NULL)
-        for (i = 0; i < num_tracked && tracked_ptr[i] != p; i++) ;
+    for (i = 0; i < num_tracked && tracked_ptr[i] != p; i++) ;
 
-    if ((p != NULL && i == num_tracked)
-        || (p == NULL && num_tracked == NUM_TRACKED)
-        || (p != NULL && num_released == NUM_TRACKED))
+    if (i == num_tracked || num_released == NUM_TRACKED)
     {
         q = sys_realloc(p, n);
+
+        /* q may not have room for stale writes: stop tracking it */
+        if (i < num_tracked)
+        {
+            tracked_ptr[i] = tracked_ptr[num_tracked - 1];
+            tracked_size[i] = tracked_size[num_tracked - 1];
+            num_tracked--;
+        }
     }
     else
     {
         q = sys_calloc(2 * n, 1);
-
-        if (p == NULL)
-        {
-            i = num_tracked++;
-        }
-        else
-        {
-            memcpy(q, p, FLINT_MIN(n, tracked_size[i]));
-            released[num_released++] = p;
-        }
-
+        memcpy(q, p, FLINT_MIN(n, tracked_size[i]));
+        released[num_released++] = p;
         tracked_ptr[i] = q;
         tracked_size[i] = n;
     }
@@ -137,7 +159,8 @@ TEST_FUNCTION_START(fmpz_clear_mpz_reentrant, state)
 #else
     slong iter;
 
-    __flint_get_memory_functions(&sys_alloc, &sys_calloc, &sys_realloc, &sys_free);
+    __flint_get_all_memory_functions(&sys_alloc, &sys_calloc, &sys_realloc,
+                                     &sys_free, &sys_aligned_alloc, &sys_aligned_free);
 
     for (iter = 0; iter < 10 * flint_test_multiplier(); iter++)
     {
@@ -154,7 +177,8 @@ TEST_FUNCTION_START(fmpz_clear_mpz_reentrant, state)
         /* start with an empty free list */
         _fmpz_cleanup();
 
-        __flint_set_memory_functions(gc_alloc, gc_calloc, gc_realloc, gc_free);
+        __flint_set_all_memory_functions(gc_alloc, gc_calloc, gc_realloc,
+                                         gc_free, sys_aligned_alloc, sys_aligned_free);
 
         for (i = 0; i < n; i++)
         {
@@ -193,7 +217,8 @@ TEST_FUNCTION_START(fmpz_clear_mpz_reentrant, state)
 
         _fmpz_cleanup();
 
-        __flint_set_memory_functions(sys_alloc, sys_calloc, sys_realloc, sys_free);
+        __flint_set_all_memory_functions(sys_alloc, sys_calloc, sys_realloc,
+                                         sys_free, sys_aligned_alloc, sys_aligned_free);
 
         for (i = 0; i < num_released; i++)
             sys_free(released[i]);
