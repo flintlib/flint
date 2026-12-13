@@ -22,7 +22,7 @@
 int
 fmpz_lll_is_reduced_d(const fmpz_mat_t B, const fmpz_lll_t fl)
 {
-#if HAVE_FENV_H
+#if HAVE_FENV_H && defined(FE_UPWARD) && defined(FE_DOWNWARD)
     d_mat_t A, R, V, Wu, Wd, bound;
     double * du, * dd;
     int rounding_direction = fegetround();
