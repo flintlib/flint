@@ -654,9 +654,11 @@ Solve $AX = B$ for a square matrix $A$. Return `GR_DOMAIN` if $A$ is
 singular, even if the system has solutions, and if $X$ does not have
 entries in $R$. `gr_mat_nonsingular_solve` calls the ring method
 `GR_METHOD_MAT_NONSINGULAR_SOLVE`, whose default
-`gr_mat_nonsingular_solve_generic` uses the LU version in fields (or
-inexact rings) and the fraction-free LU version otherwise. See
-[](gr_mat/solve).
+`gr_mat_nonsingular_solve_generic` uses the LU version over inexact rings
+and rings that pretend to be fields (`gr_ctx_is_pretend_field`, which
+includes fields) and the fraction-free LU version otherwise; it is
+available to the implementation of a ring which handles some cases
+itself and falls back on the default. See [](gr_mat/solve).
 :::
 
 ::: function
