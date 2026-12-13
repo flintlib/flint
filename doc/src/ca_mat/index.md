@@ -6,6 +6,12 @@ category: Exact real and complex numbers
 order: 5
 ---
 
+::: note The legacy implementation
+This module belongs to the legacy implementation of tower arithmetic
+([](ca)); the current implementation ([](tca)) provides the same
+functionality through [](gr_vec), [](gr_poly) and [](gr_mat).
+:::
+
 This module implements dense matrices whose entries are exact real or
 complex numbers of type `ca_t` (see [](ca)). It offers arithmetic,
 Gaussian elimination, solving, rank, reduced row echelon forms and
