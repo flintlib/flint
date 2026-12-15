@@ -1134,16 +1134,25 @@ merged polynomial.
   first pass on as in the function by enclosures, without the maximum
   over the assignments. A decided answer is returned. Otherwise the
   separation bound $b$ of the passes is known.
-* *Exactification.* `qqbar_evaluate_fmpz_mpoly` runs on the merged `f`
-  (also for a variation) with the degree limit $L(b)$, the largest power
-  of 2 at most $b / 128$, clamped to $[2, 4096]$, and no limit of bits.
-  On success of either exactification the answer is read from $E$ with
-  `qqbar_is_zero`, `qqbar_sgn_re`, `qqbar_sgn_im` or `qqbar_is_real`.
-* *Second stage.* On failure, the passes resume from the last precision
-  of the first stage up to `prec_max`, followed by the maximum over the
-  assignments with the limit of work of the functions by enclosures.
-  Nothing is computed twice: the merged polynomial, the passes and the
-  bound are those of the first stage.
+* *Exactification.* The degree limit is $L(b)$, the largest power of 2
+  at most $b / 128$, clamped to $[2, 4096]$. When $L(b) \ge 8$,
+  `qqbar_evaluate_fmpz_mpoly` runs on the merged `f` (also for a
+  variation) with this limit and no limit of bits. On success of either
+  exactification the answer is read from $E$ with `qqbar_is_zero`,
+  `qqbar_sgn_re`, `qqbar_sgn_im` or `qqbar_is_real`.
+* *Second stage.* On failure, or when $L(b) < 8$, the passes resume from
+  the last precision of the first stage up to `prec_max`, followed by the
+  maximum over the assignments with the limit of work of the functions by
+  enclosures. Nothing is computed twice: the merged polynomial, the
+  passes and the bound are those of the first stage.
+* *Last exactification.* When the second stage gives up and $L(b) < 8$,
+  exactification runs with the limit $L(b)$, unless the early
+  exactification already failed at a limit at least as large. A limit
+  below 8 comes from a bound of less than 1024 bits, which the remaining
+  passes reach with balls of a few words, while exactification runs at
+  least one operation on algebraic numbers per term and fails only once
+  an operation exceeds the limit: before the second stage, its failure
+  would cost more than the passes it could save.
 
 The constants: the passes still needed reach about $b$ bits, so $b$
 measures the cost of the enclosures that exactification would save, and
