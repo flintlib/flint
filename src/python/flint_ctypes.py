@@ -9806,9 +9806,297 @@ class fmpz_poly(gr_poly):
         else:
             gr_elem.__init__(self, val, context)
 
+    def mahler_measure(self, domain=None):
+        """
+        Mahler measure of this polynomial, as a ball of the real field
+        ``domain`` (by default ``RR``) whose precision is the accuracy
+        target.
+
+            >>> ZZx([-1, -1, 0, 1]).mahler_measure()
+            [1.324717957244746 +/- ...e-17]
+            >>> ZZx([1, 1, 0, -1, -1, -1, -1, -1, 0, 1, 1]).mahler_measure()
+            [1.176280818259918 +/- ...e-16]
+            >>> ZZx([-1, -1, 0, 1]).mahler_measure(RealField_arb(128))
+            [1.32471795724474602596090885447809734073 +/- ...e-39]
+            >>> ZZx([-1, -1, 0, 1]).mahler_measure(QQ)
+            Traceback (most recent call last):
+              ...
+            TypeError: domain must be a real ball field (RealField_arb)
+        """
+        if domain is None:
+            domain = RR
+        if not isinstance(domain, RealField_arb):
+            raise TypeError("domain must be a real ball field (RealField_arb)")
+        res = domain()
+        libarb.arb_fmpz_poly_mahler_measure(res._ref, self._ref, domain.prec)
+        return res
+
+# ZZx_fmpz_poly was created while the name fmpz_poly still meant the
+# definition above, and its elements would lack the methods of this one.
+ZZx_fmpz_poly._elem_type = fmpz_poly
+
+
+libarb.arb_fmpz_poly_mahler_measure.argtypes = (ctypes.c_void_p, ctypes.c_void_p, c_slong)
+
+_qqbar_evaluate_predicate_argtypes = (ctypes.c_void_p, ctypes.c_void_p, c_slong, c_slong, ctypes.c_void_p)
+_qqbar_evaluate_sign_argtypes = (ctypes.POINTER(ctypes.c_int), ctypes.c_void_p, ctypes.c_void_p, c_slong, c_slong, ctypes.c_void_p)
+
+libcalcium.qqbar_evaluate_fmpz_mpoly_separation_bits.argtypes = (ctypes.c_void_p, ctypes.c_void_p, c_slong, ctypes.c_void_p)
+libcalcium.qqbar_evaluate_fmpz_mpoly_separation_bits.restype = c_slong
+libcalcium.qqbar_evaluate_fmpz_mpoly_is_zero.argtypes = _qqbar_evaluate_predicate_argtypes
+libcalcium.qqbar_evaluate_fmpz_mpoly_is_zero_enclosure.argtypes = _qqbar_evaluate_predicate_argtypes
+libcalcium.qqbar_evaluate_fmpz_mpoly_is_real.argtypes = _qqbar_evaluate_predicate_argtypes
+libcalcium.qqbar_evaluate_fmpz_mpoly_is_real_enclosure.argtypes = _qqbar_evaluate_predicate_argtypes
+libcalcium.qqbar_evaluate_fmpz_mpoly_sgn_re.argtypes = _qqbar_evaluate_sign_argtypes
+libcalcium.qqbar_evaluate_fmpz_mpoly_sgn_re_enclosure.argtypes = _qqbar_evaluate_sign_argtypes
+libcalcium.qqbar_evaluate_fmpz_mpoly_sgn_im.argtypes = _qqbar_evaluate_sign_argtypes
+libcalcium.qqbar_evaluate_fmpz_mpoly_sgn_im_enclosure.argtypes = _qqbar_evaluate_sign_argtypes
+libcalcium.qqbar_evaluate_fmpq_mpoly_is_zero.argtypes = _qqbar_evaluate_predicate_argtypes
+libcalcium.qqbar_evaluate_fmpq_mpoly_is_zero_enclosure.argtypes = _qqbar_evaluate_predicate_argtypes
+libcalcium.qqbar_evaluate_fmpq_mpoly_is_real.argtypes = _qqbar_evaluate_predicate_argtypes
+libcalcium.qqbar_evaluate_fmpq_mpoly_is_real_enclosure.argtypes = _qqbar_evaluate_predicate_argtypes
+libcalcium.qqbar_evaluate_fmpq_mpoly_sgn_re.argtypes = _qqbar_evaluate_sign_argtypes
+libcalcium.qqbar_evaluate_fmpq_mpoly_sgn_re_enclosure.argtypes = _qqbar_evaluate_sign_argtypes
+libcalcium.qqbar_evaluate_fmpq_mpoly_sgn_im.argtypes = _qqbar_evaluate_sign_argtypes
+libcalcium.qqbar_evaluate_fmpq_mpoly_sgn_im_enclosure.argtypes = _qqbar_evaluate_sign_argtypes
+
+
+def _qqbar_evaluate_entries(f, x):
+    """
+    Converts the point ``x`` of the evaluation of the multivariate
+    polynomial ``f`` into a list of ``qqbar`` elements and a contiguous array
+    holding bitwise copies of their structs. The C functions only read the
+    entries, so the array is neither initialised nor cleared; the caller
+    keeps the list alive while the array is in use, since the copies share
+    the memory of its elements.
+    """
+    if not isinstance(x, (list, tuple)):
+        raise TypeError("x must be a list or a tuple of algebraic numbers")
+    nvars = len(f.parent().gens())
+    if len(x) != nvars:
+        raise ValueError(f"x has {len(x)} entries, the polynomial has {nvars} variables")
+    entries = [QQbar(v) for v in x]
+    array = (qqbar_struct * nvars)()
+    for i, v in enumerate(entries):
+        array[i] = v._data
+    return entries, array
+
+
+def _qqbar_evaluate_check_D(D):
+    # ctypes converts to a C integer only an object with __index__: Python
+    # integers and the integers of this module
+    if not hasattr(type(D), "__index__"):
+        raise TypeError(f"D = {D} must be an integer, not {type(D).__name__}")
+    if not 0 <= D <= WORD_MAX:
+        raise ValueError(f"D = {D} must be a nonnegative word")
+
+
+def _qqbar_evaluate_check_prec_max(prec_max):
+    if not hasattr(type(prec_max), "__index__"):
+        raise TypeError(f"prec_max = {prec_max} must be an integer, not {type(prec_max).__name__}")
+    if not 2 <= prec_max <= WORD_MAX:
+        raise ValueError(f"prec_max = {prec_max} must be a word of at least 2")
+
+
+def _qqbar_evaluate_predicate(f, x, D, prec_max, op, op_enclosure, enclosure, rstr):
+    _qqbar_evaluate_check_D(D)
+    _qqbar_evaluate_check_prec_max(prec_max)
+    entries, array = _qqbar_evaluate_entries(f, x)
+    if enclosure:
+        op = op_enclosure
+    truth = op(f._ref, array, D, prec_max, libgr.gr_ctx_data_as_ptr(f._ctx))
+    if _gr_logic == 3:
+        return Truth(truth)
+    if truth == T_TRUE: return True
+    if truth == T_FALSE: return False
+    if _gr_logic == 1: return True
+    if _gr_logic == -1: return False
+    if _gr_logic == 2: return None
+    raise Undecidable(f"unable to decide {rstr} for f = {f}, x = {entries} with prec_max = {prec_max}")
+
+
+def _qqbar_evaluate_sign(f, x, D, prec_max, op, op_enclosure, enclosure, rstr):
+    _qqbar_evaluate_check_D(D)
+    _qqbar_evaluate_check_prec_max(prec_max)
+    entries, array = _qqbar_evaluate_entries(f, x)
+    if enclosure:
+        op = op_enclosure
+    sgn = ctypes.c_int()
+    if not op(ctypes.byref(sgn), f._ref, array, D, prec_max, libgr.gr_ctx_data_as_ptr(f._ctx)):
+        raise Undecidable(f"unable to decide {rstr} for f = {f}, x = {entries} with prec_max = {prec_max}")
+    return sgn.value
+
 
 class fmpz_mpoly(gr_elem):
     _struct_type = fmpz_mpoly_struct
+
+    def qqbar_evaluate_separation_bits(self, x, D=0):
+        """
+        A separation bound ``b`` of this polynomial ``f`` evaluated at the
+        algebraic numbers ``x`` (one per variable): ``|f(x)| < 2^(-b)``
+        implies ``f(x) = 0``. ``D`` is an upper bound of the degree of a
+        number field containing the entries, or 0 to let the function
+        choose one; a tighter ``D`` gives a smaller bound.
+
+        Two values are sentinels: ``-WORD_MAX`` when ``f`` becomes the zero
+        polynomial once the variables of equal or opposite entries are
+        merged (``f(x) = 0`` is then proved), and ``WORD_MAX`` when the
+        bound, or the degree chosen for ``D = 0``, does not fit in a word.
+
+            >>> R = PolynomialRing_fmpz_mpoly(3, ["x1", "x2", "x3"])
+            >>> x1, x2, x3 = R.gens()
+            >>> x = [QQbar(2).sqrt(), QQbar(3).sqrt(), QQbar(6).sqrt()]
+            >>> (x1*x2 - x3).qqbar_evaluate_separation_bits(x, D=4)
+            7
+            >>> (x1*x2 - x3).qqbar_evaluate_separation_bits(x)
+            17
+            >>> R2 = PolynomialRing_fmpz_mpoly(2, ["x1", "x2"])
+            >>> y1, y2 = R2.gens()
+            >>> ((y1**2 + y2**2 - 5)**20).qqbar_evaluate_separation_bits(x[:2], D=12)
+            731
+            >>> (x1*x2 - x3).qqbar_evaluate_separation_bits(x[:2])
+            Traceback (most recent call last):
+              ...
+            ValueError: x has 2 entries, the polynomial has 3 variables
+            >>> (x1*x2 - x3).qqbar_evaluate_separation_bits(x, D=-1)
+            Traceback (most recent call last):
+              ...
+            ValueError: D = -1 must be a nonnegative word
+            >>> (x1*x2 - x3).qqbar_evaluate_separation_bits(x, D=4.0)
+            Traceback (most recent call last):
+              ...
+            TypeError: D = 4.0 must be an integer, not float
+        """
+        _qqbar_evaluate_check_D(D)
+        entries, array = _qqbar_evaluate_entries(self, x)
+        return libcalcium.qqbar_evaluate_fmpz_mpoly_separation_bits(self._ref, array, D, libgr.gr_ctx_data_as_ptr(self._ctx))
+
+    def qqbar_evaluate_is_zero(self, x, D=0, prec_max=2**20, enclosure=False):
+        """
+        Whether this polynomial ``f`` vanishes at the algebraic numbers
+        ``x`` (one per variable). ``D`` is an upper bound of the degree of a
+        number field containing the entries, or 0, as in
+        :meth:`qqbar_evaluate_separation_bits`. Enclosures of ``f(x)`` are
+        refined up to ``prec_max`` bits; ``enclosure=False`` lets the
+        function compute ``f(x)`` exactly instead when that is cheaper,
+        while ``enclosure=True`` uses the enclosures alone. An undecided
+        answer gives what the logic in force says (``Undecidable`` is
+        raised by default).
+
+            >>> R = PolynomialRing_fmpz_mpoly(3, ["x1", "x2", "x3"])
+            >>> x1, x2, x3 = R.gens()
+            >>> x = [QQbar(2).sqrt(), QQbar(3).sqrt(), QQbar(6).sqrt()]
+            >>> (x1*x2 - x3).qqbar_evaluate_is_zero(x)
+            True
+            >>> (x1*x2 - x3 + 1).qqbar_evaluate_is_zero(x)
+            False
+            >>> R2 = PolynomialRing_fmpz_mpoly(2, ["x1", "x2"])
+            >>> y1, y2 = R2.gens()
+            >>> f = (y1**2 + y2**2 - 5)**20
+            >>> f.qqbar_evaluate_is_zero(x[:2], D=12, prec_max=100)
+            True
+            >>> f.qqbar_evaluate_is_zero(x[:2], D=12, prec_max=100, enclosure=True)
+            Traceback (most recent call last):
+              ...
+            Undecidable: unable to decide f(x) == 0 for f = ...
+            >>> with pessimistic_logic:
+            ...     f.qqbar_evaluate_is_zero(x[:2], D=12, prec_max=100, enclosure=True)
+            ...
+            False
+            >>> (y1 - y2).qqbar_evaluate_is_zero([QQbar(-1).sqrt(), QQbar(2).sqrt()])
+            False
+            >>> (x1*x2 - x3).qqbar_evaluate_is_zero(x, prec_max=1)
+            Traceback (most recent call last):
+              ...
+            ValueError: prec_max = 1 must be a word of at least 2
+            >>> (x1*x2 - x3).qqbar_evaluate_is_zero(x, prec_max=100.0)
+            Traceback (most recent call last):
+              ...
+            TypeError: prec_max = 100.0 must be an integer, not float
+        """
+        return _qqbar_evaluate_predicate(self, x, D, prec_max,
+            libcalcium.qqbar_evaluate_fmpz_mpoly_is_zero,
+            libcalcium.qqbar_evaluate_fmpz_mpoly_is_zero_enclosure,
+            enclosure, "f(x) == 0")
+
+    def qqbar_evaluate_is_real(self, x, D=0, prec_max=2**20, enclosure=False):
+        """
+        Whether this polynomial ``f`` evaluated at the algebraic numbers
+        ``x`` (one per variable) is real. The arguments and the answer are
+        those of :meth:`qqbar_evaluate_is_zero`, except that ``D`` bounds
+        the degree of a field containing the entries and their complex
+        conjugates.
+
+            >>> R = PolynomialRing_fmpz_mpoly(3, ["x1", "x2", "x3"])
+            >>> x1, x2, x3 = R.gens()
+            >>> x = [QQbar(2).sqrt(), QQbar(3).sqrt(), QQbar(6).sqrt()]
+            >>> (x1*x2 - x3).qqbar_evaluate_is_real(x)
+            True
+            >>> R2 = PolynomialRing_fmpz_mpoly(2, ["x1", "x2"])
+            >>> y1, y2 = R2.gens()
+            >>> (y1 - y2).qqbar_evaluate_is_real([QQbar(-1).sqrt(), QQbar(2).sqrt()])
+            False
+            >>> (y1 - y2).qqbar_evaluate_is_real([QQbar(-1).sqrt(), QQbar(2).sqrt()], enclosure=True)
+            False
+        """
+        return _qqbar_evaluate_predicate(self, x, D, prec_max,
+            libcalcium.qqbar_evaluate_fmpz_mpoly_is_real,
+            libcalcium.qqbar_evaluate_fmpz_mpoly_is_real_enclosure,
+            enclosure, "f(x) is real")
+
+    def qqbar_evaluate_sgn_re(self, x, D=0, prec_max=2**20, enclosure=False):
+        """
+        Sign (-1, 0 or 1) of the real part of this polynomial ``f``
+        evaluated at the algebraic numbers ``x`` (one per variable). The
+        arguments are those of :meth:`qqbar_evaluate_is_real`. A sign has no
+        pessimistic value, so an undecided sign raises ``Undecidable``
+        whatever the logic in force.
+
+            >>> R = PolynomialRing_fmpz_mpoly(3, ["x1", "x2", "x3"])
+            >>> x1, x2, x3 = R.gens()
+            >>> x = [QQbar(2).sqrt(), QQbar(3).sqrt(), QQbar(6).sqrt()]
+            >>> (x1*x2 - x3).qqbar_evaluate_sgn_re(x)
+            0
+            >>> (x1*x2 - x3 + 1).qqbar_evaluate_sgn_re(x)
+            1
+            >>> R2 = PolynomialRing_fmpz_mpoly(2, ["x1", "x2"])
+            >>> y1, y2 = R2.gens()
+            >>> (y1 - y2).qqbar_evaluate_sgn_re([QQbar(-1).sqrt(), QQbar(2).sqrt()])
+            -1
+            >>> with optimistic_logic:
+            ...     ((y1**2 + y2**2 - 5)**20).qqbar_evaluate_sgn_re(x[:2], D=12, prec_max=100, enclosure=True)
+            ...
+            Traceback (most recent call last):
+              ...
+            Undecidable: unable to decide sgn(re(f(x))) for f = ...
+        """
+        return _qqbar_evaluate_sign(self, x, D, prec_max,
+            libcalcium.qqbar_evaluate_fmpz_mpoly_sgn_re,
+            libcalcium.qqbar_evaluate_fmpz_mpoly_sgn_re_enclosure,
+            enclosure, "sgn(re(f(x)))")
+
+    def qqbar_evaluate_sgn_im(self, x, D=0, prec_max=2**20, enclosure=False):
+        """
+        Sign (-1, 0 or 1) of the imaginary part of this polynomial ``f``
+        evaluated at the algebraic numbers ``x`` (one per variable), as
+        :meth:`qqbar_evaluate_sgn_re` for the real part.
+
+            >>> R = PolynomialRing_fmpz_mpoly(3, ["x1", "x2", "x3"])
+            >>> x1, x2, x3 = R.gens()
+            >>> x = [QQbar(2).sqrt(), QQbar(3).sqrt(), QQbar(6).sqrt()]
+            >>> (x1*x2 - x3).qqbar_evaluate_sgn_im(x)
+            0
+            >>> (x1*x2 - x3 + 1).qqbar_evaluate_sgn_im(x)
+            0
+            >>> R2 = PolynomialRing_fmpz_mpoly(2, ["x1", "x2"])
+            >>> y1, y2 = R2.gens()
+            >>> (y1 - y2).qqbar_evaluate_sgn_im([QQbar(-1).sqrt(), QQbar(2).sqrt()])
+            1
+        """
+        return _qqbar_evaluate_sign(self, x, D, prec_max,
+            libcalcium.qqbar_evaluate_fmpz_mpoly_sgn_im,
+            libcalcium.qqbar_evaluate_fmpz_mpoly_sgn_im_enclosure,
+            enclosure, "sgn(im(f(x)))")
 
 class PolynomialRing_fmpz_mpoly(gr_ctx):
 
@@ -9829,6 +10117,88 @@ class PolynomialRing_fmpz_mpoly(gr_ctx):
 
 class fmpq_mpoly(gr_elem):
     _struct_type = fmpq_mpoly_struct
+
+    def qqbar_evaluate_is_zero(self, x, D=0, prec_max=2**20, enclosure=False):
+        """
+        Whether this polynomial ``f`` vanishes at the algebraic numbers
+        ``x`` (one per variable), as :meth:`fmpz_mpoly.qqbar_evaluate_is_zero`.
+
+            >>> R = PolynomialRing_fmpq_mpoly(2, ["x1", "x2"])
+            >>> x1, x2 = R.gens()
+            >>> f = x1*x2/3 - x1
+            >>> f
+            1/3*x1*x2 - x1
+            >>> f.qqbar_evaluate_is_zero([QQbar(2).sqrt(), 3])
+            True
+            >>> f.qqbar_evaluate_is_zero([QQbar(2).sqrt(), 3], enclosure=True)
+            True
+            >>> f.qqbar_evaluate_is_zero([QQbar(2).sqrt(), 2])
+            False
+            >>> f.qqbar_evaluate_is_zero([QQbar(2).sqrt()])
+            Traceback (most recent call last):
+              ...
+            ValueError: x has 1 entries, the polynomial has 2 variables
+        """
+        return _qqbar_evaluate_predicate(self, x, D, prec_max,
+            libcalcium.qqbar_evaluate_fmpq_mpoly_is_zero,
+            libcalcium.qqbar_evaluate_fmpq_mpoly_is_zero_enclosure,
+            enclosure, "f(x) == 0")
+
+    def qqbar_evaluate_is_real(self, x, D=0, prec_max=2**20, enclosure=False):
+        """
+        Whether this polynomial ``f`` evaluated at the algebraic numbers
+        ``x`` (one per variable) is real, as
+        :meth:`fmpz_mpoly.qqbar_evaluate_is_real`.
+
+            >>> R = PolynomialRing_fmpq_mpoly(2, ["x1", "x2"])
+            >>> x1, x2 = R.gens()
+            >>> (x1*x2/3 - x1).qqbar_evaluate_is_real([QQbar(2).sqrt(), 3])
+            True
+            >>> (x1*x2/3 - x1).qqbar_evaluate_is_real([QQbar(-2).sqrt(), 2])
+            False
+        """
+        return _qqbar_evaluate_predicate(self, x, D, prec_max,
+            libcalcium.qqbar_evaluate_fmpq_mpoly_is_real,
+            libcalcium.qqbar_evaluate_fmpq_mpoly_is_real_enclosure,
+            enclosure, "f(x) is real")
+
+    def qqbar_evaluate_sgn_re(self, x, D=0, prec_max=2**20, enclosure=False):
+        """
+        Sign (-1, 0 or 1) of the real part of this polynomial ``f``
+        evaluated at the algebraic numbers ``x`` (one per variable), as
+        :meth:`fmpz_mpoly.qqbar_evaluate_sgn_re`.
+
+            >>> R = PolynomialRing_fmpq_mpoly(2, ["x1", "x2"])
+            >>> x1, x2 = R.gens()
+            >>> (x1*x2/3 - x1).qqbar_evaluate_sgn_re([QQbar(2).sqrt(), 3])
+            0
+            >>> (x1*x2/3 - x1).qqbar_evaluate_sgn_re([QQbar(2).sqrt(), 2])
+            -1
+            >>> (x1*x2/3 - x1).qqbar_evaluate_sgn_re([QQbar(2).sqrt(), 2], enclosure=True)
+            -1
+        """
+        return _qqbar_evaluate_sign(self, x, D, prec_max,
+            libcalcium.qqbar_evaluate_fmpq_mpoly_sgn_re,
+            libcalcium.qqbar_evaluate_fmpq_mpoly_sgn_re_enclosure,
+            enclosure, "sgn(re(f(x)))")
+
+    def qqbar_evaluate_sgn_im(self, x, D=0, prec_max=2**20, enclosure=False):
+        """
+        Sign (-1, 0 or 1) of the imaginary part of this polynomial ``f``
+        evaluated at the algebraic numbers ``x`` (one per variable), as
+        :meth:`fmpz_mpoly.qqbar_evaluate_sgn_im`.
+
+            >>> R = PolynomialRing_fmpq_mpoly(2, ["x1", "x2"])
+            >>> x1, x2 = R.gens()
+            >>> (x1*x2/3 - x1).qqbar_evaluate_sgn_im([QQbar(-2).sqrt(), 2])
+            -1
+            >>> (x1*x2/3 - x1).qqbar_evaluate_sgn_im([QQbar(2).sqrt(), 2])
+            0
+        """
+        return _qqbar_evaluate_sign(self, x, D, prec_max,
+            libcalcium.qqbar_evaluate_fmpq_mpoly_sgn_im,
+            libcalcium.qqbar_evaluate_fmpq_mpoly_sgn_im_enclosure,
+            enclosure, "sgn(im(f(x)))")
 
 class PolynomialRing_fmpq_mpoly(gr_ctx):
 

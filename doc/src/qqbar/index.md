@@ -631,6 +631,607 @@ returned. The evaluation uses the generic multivariate Horner scheme
 context (`gr_fmpz_mpoly_evaluate_iter` for a single term).
 :::
 
+## Separation bounds {#separation}
+
+For a polynomial $f \in \mathbb{Z}[x_1, \ldots, x_m]$ and algebraic
+numbers $a_1, \ldots, a_m$, a separation bound is an integer $b$ such that
+$|f(a_1, \ldots, a_m)| < 2^{-b}$ implies $f(a_1, \ldots, a_m) = 0$. With
+it, a ball enclosure of the value decides whether it is zero once its
+radius is small enough.
+
+::: function
+void _qqbar_evaluate_fmpz_mpoly_merge(fmpz_mpoly_t res, const fmpz_mpoly_t f, qqbar_srcptr x, const fmpz_mpoly_ctx_t ctx)
+
+Sets `res` to `f` with the variables of equal or opposite entries
+merged: for every variable $x_j$ used by `f` whose entry `x[j]` equals
+`x[k]` or `-x[k]` for a variable $x_k$ used by `f` with $k < j$,
+$x_j$ is replaced by $x_k$ or $-x_k$, $k$ the least such index. The
+result has the same context and the same value at `x`, and no two
+variables it uses have equal or opposite entries. The entries are
+compared exactly with `qqbar_equal`. The polynomials `res` and `f` may
+be aliased. Throws if an exponent of the result does not fit a `ulong`.
+:::
+
+::: function
+slong _qqbar_evaluate_fmpz_mpoly_separation_bits(const fmpz_mpoly_t f, qqbar_srcptr x, slong D, slong max_assignments, const fmpz_mpoly_ctx_t ctx)
+
+As `qqbar_evaluate_fmpz_mpoly_separation_bits`, with the maximum of the
+merged polynomial over the assignments of the entries to roots (see the
+details below) computed when the number of assignments is at most
+`max_assignments`; with `max_assignments` at most 0 it is never
+computed. The cost of the maximum is one ball evaluation of the
+polynomial per assignment.
+:::
+
+::: function
+slong qqbar_evaluate_fmpz_mpoly_separation_bits(const fmpz_mpoly_t f, qqbar_srcptr x, slong D, const fmpz_mpoly_ctx_t ctx)
+
+Returns a separation bound $b$ of the value $E$ of `f` at the algebraic
+numbers `x` (one per variable of `ctx`): $|E| < 2^{-b}$ implies $E = 0$.
+The integer $D \ge 1$ must be an upper bound of the degree of a number
+field that contains the entries used by `f`. With $D = 0$, the function
+chooses a proved upper bound of the degree of a field holding the
+entries. Throws if $D < 0$.
+
+The variables of equal or opposite entries are first merged as by
+`_qqbar_evaluate_fmpz_mpoly_merge`, with exact comparisons. If the merged
+polynomial is zero, then $E = 0$ and the function returns `-WORD_MAX`.
+If the bound does not fit an `slong` (or, with $D = 0$, the chosen
+degree does not), the function returns `WORD_MAX`. The bound is
+rigorous at any working precision: every quantity is rounded in the
+direction that makes it larger. The function calls
+`_qqbar_evaluate_fmpz_mpoly_separation_bits` with a limit of
+assignments fixed in the library, currently 2: each assignment costs a
+ball evaluation of the polynomial, while the bits the maximum removes
+only shorten the last refinement of the entries in a zero test.
+
+::: details
+With the content $c > 0$ divided out, $f = c Q$, $Q$ is evaluated at
+the entries $a_j$ that remain after merging, with minimal polynomials
+$f_j$ of degree $d_j$ and leading coefficient $c_j$, $N_j$ the degree of
+$Q$ in $x_j$, $\rho_j$ an upper bound of the moduli of the roots of
+$f_j$ and $M(f_j)$ its Mahler measure. Let $D' = D/2$ if some entry is
+not real (the place of the evaluation is then complex) and $D' = D$
+otherwise. The result is $\lceil \min(R, R_{\max}, \Lambda) - \log_2 c
+\rceil$, the least of three forms of Liouville's inequality [@Wal2000]
+(Proposition 3.14, with $D/2$ for a complex place as in Exercise 3.5):
+
+* the norm form $R = (D' - 1) \log_2 \max(1, \bar{Q}(\rho)) + D' \sum_j
+  (N_j / d_j) \log_2 c_j$, where $\bar{Q}(\rho)$, the sum of the absolute
+  values of the terms of $Q$ at the $\rho_j$, bounds $|Q|$ at every
+  conjugate of the entries;
+* the same norm form $R_{\max}$ with $B$ in place of $\bar{Q}(\rho)$, $B$
+  an upper bound of the maximum of $|Q(b)|$ over the assignments $b$ of
+  the entries to roots of their minimal polynomials, injective on the
+  entries that share one minimal polynomial. An embedding of the field
+  sends each entry to a root of its minimal polynomial and distinct
+  entries to distinct roots; the entries left by the merging are
+  distinct, so every conjugate of the entries is an assignment and $B$
+  bounds $|Q|$ at each of them. There are $\prod_f d_f (d_f - 1) \cdots
+  (d_f - k_f + 1)$ assignments, $k_f$ the number of entries with the
+  minimal polynomial $f$ of degree $d_f$; $R_{\max}$ is computed only
+  when this number is at most the limit of assignments;
+* the inequality with groups of variables and the given place, $\Lambda =
+  (D' - 1) \log_2 \ell(Q) + \sum_G N_G (D' h_G - \log_2 \max(1,
+  \max_{j \in G} |a_j|))$, where $\ell(Q)$ is the sum of the absolute
+  values of the coefficients, $N_G$ the total degree of $Q$ in the
+  variables of the group $G$, and $h_G$ a bound of the height of the
+  point $(1 : a_j : \ldots)$ of the group: $\log_2 M(f_j) / d_j$ for one
+  variable, the least of $\sum_{j \in G} \log_2 M(f_j) / d_j$ and
+  $\sum_{j \in G} \log_2 c_j / d_j + \log_2 \max(1, \max_{j \in G}
+  \rho_j)$ otherwise. The partition into groups is the best one, found
+  by dynamic programming over the subsets, for up to 10 variables, and
+  the better of one variable per group and a single group beyond.
+
+The $\rho_j$ and the Mahler measures are bounded without isolating the
+roots, whose cost grows with the degree and with the closeness of the
+roots. The root-squaring step sends $p(x) = e(x^2) + x \, o(x^2)$ to
+$e(y)^2 - y \, o(y)^2$, whose roots are the squares of those of $p$;
+after $k$ steps on $f_j$ the polynomial $g$ has Mahler measure
+$M(f_j)^{2^k}$, so that $\log_2 M(f_j) \le 2^{-k} \log_2 \|g\|_2$ by
+Landau's inequality, and $\rho_j$ is the $2^k$-th root of the bound of
+Fujiwara on the roots of $g$. The first exceeds $\log_2 M(f_j)$ by at
+most $d_j / 2^k$ and the second exceeds the largest modulus of a root by
+a factor at most $2^{1/2^k}$. There are at most 8 steps; they stop
+earlier once the coefficients of $g$ have more than $64 (d_j + 1)$ bits,
+where the bounds are sharp relative to their values, or once $d_j + 1$
+times these bits exceeds 65536, which bounds the cost of a step. The
+roots of each distinct minimal polynomial are isolated with
+`arb_fmpz_poly_complex_roots` only for the balls of the assignments,
+when $R_{\max}$ is computed. For $D = 0$, the
+entries sharing one minimal polynomial of degree $d$, $k$ of them,
+contribute a factor $d (d - 1) \cdots (d - k + 1)$ to the chosen degree.
+:::
+:::
+
+```c example name=qqbar_evaluate_fmpz_mpoly_separation_bits_a1
+#include <flint/fmpz_mpoly.h>
+#include <flint/qqbar.h>
+
+int main(void)
+{
+    const char * vars[] = {"x1", "x2", "x3"};
+    fmpz_mpoly_ctx_t ctx;
+    fmpz_mpoly_t f;
+    qqbar_ptr x;
+    slong i, b;
+
+    fmpz_mpoly_ctx_init(ctx, 3, ORD_LEX);
+    fmpz_mpoly_init(f, ctx);
+    x = _qqbar_vec_init(3);
+
+    /* x1 x2 - x3 vanishes at (sqrt 2, sqrt 3, sqrt 6), in a field of degree 4 */
+    fmpz_mpoly_set_str_pretty(f, "x1*x2 - x3", vars, ctx);
+    for (i = 0; i < 3; i++)
+    {
+        qqbar_set_ui(x + i, (i == 2) ? 6 : i + 2);
+        qqbar_sqrt(x + i, x + i);
+    }
+
+    b = qqbar_evaluate_fmpz_mpoly_separation_bits(f, x, 4, ctx);
+    flint_printf("%wd\n", b);
+
+    _qqbar_vec_clear(x, 3);
+    fmpz_mpoly_clear(f, ctx);
+    fmpz_mpoly_ctx_clear(ctx);
+    return 0;
+}
+```
+```output
+7
+```
+
+## Zero test {#zero-test}
+
+::: function
+truth_t qqbar_evaluate_fmpz_mpoly_is_zero_enclosure(const fmpz_mpoly_t f, qqbar_srcptr x, slong D, slong prec_max, const fmpz_mpoly_ctx_t ctx)
+truth_t qqbar_evaluate_fmpq_mpoly_is_zero_enclosure(const fmpq_mpoly_t f, qqbar_srcptr x, slong D, slong prec_max, const fmpq_mpoly_ctx_t ctx)
+
+Decides whether the value $E$ of `f` at the algebraic numbers `x` (one
+per variable of `ctx`) is zero, by ball enclosures of $E$ and a
+separation bound, without computing $E$ as an algebraic number. Returns
+`T_TRUE` if $E = 0$, `T_FALSE` if $E \ne 0$, and `T_UNKNOWN` if the
+working precision would exceed `prec_max` bits before either answer is
+proved; a working precision of at least 2 bits is used. The answers
+`T_TRUE` and `T_FALSE` are proved; `T_UNKNOWN` only says that the cap on
+the precision was reached. The degree bound `D` is as for
+`qqbar_evaluate_fmpz_mpoly_separation_bits`: an upper bound of the degree
+of a number field that contains the entries, or 0 to let the function
+choose one. Throws if $D < 0$.
+
+The `fmpq_mpoly` version returns `T_TRUE` for the zero polynomial and
+otherwise tests the numerator `f->zpoly`, as $f$ is its product by a
+nonzero rational content.
+:::
+
+```c example name=qqbar_evaluate_fmpz_mpoly_is_zero_enclosure_a1
+#include <flint/fmpz_mpoly.h>
+#include <flint/gr.h>
+#include <flint/qqbar.h>
+
+int main(void)
+{
+    const char * vars[] = {"x1", "x2", "x3"};
+    fmpz_mpoly_ctx_t ctx;
+    fmpz_mpoly_t f;
+    qqbar_ptr x;
+    slong i;
+
+    fmpz_mpoly_ctx_init(ctx, 3, ORD_LEX);
+    fmpz_mpoly_init(f, ctx);
+    x = _qqbar_vec_init(3);
+
+    /* x1 x2 - x3 vanishes at (sqrt 2, sqrt 3, sqrt 6), in a field of degree 4 */
+    fmpz_mpoly_set_str_pretty(f, "x1*x2 - x3", vars, ctx);
+    for (i = 0; i < 3; i++)
+    {
+        qqbar_set_ui(x + i, (i == 2) ? 6 : i + 2);
+        qqbar_sqrt(x + i, x + i);
+    }
+
+    truth_println(qqbar_evaluate_fmpz_mpoly_is_zero_enclosure(f, x, 4, 1000, ctx));
+
+    _qqbar_vec_clear(x, 3);
+    fmpz_mpoly_clear(f, ctx);
+    fmpz_mpoly_ctx_clear(ctx);
+    return 0;
+}
+```
+```output
+T_TRUE
+```
+
+::: function
+truth_t _qqbar_evaluate_fmpz_mpoly_is_zero_enclosure(const fmpz_mpoly_t f, qqbar_srcptr x, slong D, slong prec_max, slong max_work, const fmpz_mpoly_ctx_t ctx)
+
+As `qqbar_evaluate_fmpz_mpoly_is_zero_enclosure`, where `max_work` is
+the number of term evaluations (assignments times terms of the merged
+polynomial) up to which the maximum over the assignments of
+`_qqbar_evaluate_fmpz_mpoly_separation_bits` is computed once the cap on
+the precision is reached with a ball that contains zero. With
+`max_work` at most 0 it is never computed.
+
+::: details
+The variables of equal or opposite entries are merged first as by
+`_qqbar_evaluate_fmpz_mpoly_merge`; a zero merged polynomial gives
+`T_TRUE`. The merged polynomial is then evaluated with
+`fmpz_mpoly_evaluate_acb` at enclosures of the entries from
+`qqbar_get_acb`, at one working precision for all the entries, starting
+at 64 bits (or at `prec_max` if smaller) and multiplied by 4 from one
+step to the next, the last step being at `prec_max` exactly. A ball that
+excludes zero gives `T_FALSE`. The separation bound $b$ is computed by
+`_qqbar_evaluate_fmpz_mpoly_separation_bits` without the maximum over
+the assignments, at the first ball that contains zero when every used
+entry has a minimal polynomial of degree below 12. Otherwise it is
+computed at the first ball that contains zero at a working precision of
+at least 256 bits (or at `prec_max` if smaller), and a ball that contains
+zero at a lower precision only leads to the next step: the bound runs
+root-squaring steps on the minimal polynomials of the entries, at a cost
+that grows with their degree and from some degree on exceeds the first
+passes, which prove many nonzero values. From then on, a ball whose
+modulus is below $2^{-b}$ gives `T_TRUE`. The radius of a ball at
+precision $p$ is of the order of $2^{-p}$ times the magnitude of the
+terms, so a ball at precision $p$ of modulus at most $2^e$ predicts the
+precision $p + \max(0, e + b) + 32$ for a ball below $2^{-b}$: a step
+that would pass this precision stops on it. The answer $E \ne 0$ is
+often proved well below the predicted precision, which the growth by a
+factor 4 reaches in few steps.
+
+When the cap is reached and the last ball still contains zero, the bound
+$b_1$ with the maximum over the assignments is computed, if the number
+of assignments times the number of terms is at most `max_work`; each
+assignment costs one ball evaluation of the polynomial. If $b_1 < b$ and
+the last ball has modulus below $2^{-b_1}$, the answer is `T_TRUE`;
+otherwise `T_UNKNOWN`. The public function uses the limit
+`QQBAR_IS_ZERO_MAX_WORK`.
+:::
+:::
+
+::: function
+truth_t _qqbar_evaluate_fmpz_mpoly_is_zero_enclosure_ball(acb_t res, const fmpz_mpoly_t f, qqbar_srcptr x, slong D, slong prec_max, slong max_work, const fmpz_mpoly_ctx_t ctx)
+
+As `_qqbar_evaluate_fmpz_mpoly_is_zero_enclosure`, and if `res` is not
+`NULL`, sets it to the last ball of the test: on `T_FALSE`, a ball that
+contains $E$ and excludes zero; on `T_TRUE` and `T_UNKNOWN`, zero, a value
+that is meaningless then. The functions
+`qqbar_evaluate_fmpz_mpoly_is_zero_enclosure` and
+`_qqbar_evaluate_fmpz_mpoly_is_zero_enclosure` call it with `res` equal
+to `NULL`.
+:::
+
+::: type
+_qqbar_is_zero_enclosure_struct
+_qqbar_is_zero_enclosure_t
+
+The state of a zero test by enclosures that can be stopped at a working
+precision and resumed: the merged polynomial, its used variables, the
+balls of the entries and of the value at the last pass, the modulus of
+that value, the precision of the current pass, and the separation bound
+`b` (field `b`, valid once the field `have_b` is set). The last ball is
+the field `v`; on `T_FALSE` it contains $E$ and excludes zero. The field
+`poly` is the merged polynomial, in the context of the test.
+:::
+
+::: macro
+QQBAR_IS_ZERO_MAX_WORK
+
+The limit of work, 10000, of the public zero tests by enclosures and of
+the dispatch: the largest number of term evaluations (assignments times
+terms of the merged polynomial) for which the maximum over the
+assignments is computed once the cap on the precision is reached with a
+ball that contains zero. It is the largest limit at which the maximum
+costs no more than the zero test it completes.
+:::
+
+::: macro
+QQBAR_IS_ZERO_BOUND_PREC
+
+The working precision, 256 bits, from which the zero test by enclosures
+has the separation bound in hand, whether its computation is deferred
+(entries of degree 12 or more) or not; with a lower cap on the precision,
+the bound is known at the cap.
+:::
+
+::: function
+void _qqbar_evaluate_fmpz_mpoly_is_zero_enclosure_init(_qqbar_is_zero_enclosure_t S, const fmpz_mpoly_t f, qqbar_srcptr x, slong D, slong prec_max, const fmpz_mpoly_ctx_t ctx)
+truth_t _qqbar_evaluate_fmpz_mpoly_is_zero_enclosure_run(_qqbar_is_zero_enclosure_t S, slong prec_max)
+truth_t _qqbar_evaluate_fmpz_mpoly_is_zero_enclosure_maximum(_qqbar_is_zero_enclosure_t S, slong max_work)
+void _qqbar_evaluate_fmpz_mpoly_is_zero_enclosure_clear(_qqbar_is_zero_enclosure_t S)
+
+The steps of `_qqbar_evaluate_fmpz_mpoly_is_zero_enclosure_ball`, which
+is *init* with its `prec_max`, *run* to the same `prec_max`, *maximum*
+if the answer is `T_UNKNOWN`, and *clear*.
+
+*init* merges `f` at `x` into the state and fixes the first working
+precision and the precision of the bound from `prec_max`; a zero merged
+polynomial decides `T_TRUE`. The entries `x` and the context must
+outlive the state. Throws if $D < 0$.
+
+*run* performs the passes of the schedule with the cap `prec_max`, which
+is at most the `prec_max` of *init*, and returns `T_TRUE` or `T_FALSE` as
+soon as one is proved, or `T_UNKNOWN` after the pass at the cap. Called
+again with a larger cap, it resumes from the last pass without repeating
+it: the dispatch calls it with the cap
+`min(QQBAR_IS_ZERO_BOUND_PREC, prec_max)`, then with `prec_max`. A
+decided answer is final and returned by every later call.
+
+*maximum* is the last step once the cap of *init* is reached: the bound
+with the maximum over the assignments, computed if the number of
+assignments times the number of terms is at most `max_work`. It returns
+the final answer.
+
+*clear* releases the state.
+:::
+
+::: function
+int qqbar_evaluate_fmpz_mpoly_sgn_re_enclosure(int * sgn, const fmpz_mpoly_t f, qqbar_srcptr x, slong D, slong prec_max, const fmpz_mpoly_ctx_t ctx)
+int qqbar_evaluate_fmpz_mpoly_sgn_im_enclosure(int * sgn, const fmpz_mpoly_t f, qqbar_srcptr x, slong D, slong prec_max, const fmpz_mpoly_ctx_t ctx)
+truth_t qqbar_evaluate_fmpz_mpoly_is_real_enclosure(const fmpz_mpoly_t f, qqbar_srcptr x, slong D, slong prec_max, const fmpz_mpoly_ctx_t ctx)
+int qqbar_evaluate_fmpq_mpoly_sgn_re_enclosure(int * sgn, const fmpq_mpoly_t f, qqbar_srcptr x, slong D, slong prec_max, const fmpq_mpoly_ctx_t ctx)
+int qqbar_evaluate_fmpq_mpoly_sgn_im_enclosure(int * sgn, const fmpq_mpoly_t f, qqbar_srcptr x, slong D, slong prec_max, const fmpq_mpoly_ctx_t ctx)
+truth_t qqbar_evaluate_fmpq_mpoly_is_real_enclosure(const fmpq_mpoly_t f, qqbar_srcptr x, slong D, slong prec_max, const fmpq_mpoly_ctx_t ctx)
+
+Variations of the zero test on the value $E$ of `f` at the algebraic
+numbers `x` (one per variable of `ctx`), by ball enclosures and a
+separation bound, without computing $E$ as an algebraic number.
+
+The sign functions decide the sign of the real part $\operatorname{Re} E$
+(`sgn_re`) or of the imaginary part $\operatorname{Im} E$ (`sgn_im`): the
+sign of a real number, $E$ itself need not be real. If the sign is
+proved, they set `sgn` to $-1$, 0 or 1 and return 1. If the working
+precision would exceed `prec_max` bits first, they set `sgn` to 0 and
+return 0. The function `is_real` returns `T_TRUE` if $\operatorname{Im} E =
+0$, `T_FALSE` if not, and `T_UNKNOWN` at the cap on the precision.
+
+The degree bound `D` is an upper bound of the degree of a number field
+that contains the entries *and their complex conjugates*, or 0 to let the
+function choose one. Throws if $D < 0$.
+
+The `fmpq_mpoly` versions give the sign 0 and `T_TRUE` for the zero
+polynomial; otherwise they test the numerator `f->zpoly` and multiply
+the sign by the sign of the rational content of `f`.
+
+::: details
+With $y$ the vector of the complex conjugates of the entries, $2
+\operatorname{Re} E = f(x) + f(y)$ and $2 i \operatorname{Im} E = f(x) -
+f(y)$. The functions build the polynomial $g = f(x_1, \ldots, x_n) \pm
+f(x_{n+1}, \ldots, x_{2n})$ in a context with $2n$ variables and the same
+ordering, with the entries `x` followed by their conjugates, and run
+`_qqbar_evaluate_fmpz_mpoly_is_zero_enclosure_ball` on them with the limit
+of work of the public zero test. The merging of equal or opposite
+entries in the zero test folds a conjugate onto an entry it equals, or
+onto the negative of one: when the entries are closed under conjugation
+the merged polynomial uses at most $n$ variables, and when all the
+entries are real $f(x) - f(y)$ merges to zero. With $D = 0$, the chosen
+degree counts the conjugates as further roots of the same minimal
+polynomials.
+
+When the test proves $g(x, y) \ne 0$, its last ball excludes zero, and
+the sign is read from it: $2 \operatorname{Re} E$ is real, so the
+imaginary part of the ball contains 0 and its real part excludes 0, of
+the sign of $\operatorname{Re} E$; $2 i \operatorname{Im} E$ is purely
+imaginary, so the imaginary part of the ball has the sign of
+$\operatorname{Im} E$.
+:::
+:::
+
+```c example name=qqbar_evaluate_fmpz_mpoly_sgn_re_enclosure_a1
+#include <flint/fmpz_mpoly.h>
+#include <flint/qqbar.h>
+
+int main(void)
+{
+    const char * vars[] = {"x1", "x2"};
+    fmpz_mpoly_ctx_t ctx;
+    fmpz_mpoly_t f;
+    qqbar_ptr x;
+    int sre, sim;
+
+    fmpz_mpoly_ctx_init(ctx, 2, ORD_LEX);
+    fmpz_mpoly_init(f, ctx);
+    x = _qqbar_vec_init(2);
+
+    /* x1 - x2 at (i, sqrt 2): real part -sqrt 2, imaginary part 1 */
+    fmpz_mpoly_set_str_pretty(f, "x1 - x2", vars, ctx);
+    qqbar_i(x + 0);
+    qqbar_set_ui(x + 1, 2);
+    qqbar_sqrt(x + 1, x + 1);
+
+    qqbar_evaluate_fmpz_mpoly_sgn_re_enclosure(&sre, f, x, 0, 1000, ctx);
+    qqbar_evaluate_fmpz_mpoly_sgn_im_enclosure(&sim, f, x, 0, 1000, ctx);
+    flint_printf("%d\n%d\n", sre, sim);
+
+    _qqbar_vec_clear(x, 2);
+    fmpz_mpoly_clear(f, ctx);
+    fmpz_mpoly_ctx_clear(ctx);
+    return 0;
+}
+```
+```output
+-1
+1
+```
+
+::: function
+truth_t _qqbar_evaluate_fmpz_mpoly_conjugate_enclosure(acb_t res, const fmpz_mpoly_t f, qqbar_srcptr x, int sign, slong D, slong prec_max, const fmpz_mpoly_ctx_t ctx)
+
+Runs `_qqbar_evaluate_fmpz_mpoly_is_zero_enclosure_ball` with the limit
+of work `QQBAR_IS_ZERO_MAX_WORK` of the public zero test on $f(x) +
+\mathrm{sign} \cdot f(\bar{x})$, `sign` being 1 or $-1$, built in a
+context with twice the variables of `ctx`, and returns its answer; `res`
+(possibly `NULL`) is set as by that function. The degree bound `D`
+covers the entries and their conjugates. A context without variables is
+allowed. Throws if $D < 0$ or if `sign` is not $\pm 1$.
+:::
+
+::: type
+_qqbar_conjugate_struct
+_qqbar_conjugate_t
+
+The polynomial $f(x) + \mathrm{sign} \cdot f(\bar{x})$ of the variations:
+the field `ctx`, a context with twice the variables of that of $f$ and
+the same ordering, the polynomial `poly` in it, and the entries `x`
+followed by their conjugates (`NULL` for a context without variables).
+:::
+
+::: function
+void _qqbar_evaluate_fmpz_mpoly_conjugate_init(_qqbar_conjugate_t C, const fmpz_mpoly_t f, qqbar_srcptr x, int sign, const fmpz_mpoly_ctx_t ctx)
+void _qqbar_evaluate_fmpz_mpoly_conjugate_clear(_qqbar_conjugate_t C)
+
+Builds and releases the polynomial $f(x) + \mathrm{sign} \cdot
+f(\bar{x})$, `sign` being 1 or $-1$, as
+`_qqbar_evaluate_fmpz_mpoly_conjugate_enclosure` and the dispatch run
+the zero test on it. For a context without variables, `f` is a constant
+$c$ and `poly` the constant $(1 + \mathrm{sign}) c$. Throws if `sign` is
+not $\pm 1$.
+:::
+
+## Zero test by enclosures or exactification {#zero-test-dispatch}
+
+::: function
+truth_t qqbar_evaluate_fmpz_mpoly_is_zero(const fmpz_mpoly_t f, qqbar_srcptr x, slong D, slong prec_max, const fmpz_mpoly_ctx_t ctx)
+int qqbar_evaluate_fmpz_mpoly_sgn_re(int * sgn, const fmpz_mpoly_t f, qqbar_srcptr x, slong D, slong prec_max, const fmpz_mpoly_ctx_t ctx)
+int qqbar_evaluate_fmpz_mpoly_sgn_im(int * sgn, const fmpz_mpoly_t f, qqbar_srcptr x, slong D, slong prec_max, const fmpz_mpoly_ctx_t ctx)
+truth_t qqbar_evaluate_fmpz_mpoly_is_real(const fmpz_mpoly_t f, qqbar_srcptr x, slong D, slong prec_max, const fmpz_mpoly_ctx_t ctx)
+truth_t qqbar_evaluate_fmpq_mpoly_is_zero(const fmpq_mpoly_t f, qqbar_srcptr x, slong D, slong prec_max, const fmpq_mpoly_ctx_t ctx)
+int qqbar_evaluate_fmpq_mpoly_sgn_re(int * sgn, const fmpq_mpoly_t f, qqbar_srcptr x, slong D, slong prec_max, const fmpq_mpoly_ctx_t ctx)
+int qqbar_evaluate_fmpq_mpoly_sgn_im(int * sgn, const fmpq_mpoly_t f, qqbar_srcptr x, slong D, slong prec_max, const fmpq_mpoly_ctx_t ctx)
+truth_t qqbar_evaluate_fmpq_mpoly_is_real(const fmpq_mpoly_t f, qqbar_srcptr x, slong D, slong prec_max, const fmpq_mpoly_ctx_t ctx)
+
+The zero test and its variations on the value $E$ of `f` at the
+algebraic numbers `x` (one per variable of `ctx`), with the arguments and
+the answers of the functions by enclosures of the same name
+(`qqbar_evaluate_fmpz_mpoly_is_zero_enclosure` and the variations), but
+choosing between the enclosures and exactification, the computation of
+$E$ by `qqbar_evaluate_fmpz_mpoly` under a degree limit. The answers
+`T_TRUE` and `T_FALSE`, and the signs returned with 1, are proved.
+`T_UNKNOWN` (or 0 with `sgn` set to 0) means that both routes gave up:
+exactification exceeded its degree limit and the enclosures reached
+`prec_max`, or the enclosures alone reached it when exactification was
+not tried. Exactification never runs without a degree limit, as nothing
+bounds its time; the caller can still call `qqbar_evaluate_fmpz_mpoly`
+without limits.
+
+The degree bound `D` goes unchanged to the separation bound of the
+enclosures; for the variations it covers the entries and their
+conjugates. Throws if $D < 0$. The `fmpq_mpoly` versions answer `T_TRUE`
+and the sign 0 for the zero polynomial, and otherwise work on the
+numerator `f->zpoly`, multiplying the signs by the sign of the content.
+
+::: details
+The functions merge `f` at `x` as `_qqbar_evaluate_fmpz_mpoly_merge`
+does.
+
+* *First pass.* The first pass of the enclosures runs without its
+  separation bound; for a variation the passes run on
+  $f(x) \pm f(\bar{x})$. A ball that excludes zero gives the answer.
+* *Early exactification.* When the ball contains zero, the merged `f` is
+  small (its number of terms times one more than its total degree is at
+  most 32) with coefficients of at most 64 bits, and every entry it uses
+  has degree at most 4, `qqbar_evaluate_fmpz_mpoly` runs on the merged
+  `f` with the degree limit 4 and no limit of bits. An operation on
+  numbers of degree at most 4 is cheap: on a small polynomial
+  exactification costs less than the bound and the passes that reach it,
+  whether it succeeds or fails. It has no limit of bits there and
+  carries the height of the coefficients through every intermediate
+  result, hence the limit on the coefficients.
+* *First stage.* On failure, or when exactification was not tried, the
+  passes of the enclosures go on up to $\min(256, \mathrm{prec\_max})$
+  bits (`QQBAR_IS_ZERO_BOUND_PREC`), with the separation bound as in the
+  function by enclosures, without the maximum over the assignments. A
+  decided answer is returned. Otherwise the separation bound $b$ of the
+  passes is known.
+* *Exactification.* The degree limit is $L(b)$, the largest power of 2
+  at most $b / 2048$, clamped to $[2, 4096]$, and the limit of bits is
+  $b / L(b)$, or none when no bound fits a word ($b$ is `WORD_MAX`).
+  When $L(b) \ge 8$ and no coefficient of the merged `f` has more bits
+  than the limit of bits, `qqbar_evaluate_fmpz_mpoly` runs on the merged
+  `f` (also for a variation) with these limits. On success of either
+  exactification the answer is read from $E$ with `qqbar_is_zero`,
+  `qqbar_sgn_re`, `qqbar_sgn_im` or `qqbar_is_real`.
+* *Second stage.* On failure, or when exactification was not tried, the
+  passes resume from the last precision of the first stage up to
+  `prec_max`, followed by the maximum over the assignments with the
+  limit of work of the functions by enclosures. Nothing is computed
+  twice: the merged polynomial, the passes and the bound are those of
+  the first stage.
+* *Last exactification.* When the second stage gives up, exactification
+  runs with the limits of $b$, unless an exactification already failed
+  at a degree limit at least as large.
+
+The constants: the passes still needed reach about $b$ bits, so $b$
+measures the cost of the enclosures that exactification would save. Both
+routes run the operations of the evaluation of the merged `f`, and
+exactification may run most of them before one exceeds its limit; an
+operation on algebraic numbers of degree $L$ costs about as much as one
+on balls of $2048 L$ bits, which gives $L(b)$. An algebraic number of
+degree $L$ whose minimal polynomial has coefficients of $H$ bits takes
+about $L H$ bits, so the limit of bits $b / L(b)$ keeps exactification
+on numbers no larger than the balls that reach the bound: a bound that
+is large because of large coefficients or large exponents gives a limit
+that the first operations on the large numbers exceed, and
+exactification then fails at once. Below the degree limit 8, few
+evaluations stay within the limit while exactification still runs at
+least one operation on algebraic numbers per term, so it waits for the
+second stage to give up. When no bound fits a word, as with $D = 0$ and
+many entries, the enclosures prove no zero and exactification runs at
+the largest limit, 4096, the largest at which the costs of the two
+routes were compared.
+:::
+:::
+
+```c example name=qqbar_evaluate_fmpz_mpoly_is_zero_a1
+#include <flint/fmpz_mpoly.h>
+#include <flint/gr.h>
+#include <flint/qqbar.h>
+
+int main(void)
+{
+    const char * vars[] = {"x1", "x2"};
+    fmpz_mpoly_ctx_t ctx;
+    fmpz_mpoly_t f;
+    qqbar_ptr x;
+
+    fmpz_mpoly_ctx_init(ctx, 2, ORD_LEX);
+    fmpz_mpoly_init(f, ctx);
+    x = _qqbar_vec_init(2);
+
+    /* (x1^2 + x2^2 - 5)^20 vanishes at (sqrt 2, sqrt 3): the balls up to
+       100 bits do not prove it, exactification at a small degree does */
+    fmpz_mpoly_set_str_pretty(f, "(x1^2 + x2^2 - 5)^20", vars, ctx);
+    qqbar_set_ui(x + 0, 2);
+    qqbar_sqrt(x + 0, x + 0);
+    qqbar_set_ui(x + 1, 3);
+    qqbar_sqrt(x + 1, x + 1);
+
+    truth_println(qqbar_evaluate_fmpz_mpoly_is_zero_enclosure(f, x, 12, 100, ctx));
+    truth_println(qqbar_evaluate_fmpz_mpoly_is_zero(f, x, 12, 100, ctx));
+
+    _qqbar_vec_clear(x, 2);
+    fmpz_mpoly_clear(f, ctx);
+    fmpz_mpoly_ctx_clear(ctx);
+    return 0;
+}
+```
+```output
+T_UNKNOWN
+T_TRUE
+```
+
+::: function
+truth_t _qqbar_evaluate_fmpz_mpoly_dispatch(int * exact, qqbar_t y, acb_t res, const fmpz_mpoly_t f, qqbar_srcptr x, int sign, slong D, slong prec_max, const fmpz_mpoly_ctx_t ctx)
+
+The rule shared by the eight functions above, for the zero test
+(`sign` 0) or a variation on $f(x) + \mathrm{sign} \cdot f(\bar{x})$
+(`sign` 1 or $-1$). If exactification succeeds, sets `exact` to 1 and
+`y` to $E$, the value of `f` at `x`, and returns `T_UNKNOWN`; the caller
+reads its answer from `y`. Otherwise sets `exact` to 0 and returns the
+answer of the enclosures on $f$ or $f(x) \pm f(\bar{x})$; `res`
+(possibly `NULL`) is then set as by
+`_qqbar_evaluate_fmpz_mpoly_is_zero_enclosure_ball`, and to zero when
+`exact` is 1. Throws if $D < 0$ or if `sign` is not 0 or $\pm 1$.
+:::
+
 ## Polynomial roots {#roots}
 
 ::: macro
