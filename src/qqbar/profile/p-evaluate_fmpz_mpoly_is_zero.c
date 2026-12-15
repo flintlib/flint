@@ -22,8 +22,10 @@
 
     LIMIT is the time in seconds (default 10) after which a route is given
     up. The output is a table with one row per case: the degree bound D
-    passed to the zero tests, the answer, the time of each route and the
-    ratio of exactification to the dispatch.
+    passed to the zero tests (0 leaves the choice of a proved bound to
+    them), the answer, the time of each route, the route by which the
+    dispatch decides (balls or exact) and the ratio of the dispatch to the
+    faster of the two other routes that decide.
 
     Each cell is measured in a child process (POSIX fork): a qqbar
     operation cannot be interrupted, so a route that exceeds the limit is
@@ -117,6 +119,51 @@ sqrt_product(instance_t I)
     instance_set_str(I, "x1*x2 - x3", "x");
 }
 
+/* sqrt 2 sqrt 12 - sqrt 3 sqrt 8 = 0 */
+static void
+sqrt_determinant(instance_t I)
+{
+    instance_init(I, 4, 4);
+    qqbar_sqrt_ui(I->x + 0, 2);
+    qqbar_sqrt_ui(I->x + 1, 3);
+    qqbar_sqrt_ui(I->x + 2, 8);
+    qqbar_sqrt_ui(I->x + 3, 12);
+    instance_set_str(I, "x1*x4 - x2*x3", "x");
+}
+
+/* 3 - sqrt 2 - sqrt(11 - 6 sqrt 2) = 0 */
+static void
+nested_sqrt(instance_t I)
+{
+    instance_init(I, 2, 2);
+    qqbar_sqrt_ui(I->x + 0, 2);
+    qqbar_mul_si(I->x + 1, I->x + 0, -6);
+    qqbar_add_ui(I->x + 1, I->x + 1, 11);
+    qqbar_sqrt(I->x + 1, I->x + 1);
+    instance_set_str(I, "3 - x1 - x2", "x");
+}
+
+/* A sum of square roots of integers, with signs, minus an integer: nonzero.
+   The radicands end with 0; D is the degree of the field of the roots. */
+static void
+sqrt_sum(instance_t I, const char * expression, const ulong * radicands,
+    slong D)
+{
+    slong n, k;
+
+    for (n = 0; radicands[n] != 0; n++)
+        ;
+
+    instance_init(I, n, D);
+    for (k = 0; k < n; k++)
+        qqbar_sqrt_ui(I->x + k, radicands[k]);
+    instance_set_str(I, expression, "x");
+}
+
+static const ulong radicands4[] = {10, 11, 5, 18, 0};
+static const ulong radicands3[] = {3, 20, 23, 0};
+static const ulong radicands6[] = {29, 1097, 3153, 226, 2324, 987, 0};
+
 /* The Swinnerton-Dyer polynomial of the first n primes, expanded at x1 +
    ... + xn, at the square roots of these primes: zero. */
 static void
@@ -169,14 +216,15 @@ swinnerton_dyer(instance_t I, slong n)
 
 /* The quadratic Gauss sum of the prime p = 1 mod 4: sum_j (j/p) 2 cos(2 pi
    j / p) - sqrt p = 0, j from 1 to (p-1)/2. The entries lie in the real
-   subfield of the cyclotomic field, of degree (p-1)/2. */
+   subfield of the cyclotomic field, of degree (p-1)/2: D is that degree,
+   or 0. */
 static void
-gauss_sum(instance_t I, ulong p)
+gauss_sum(instance_t I, ulong p, slong D)
 {
     slong h = (p - 1) / 2, j;
     char * expression, * q;
 
-    instance_init(I, h + 1, h);
+    instance_init(I, h + 1, D);
 
     expression = flint_malloc(16 * h + 16);
     q = expression;
@@ -190,6 +238,44 @@ gauss_sum(instance_t I, ulong p)
 
     instance_set_str(I, expression, "x");
     flint_free(expression);
+}
+
+/* 2^(n-1) prod_k sin(k pi / n)^2 - n = 0, k from 1 to n/2, the sine of
+   pi/2 (n even) not being squared. D is the degree of the field of the
+   sines, or 0. */
+static void
+sine_product(instance_t I, ulong n, slong D)
+{
+    slong h = n / 2, k;
+    char * expression, * q;
+
+    instance_init(I, h, D);
+
+    expression = flint_malloc(16 * h + 64);
+    q = expression;
+    q += sprintf(q, "2^%d", (int) (n - 1));
+    for (k = 1; k <= h; k++)
+    {
+        qqbar_sin_pi(I->x + k - 1, k, n);
+        q += sprintf(q, "*x%d^%d", (int) k, 2 * (ulong) k == n ? 1 : 2);
+    }
+    sprintf(q, " - %d", (int) n);
+
+    instance_set_str(I, expression, "x");
+    flint_free(expression);
+}
+
+/* 2 cos(2 pi / 17) = T(2 sin(2 pi / 17)), T the polynomial of degree 14
+   that writes 2 cos(14 t) in 2 sin(t), as 14 = -3 mod 17: zero. */
+static void
+heptadecagon(instance_t I)
+{
+    instance_init(I, 2, 16);
+    qqbar_cos_pi(I->x + 0, 2, 17);
+    qqbar_sin_pi(I->x + 1, 2, 17);
+    qqbar_mul_ui(I->x + 1, I->x + 1, 2);
+    instance_set_str(I, "2*x1 - x2^14 + 15*x2^12 - 90*x2^10 + 275*x2^8"
+        " - 450*x2^6 + 378*x2^4 - 140*x2^2 + 15", "x");
 }
 
 /* The two close real roots r1 < r2 of x^d - 2 (101 x - 1)^2, d even, and
@@ -347,10 +433,29 @@ static const slong i01[] = {0, 1}, i02[] = {0, 2}, i012[] = {0, 1, 2},
 
 static const char * case_names[] = {
     "sqrt product",
+    "sqrt determinant",
+    "nested sqrt",
+    "sqrt sum 4",
+    "sqrt sum 3",
+    "sqrt sum 6",
+    "Swinnerton-Dyer 2",
     "Swinnerton-Dyer 3",
     "Swinnerton-Dyer 4",
     "Swinnerton-Dyer 5",
+    "Gauss sum 5",
+    "Gauss sum 13",
+    "Gauss sum 13",
+    "Gauss sum 17",
+    "Gauss sum 17",
     "Gauss sum 29",
+    "Gauss sum 29",
+    "sine product 7",
+    "sine product 7",
+    "sine product 12",
+    "sine product 12",
+    "sine product 30",
+    "sine product 30",
+    "heptadecagon",
     "Mignotte 20",
     "large coefficient",
     "quintic re 0-1",
@@ -370,18 +475,37 @@ case_init(instance_t I, slong c)
     switch (c)
     {
         case 0: sqrt_product(I); break;
-        case 1: swinnerton_dyer(I, 3); break;
-        case 2: swinnerton_dyer(I, 4); break;
-        case 3: swinnerton_dyer(I, 5); break;
-        case 4: gauss_sum(I, 29); break;
-        case 5: mignotte(I, 20); break;
-        case 6: large_coefficient(I); break;
-        case 7: predicate(I, predicate_re, 2, quintic, 5, 120, i01); break;
-        case 8: predicate(I, predicate_re, 2, quintic, 5, 120, i02); break;
-        case 9: predicate(I, predicate_orientation, 3, quintic, 5, 120, i012); break;
-        case 10: predicate(I, predicate_incircle, 4, quintic, 5, 120, i0123); break;
-        case 11: predicate(I, predicate_orientation, 3, decic, 10, 3840, i019); break;
-        case 12: predicate(I, predicate_incircle, 4, decic, 10, 3840, i0123); break;
+        case 1: sqrt_determinant(I); break;
+        case 2: nested_sqrt(I); break;
+        case 3: sqrt_sum(I, "x1 + x2 - x3 - x4", radicands4, 8); break;
+        case 4: sqrt_sum(I, "x1 + x2 + x3 - 11", radicands3, 8); break;
+        case 5: sqrt_sum(I, "x1 + x2 + x3 - x4 - x5 - x6", radicands6, 64); break;
+        case 6: swinnerton_dyer(I, 2); break;
+        case 7: swinnerton_dyer(I, 3); break;
+        case 8: swinnerton_dyer(I, 4); break;
+        case 9: swinnerton_dyer(I, 5); break;
+        case 10: gauss_sum(I, 5, 2); break;
+        case 11: gauss_sum(I, 13, 6); break;
+        case 12: gauss_sum(I, 13, 0); break;
+        case 13: gauss_sum(I, 17, 8); break;
+        case 14: gauss_sum(I, 17, 0); break;
+        case 15: gauss_sum(I, 29, 14); break;
+        case 16: gauss_sum(I, 29, 0); break;
+        case 17: sine_product(I, 7, 6); break;
+        case 18: sine_product(I, 7, 0); break;
+        case 19: sine_product(I, 12, 4); break;
+        case 20: sine_product(I, 12, 0); break;
+        case 21: sine_product(I, 30, 8); break;
+        case 22: sine_product(I, 30, 0); break;
+        case 23: heptadecagon(I); break;
+        case 24: mignotte(I, 20); break;
+        case 25: large_coefficient(I); break;
+        case 26: predicate(I, predicate_re, 2, quintic, 5, 120, i01); break;
+        case 27: predicate(I, predicate_re, 2, quintic, 5, 120, i02); break;
+        case 28: predicate(I, predicate_orientation, 3, quintic, 5, 120, i012); break;
+        case 29: predicate(I, predicate_incircle, 4, quintic, 5, 120, i0123); break;
+        case 30: predicate(I, predicate_orientation, 3, decic, 10, 3840, i019); break;
+        case 31: predicate(I, predicate_incircle, 4, decic, 10, 3840, i0123); break;
         default: predicate(I, predicate_incircle, 4, decic, 10, 3840, i0124); break;
     }
 }
@@ -390,9 +514,12 @@ case_init(instance_t I, slong c)
 #define ROUTE_ENCLOSURE 1
 #define ROUTE_DISPATCH 2
 
+/* Sets *exact to whether the answer comes from exactification. */
 static truth_t
-route_call(int route, const instance_t I)
+route_call(int * exact, int route, const instance_t I)
 {
+    *exact = (route == ROUTE_EXACTIFICATION);
+
     if (route == ROUTE_EXACTIFICATION)
     {
         qqbar_t y;
@@ -409,8 +536,19 @@ route_call(int route, const instance_t I)
         return qqbar_evaluate_fmpz_mpoly_is_zero_enclosure(I->f, I->x, I->D,
             PREC_MAX, I->ctx);
     else
-        return qqbar_evaluate_fmpz_mpoly_is_zero(I->f, I->x, I->D, PREC_MAX,
-            I->ctx);
+    {
+        /* as qqbar_evaluate_fmpz_mpoly_is_zero, which hides the route */
+        qqbar_t y;
+        truth_t r;
+
+        qqbar_init(y);
+        r = _qqbar_evaluate_fmpz_mpoly_dispatch(exact, y, NULL, I->f, I->x, 0,
+            I->D, PREC_MAX, I->ctx);
+        if (*exact)
+            r = qqbar_is_zero(y) ? T_TRUE : T_FALSE;
+        qqbar_clear(y);
+        return r;
+    }
 }
 
 static double
@@ -426,6 +564,7 @@ typedef struct
     double seconds;
     slong D;
     int answer;
+    int exact;
 }
 cell_t;
 
@@ -451,6 +590,7 @@ measure(cell_t * cell, slong c, int route, unsigned int limit)
         instance_t I;
         cell_t res;
         double t, total, best;
+        int exact;
 
         close(fd[0]);
         case_init(I, c);
@@ -459,14 +599,14 @@ measure(cell_t * cell, slong c, int route, unsigned int limit)
         signal(SIGALRM, SIG_DFL);
         alarm(limit);
         t = now();
-        res.answer = route_call(route, I);
+        res.answer = route_call(&res.exact, route, I);
         best = now() - t;
         alarm(0);
 
         for (total = best; total < MIN_SECONDS; total += t)
         {
             t = now();
-            if ((int) route_call(route, I) != res.answer)
+            if ((int) route_call(&exact, route, I) != res.answer)
                 flint_throw(FLINT_ERROR, "the answer changed\n");
             t = now() - t;
             best = FLINT_MIN(best, t);
@@ -503,21 +643,6 @@ format_seconds(char * s, size_t size, double t)
         snprintf(s, size, "%.2f s", t);
 }
 
-static void
-format_ratio(char * s, size_t size, double r, int lower_bound)
-{
-    const char * prefix = lower_bound ? "> " : "";
-
-    if (r >= 1e5)
-        snprintf(s, size, "%s%.1e", prefix, r);
-    else if (r >= 100)
-        snprintf(s, size, "%s%.0f", prefix, r);
-    else if (r >= 10)
-        snprintf(s, size, "%s%.1f", prefix, r);
-    else
-        snprintf(s, size, "%s%.2f", prefix, r);
-}
-
 static const char *
 answer_name(int answer)
 {
@@ -538,17 +663,17 @@ main(int argc, char * argv[])
         return 1;
     }
 
-    flint_printf("| %-25s | %4s | %-7s | %14s | %10s | %10s | %9s |\n", "case",
-        "D", "value", "exactification", "enclosure", "dispatch", "ratio");
-    flint_printf("|---------------------------|------|---------|"
-        "----------------|------------|------------|-----------|\n");
+    flint_printf("| %-25s | %4s | %-7s | %10s | %10s | %10s | %-5s | %6s |\n",
+        "case", "D", "value", "exact", "enclosure", "dispatch", "by", "ratio");
+    flint_printf("|---------------------------|------|---------|------------|"
+        "------------|------------|-------|--------|\n");
 
     for (c = 0; c < NUM_CASES; c++)
     {
         cell_t cell[3];
         int done[3], route;
         char text[3][32], ratio[32];
-        double exact;
+        double best;
 
         for (route = 0; route < 3; route++)
         {
@@ -564,21 +689,30 @@ main(int argc, char * argv[])
             flint_throw(FLINT_ERROR, "%s: the dispatch exceeds the limit\n",
                 case_names[c]);
 
+        /* the faster of the two other routes, among those that decide */
+        best = -1;
         for (route = 0; route < 2; route++)
-            if (done[route] && cell[route].answer != T_UNKNOWN
+        {
+            if (!done[route] || cell[route].answer == T_UNKNOWN)
+                continue;
+            if (cell[ROUTE_DISPATCH].answer != T_UNKNOWN
                     && cell[route].answer != cell[ROUTE_DISPATCH].answer)
                 flint_throw(FLINT_ERROR, "%s: the routes disagree\n",
                     case_names[c]);
+            if (best < 0 || cell[route].seconds < best)
+                best = cell[route].seconds;
+        }
 
-        exact = done[ROUTE_EXACTIFICATION] ? cell[ROUTE_EXACTIFICATION].seconds
-            : (double) limit;
-        format_ratio(ratio, sizeof(ratio),
-            exact / cell[ROUTE_DISPATCH].seconds, !done[ROUTE_EXACTIFICATION]);
+        if (best < 0)
+            snprintf(ratio, sizeof(ratio), "-");
+        else
+            snprintf(ratio, sizeof(ratio), "%.2f",
+                cell[ROUTE_DISPATCH].seconds / best);
 
-        flint_printf("| %-25s | %4wd | %-7s | %14s | %10s | %10s | %9s |\n",
+        flint_printf("| %-25s | %4wd | %-7s | %10s | %10s | %10s | %-5s | %6s |\n",
             case_names[c], cell[ROUTE_DISPATCH].D,
             answer_name(cell[ROUTE_DISPATCH].answer), text[0], text[1],
-            text[2], ratio);
+            text[2], cell[ROUTE_DISPATCH].exact ? "exact" : "balls", ratio);
         fflush(stdout);
     }
 
