@@ -33,6 +33,14 @@
    within prec_max: beyond this limit the enclosures are left to decide. */
 #define DISPATCH_DEGREE_LIMIT_MAX 4096
 
+/* Below this degree limit, exactification waits for the enclosures to
+   give up at prec_max. Such a limit comes from a small bound b, which the
+   remaining passes reach with balls of a few words, while exactification
+   runs at least one operation on algebraic numbers per term whatever the
+   limit, and fails only once an operation exceeds it: the passes it would
+   save cost less than its failure. */
+#define DISPATCH_DEGREE_LIMIT_BEFORE 8
+
 /* The largest power of 2 at most b / DISPATCH_BITS_PER_DEGREE, clamped to
    [2, DISPATCH_DEGREE_LIMIT_MAX]. */
 static slong
@@ -104,6 +112,9 @@ _qqbar_evaluate_fmpz_mpoly_dispatch(int * exact, qqbar_t y, acb_t res,
     const fmpz_mpoly_struct * merged;
     truth_t result;
     slong height;
+    /* the limit of exactification from the bound (0 when the bound is not
+       reached or the height forbids it), and the largest limit that failed */
+    slong limit = 0, failed = 0;
 
     if (D < 0)
         flint_throw(FLINT_ERROR, "(%s): negative degree bound D = %wd\n",
@@ -145,12 +156,16 @@ _qqbar_evaluate_fmpz_mpoly_dispatch(int * exact, qqbar_t y, acb_t res,
         result = _qqbar_evaluate_fmpz_mpoly_is_zero_enclosure_run(S, S->prec);
         S->bound_prec = bound_prec;
 
-        if (result == T_UNKNOWN && _dispatch_early(merged, x, ctx)
-            && qqbar_evaluate_fmpz_mpoly(y, merged, x,
-                DISPATCH_EARLY_DEGREE_LIMIT, -1, ctx))
+        if (result == T_UNKNOWN && _dispatch_early(merged, x, ctx))
         {
-            *exact = 1;
-            goto cleanup;
+            if (qqbar_evaluate_fmpz_mpoly(y, merged, x,
+                    DISPATCH_EARLY_DEGREE_LIMIT, -1, ctx))
+            {
+                *exact = 1;
+                goto cleanup;
+            }
+
+            failed = DISPATCH_EARLY_DEGREE_LIMIT;
         }
 
         result = _qqbar_evaluate_fmpz_mpoly_is_zero_enclosure_run(S,
@@ -161,11 +176,17 @@ _qqbar_evaluate_fmpz_mpoly_dispatch(int * exact, qqbar_t y, acb_t res,
             /* the last pass is at or above the precision of the bound */
             FLINT_ASSERT(S->have_b);
 
-            if (qqbar_evaluate_fmpz_mpoly(y, merged, x,
-                    _dispatch_degree_limit(S->b), -1, ctx))
+            limit = _dispatch_degree_limit(S->b);
+
+            if (limit >= DISPATCH_DEGREE_LIMIT_BEFORE)
             {
-                *exact = 1;
-                goto cleanup;
+                if (qqbar_evaluate_fmpz_mpoly(y, merged, x, limit, -1, ctx))
+                {
+                    *exact = 1;
+                    goto cleanup;
+                }
+
+                failed = limit;
             }
         }
     }
@@ -174,6 +195,11 @@ _qqbar_evaluate_fmpz_mpoly_dispatch(int * exact, qqbar_t y, acb_t res,
     if (result == T_UNKNOWN)
         result = _qqbar_evaluate_fmpz_mpoly_is_zero_enclosure_maximum(S,
             QQBAR_IS_ZERO_MAX_WORK);
+
+    /* a limit at most one that failed fails as well */
+    if (result == T_UNKNOWN && limit > failed
+        && qqbar_evaluate_fmpz_mpoly(y, merged, x, limit, -1, ctx))
+        *exact = 1;
 
 cleanup:
     if (res != NULL)
