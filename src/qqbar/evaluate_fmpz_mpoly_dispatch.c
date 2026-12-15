@@ -51,6 +51,48 @@ _dispatch_degree_limit(slong b)
     return L;
 }
 
+/* The degree limit and the largest size of the merged polynomial (its
+   number of terms times one more than its total degree, which bounds the
+   operations of its evaluation) for exactification between the first ball
+   containing 0 and the separation bound. The bound isolates the roots of
+   the minimal polynomials of the entries, at a cost that does not shrink
+   with the polynomial, while each operation on numbers of degree at most
+   the limit is cheap: on a small polynomial, exactification costs less
+   than the bound whether it succeeds or fails. A larger polynomial runs
+   many operations before one exceeds the limit, and a larger limit lets
+   single operations cost more than the bound. */
+#define DISPATCH_EARLY_DEGREE_LIMIT 4
+#define DISPATCH_EARLY_SIZE 32
+
+/* Whether exactification is tried before the separation bound: h is small
+   and no entry it uses has a degree above the limit (an operation on such
+   an entry exceeds the limit). */
+static int
+_dispatch_early(const fmpz_mpoly_t h, qqbar_srcptr x,
+    const fmpz_mpoly_ctx_t ctx)
+{
+    slong n = ctx->minfo->nvars;
+    slong j;
+    int * used;
+    int early = 1;
+
+    if (h->length == 0 || h->length > DISPATCH_EARLY_SIZE)
+        return 0;
+
+    if (h->length * (1 + fmpz_mpoly_total_degree_si(h, ctx))
+            > DISPATCH_EARLY_SIZE)
+        return 0;
+
+    used = flint_malloc(FLINT_MAX(n, 1) * sizeof(int));
+    fmpz_mpoly_used_vars(used, h, ctx);
+    for (j = 0; j < n; j++)
+        if (used[j] && qqbar_degree(x + j) > DISPATCH_EARLY_DEGREE_LIMIT)
+            early = 0;
+    flint_free(used);
+
+    return early;
+}
+
 truth_t
 _qqbar_evaluate_fmpz_mpoly_dispatch(int * exact, qqbar_t y, acb_t res,
     const fmpz_mpoly_t f, qqbar_srcptr x, int sign, slong D, slong prec_max,
@@ -95,6 +137,22 @@ _qqbar_evaluate_fmpz_mpoly_dispatch(int * exact, qqbar_t y, acb_t res,
 
     if (height <= DISPATCH_HEIGHT_BITS)
     {
+        /* the first pass alone: its bound is left for the resumed run,
+           which a ball without 0 or exactification makes useless */
+        slong bound_prec = S->bound_prec;
+
+        S->bound_prec = WORD_MAX;
+        result = _qqbar_evaluate_fmpz_mpoly_is_zero_enclosure_run(S, S->prec);
+        S->bound_prec = bound_prec;
+
+        if (result == T_UNKNOWN && _dispatch_early(merged, x, ctx)
+            && qqbar_evaluate_fmpz_mpoly(y, merged, x,
+                DISPATCH_EARLY_DEGREE_LIMIT, -1, ctx))
+        {
+            *exact = 1;
+            goto cleanup;
+        }
+
         result = _qqbar_evaluate_fmpz_mpoly_is_zero_enclosure_run(S,
             FLINT_MIN(QQBAR_IS_ZERO_BOUND_PREC, prec_max));
 

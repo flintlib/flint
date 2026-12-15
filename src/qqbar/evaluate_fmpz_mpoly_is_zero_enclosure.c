@@ -151,27 +151,30 @@ _qqbar_evaluate_fmpz_mpoly_is_zero_enclosure_run(_qqbar_is_zero_enclosure_t S,
                 return S->result;
             }
 
-            if (!S->have_b && S->prec >= S->bound_prec)
-            {
-                S->b = _qqbar_evaluate_fmpz_mpoly_separation_bits(&S->poly,
-                    S->x, S->D, 0, S->ctx);
-                S->have_b = 1;
-
-                if (S->b == -WORD_MAX)
-                {
-                    S->result = T_TRUE;
-                    return S->result;
-                }
-            }
-
-            /* |E| is at most the upper end of |ball|, and |E| < 2^-b forces
-               E = 0 */
             acb_get_mag(&S->m, &S->v);
-            if (S->b != WORD_MAX && mag_cmp_2exp_si(&S->m, -S->b) < 0)
+        }
+
+        /* Outside the evaluation: a pass stopped before its bound (a
+           caller raising bound_prec for a while) gets it on resuming. */
+        if (!S->have_b && S->prec >= S->bound_prec)
+        {
+            S->b = _qqbar_evaluate_fmpz_mpoly_separation_bits(&S->poly,
+                S->x, S->D, 0, S->ctx);
+            S->have_b = 1;
+
+            if (S->b == -WORD_MAX)
             {
                 S->result = T_TRUE;
                 return S->result;
             }
+        }
+
+        /* |E| is at most the upper end of |ball|, and |E| < 2^-b forces
+           E = 0 */
+        if (S->b != WORD_MAX && mag_cmp_2exp_si(&S->m, -S->b) < 0)
+        {
+            S->result = T_TRUE;
+            return S->result;
         }
 
         if (S->prec >= prec_max)

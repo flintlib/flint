@@ -1116,16 +1116,29 @@ merged polynomial.
   and exactification carries the height through every intermediate
   result: a large bound coming from a large height does not make
   exactification cheaper than the enclosures.
-* *First stage.* Otherwise the passes of the enclosures run up to
-  $\min(256, \mathrm{prec\_max})$ bits
-  (`QQBAR_IS_ZERO_BOUND_PREC`), without the maximum over the assignments;
-  for a variation they run on $f(x) \pm f(\bar{x})$. A decided answer is
-  returned. Otherwise the separation bound $b$ of the passes is known.
+* *First pass.* Otherwise the first pass of the enclosures runs without
+  its separation bound; for a variation the passes run on
+  $f(x) \pm f(\bar{x})$. A ball that excludes zero gives the answer.
+* *Early exactification.* When the ball contains zero, the merged `f` is
+  small (its number of terms times one more than its total degree is at
+  most 32) and every entry it uses has degree at most 4,
+  `qqbar_evaluate_fmpz_mpoly` runs on the merged `f` with the degree
+  limit 4 and no limit of bits. The separation bound isolates the roots
+  of the minimal polynomials of the entries, at a cost that does not
+  shrink with the polynomial, while an operation on numbers of degree at
+  most 4 is cheap: on a small polynomial exactification costs less than
+  the bound, whether it succeeds or fails.
+* *First stage.* On failure, or when exactification was not tried, the
+  passes of the enclosures go on up to $\min(256, \mathrm{prec\_max})$
+  bits (`QQBAR_IS_ZERO_BOUND_PREC`), with the separation bound from the
+  first pass on as in the function by enclosures, without the maximum
+  over the assignments. A decided answer is returned. Otherwise the
+  separation bound $b$ of the passes is known.
 * *Exactification.* `qqbar_evaluate_fmpz_mpoly` runs on the merged `f`
   (also for a variation) with the degree limit $L(b)$, the largest power
   of 2 at most $b / 128$, clamped to $[2, 4096]$, and no limit of bits.
-  On success the answer is read from $E$ with `qqbar_is_zero`,
-  `qqbar_sgn_re`, `qqbar_sgn_im` or `qqbar_is_real`.
+  On success of either exactification the answer is read from $E$ with
+  `qqbar_is_zero`, `qqbar_sgn_re`, `qqbar_sgn_im` or `qqbar_is_real`.
 * *Second stage.* On failure, the passes resume from the last precision
   of the first stage up to `prec_max`, followed by the maximum over the
   assignments with the limit of work of the functions by enclosures.

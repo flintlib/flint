@@ -392,13 +392,35 @@ TEST_FUNCTION_START(qqbar_evaluate_fmpz_mpoly_is_zero, state)
             "1000000000000000*x2 - 1414213562373095", x, 1000,
             T_FALSE, 1, 1, 1, 0, T_TRUE);
         /* the same times i: conj(i) = -i merges the real part to 0, and
-           exactification fails at the limit 2, below the degree 4 of the
-           product i sqrt 2 */
+           exactification succeeds within the degree 4 of the product
+           i sqrt 2 */
         _check_fixed_sgn_dispatch("i (10^15 sqrt 2 - 1414213562373095), prec_max = 10",
             "x1*(1000000000000000*x2 - 1414213562373095)", x, 10,
-            T_UNKNOWN, 1, 0, 0, 0, T_UNKNOWN);
+            T_FALSE, 1, 0, 1, 1, T_FALSE);
         _check_fixed_sgn_dispatch("i (10^15 sqrt 2 - 1414213562373095), prec_max = 1000",
             "x1*(1000000000000000*x2 - 1414213562373095)", x, 1000,
+            T_FALSE, 1, 0, 1, 1, T_FALSE);
+
+        _qqbar_vec_clear(x, 2);
+    }
+
+    /* x1 = i, x2 = 2^(1/4) */
+    {
+        qqbar_ptr x = _qqbar_vec_init(2);
+
+        qqbar_i(x + 0);
+        qqbar_set_ui(x + 1, 2);
+        qqbar_root_ui(x + 1, x + 1, 4);
+
+        /* i (10^15 2^(1/4) - 1189207115002721) = 0.0667... i: conj(i) = -i
+           merges the real part to 0, the balls at 10 bits contain 0 and
+           exactification fails at each of its limits, below the degree 8
+           of the product i 2^(1/4) */
+        _check_fixed_sgn_dispatch("i (10^15 2^(1/4) - 1189207115002721), prec_max = 10",
+            "x1*(1000000000000000*x2 - 1189207115002721)", x, 10,
+            T_UNKNOWN, 1, 0, 0, 0, T_UNKNOWN);
+        _check_fixed_sgn_dispatch("i (10^15 2^(1/4) - 1189207115002721), prec_max = 1000",
+            "x1*(1000000000000000*x2 - 1189207115002721)", x, 1000,
             T_FALSE, 1, 0, 1, 1, T_FALSE);
 
         _qqbar_vec_clear(x, 2);
