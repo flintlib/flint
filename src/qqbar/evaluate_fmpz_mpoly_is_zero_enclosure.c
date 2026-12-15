@@ -22,7 +22,7 @@
    pass at up to this factor times the precision needed. */
 #define IS_ZERO_GROWTH 4
 
-/* The separation bound isolates all the complex roots of the minimal
+/* The separation bound runs root-squaring steps on the minimal
    polynomials of the used entries, at a cost that grows with their degree;
    from some degree on it exceeds the passes up to QQBAR_IS_ZERO_BOUND_PREC,
    which prove many nonzero values with some cancellation. When a used

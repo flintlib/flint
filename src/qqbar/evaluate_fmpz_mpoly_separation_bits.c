@@ -19,12 +19,28 @@
 #include "fmpz_mpoly.h"
 #include "arb.h"
 #include "acb.h"
+#include "arb_poly.h"
 #include "arb_fmpz_poly.h"
 #include "qqbar.h"
 
 /* The working precision only changes the slack of the bound: every
    quantity is rounded in the direction that makes the bound larger. */
 #define SEP_PREC 64
+
+/* The root-squaring steps on a minimal polynomial of degree d stop after
+   this number of them, or once the polynomial g they reach has
+   coefficients of more than SEP_GRAEFFE_RELATIVE (d + 1) bits, or a size
+   (d + 1 times the bits of its largest coefficient) above
+   SEP_GRAEFFE_SIZE. Each step halves the excess of the bounds read from
+   g, which is at most d / 2^k on log2 of the Mahler measure after k
+   steps, and about doubles the bits of the coefficients. These bits are
+   at most 2^k log2 M + d + 1, so beyond the relative limit the excess is
+   below log2 M over the limit minus one: the steps stop when the bounds
+   are sharp relative to their value, and the size bounds the cost of a
+   step. */
+#define SEP_GRAEFFE_STEPS 8
+#define SEP_GRAEFFE_RELATIVE 64
+#define SEP_GRAEFFE_SIZE 65536
 
 /* The best partition of the variables into groups costs 3^u steps. */
 #define SEP_GROUP_LIMIT 10
@@ -67,6 +83,89 @@ _log2_max_one_upper(arb_t res, const arb_t x)
     arb_log_base_ui(res, res, 2, SEP_PREC);
     _arb_set_upper(res);
     arb_clear(one);
+}
+
+/* Sets h to an upper bound of log2 M(p) / d and rho to an upper bound of
+   the moduli of the roots of p, of degree d >= 1, without isolating the
+   roots: isolation costs more as the degree grows and as roots get close,
+   and neither bound depends on telling the roots apart.
+
+   The root-squaring step sends p(x) = e(x^2) + x o(x^2) to e(y)^2 - y
+   o(y)^2, of the same degree, whose roots are the squares of those of p.
+   After k steps the polynomial g has Mahler measure M(p)^(2^k) and root
+   radius the 2^k-th power of that of p, so with M(g) <= |g|_2 (Landau)
+   and the bound of Fujiwara on the roots of g,
+
+     log2 M(p) <= log2 |g|_2 / 2^k,   rho(p) <= Fujiwara(g)^(1 / 2^k).
+
+   Since |g|_2 <= 2^d M(g) and Fujiwara(g) is at most twice the root
+   radius of g, the first bound exceeds log2 M(p) by at most d / 2^k and
+   the second exceeds the root radius by a factor at most 2^(1 / 2^k). */
+static void
+_height_and_root_radius(arb_t h, arb_t rho, const fmpz_poly_t p)
+{
+    slong d = fmpz_poly_degree(p);
+    slong i, k;
+    fmpz_poly_t g, e, o;
+    arb_poly_t t;
+    fmpz_t s;
+    mag_t m;
+    arf_t a;
+
+    fmpz_poly_init(g);
+    fmpz_poly_init(e);
+    fmpz_poly_init(o);
+    arb_poly_init(t);
+    fmpz_init(s);
+    mag_init(m);
+    arf_init(a);
+
+    fmpz_poly_set(g, p);
+    for (k = 0; k < SEP_GRAEFFE_STEPS; k++)
+    {
+        slong bits = FLINT_ABS(fmpz_poly_max_bits(g));
+
+        if (bits > SEP_GRAEFFE_RELATIVE * (d + 1)
+                || bits > SEP_GRAEFFE_SIZE / (d + 1))
+            break;
+
+        fmpz_poly_zero(e);
+        fmpz_poly_zero(o);
+        for (i = 0; i <= d; i++)
+            fmpz_poly_set_coeff_fmpz((i % 2) ? o : e, i / 2, g->coeffs + i);
+
+        fmpz_poly_sqr(e, e);
+        fmpz_poly_sqr(o, o);
+        fmpz_poly_shift_left(o, o, 1);
+        fmpz_poly_sub(g, e, o);
+    }
+
+    /* log2 |g|_2 / (2^k d), from the integer |g|_2^2 */
+    for (i = 0; i <= d; i++)
+        fmpz_addmul(s, g->coeffs + i, g->coeffs + i);
+    arb_set_round_fmpz(h, s, SEP_PREC);
+    arb_log_base_ui(h, h, 2, SEP_PREC);
+    arb_mul_2exp_si(h, h, -k - 1);
+    arb_div_si(h, h, d, SEP_PREC);
+    _arb_set_upper(h);
+
+    /* the balls of the coefficients enter the bound of Fujiwara by their
+       upper ends, the leading one by its lower end; each mag_sqrt rounds
+       up */
+    arb_poly_set_fmpz_poly(t, g, SEP_PREC);
+    arb_poly_root_bound_fujiwara(m, t);
+    for (i = 0; i < k; i++)
+        mag_sqrt(m, m);
+    arf_set_mag(a, m);
+    arb_set_arf(rho, a);
+
+    fmpz_poly_clear(g);
+    fmpz_poly_clear(e);
+    fmpz_poly_clear(o);
+    arb_poly_clear(t);
+    fmpz_clear(s);
+    mag_clear(m);
+    arf_clear(a);
 }
 
 /* The cost N_G (D' h_G - log2 max(1, max_{j in G} |a_j|)) of the group G
@@ -452,24 +551,12 @@ _qqbar_evaluate_fmpz_mpoly_separation_bits(const fmpz_mpoly_t f,
             slong d = qqbar_degree(x + U[i]);
 
             deg[i] = d;
-            roots[i] = _acb_vec_init(d);
 
             /* rho bounds the moduli of all the roots of f_j, as the
-               embeddings send a_j to any of them */
-            arb_fmpz_poly_complex_roots(roots[i], p, 0, SEP_PREC);
-            for (k = 0; k < d; k++)
-            {
-                acb_abs(s, roots[i] + k, SEP_PREC);
-                arb_max(rho + i, rho + i, s, SEP_PREC);
-            }
-            _arb_set_upper(rho + i);
+               embeddings send a_j to any of them, and h bounds h(a_j) =
+               log2 M(f_j) / d_j */
+            _height_and_root_radius(h + i, rho + i, p);
             _log2_max_one_upper(logrho + i, rho + i);
-
-            /* h(a_j) = log2 M(f_j) / d_j */
-            _arb_fmpz_poly_mahler_measure_roots(h + i, p->coeffs + d, roots[i], d, SEP_PREC);
-            arb_log_base_ui(h + i, h + i, 2, SEP_PREC);
-            arb_div_si(h + i, h + i, d, SEP_PREC);
-            _arb_set_upper(h + i);
 
             arb_set_fmpz(lch + i, p->coeffs + d);
             arb_log_base_ui(lch + i, lch + i, 2, SEP_PREC);
@@ -546,6 +633,17 @@ _qqbar_evaluate_fmpz_mpoly_separation_bits(const fmpz_mpoly_t f,
 
             arf_init(B);
             arb_init(Rmax);
+
+            /* the assignments need the roots themselves */
+            for (i = 0; i < u; i++)
+            {
+                if (pidx[i] == i)
+                {
+                    roots[i] = _acb_vec_init(deg[i]);
+                    arb_fmpz_poly_complex_roots(roots[i],
+                        QQBAR_POLY(x + U[i]), 0, SEP_PREC);
+                }
+            }
 
             _max_over_assignments(B, Qs, E, T, u, pidx, roots, deg);
             arb_set_arf(Rmax, B);
@@ -771,7 +869,7 @@ _qqbar_evaluate_fmpz_mpoly_separation_bits(const fmpz_mpoly_t f,
     _arb_vec_clear(lch, FLINT_MAX(u, 1));
     _arb_vec_clear(place, FLINT_MAX(u, 1));
     for (i = 0; i < u; i++)
-        if (pidx[i] == i)
+        if (roots[i] != NULL)
             _acb_vec_clear(roots[i], deg[i]);
     flint_free(roots);
     flint_free(deg);

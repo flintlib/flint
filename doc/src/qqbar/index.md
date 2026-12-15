@@ -723,9 +723,22 @@ otherwise. The result is $\lceil \min(R, R_{\max}, \Lambda) - \log_2 c
   by dynamic programming over the subsets, for up to 10 variables, and
   the better of one variable per group and a single group beyond.
 
-The roots of each distinct minimal polynomial are isolated once with
-`arb_fmpz_poly_complex_roots`; their enclosures give the $\rho_j$, the
-Mahler measures and the balls of the assignments. For $D = 0$, the
+The $\rho_j$ and the Mahler measures are bounded without isolating the
+roots, whose cost grows with the degree and with the closeness of the
+roots. The root-squaring step sends $p(x) = e(x^2) + x \, o(x^2)$ to
+$e(y)^2 - y \, o(y)^2$, whose roots are the squares of those of $p$;
+after $k$ steps on $f_j$ the polynomial $g$ has Mahler measure
+$M(f_j)^{2^k}$, so that $\log_2 M(f_j) \le 2^{-k} \log_2 \|g\|_2$ by
+Landau's inequality, and $\rho_j$ is the $2^k$-th root of the bound of
+Fujiwara on the roots of $g$. The first exceeds $\log_2 M(f_j)$ by at
+most $d_j / 2^k$ and the second exceeds the largest modulus of a root by
+a factor at most $2^{1/2^k}$. There are at most 8 steps; they stop
+earlier once the coefficients of $g$ have more than $64 (d_j + 1)$ bits,
+where the bounds are sharp relative to their values, or once $d_j + 1$
+times these bits exceeds 65536, which bounds the cost of a step. The
+roots of each distinct minimal polynomial are isolated with
+`arb_fmpz_poly_complex_roots` only for the balls of the assignments,
+when $R_{\max}$ is computed. For $D = 0$, the
 entries sharing one minimal polynomial of degree $d$, $k$ of them,
 contribute a factor $d (d - 1) \cdots (d - k + 1)$ to the chosen degree.
 :::
@@ -852,8 +865,8 @@ the assignments, at the first ball that contains zero when every used
 entry has a minimal polynomial of degree below 12. Otherwise it is
 computed at the first ball that contains zero at a working precision of
 at least 256 bits (or at `prec_max` if smaller), and a ball that contains
-zero at a lower precision only leads to the next step: the bound
-isolates the roots of the minimal polynomials of the entries, at a cost
+zero at a lower precision only leads to the next step: the bound runs
+root-squaring steps on the minimal polynomials of the entries, at a cost
 that grows with their degree and from some degree on exceeds the first
 passes, which prove many nonzero values. From then on, a ball whose
 modulus is below $2^{-b}$ gives `T_TRUE`. The radius of a ball at
