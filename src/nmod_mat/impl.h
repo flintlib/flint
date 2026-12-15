@@ -14,6 +14,7 @@
 
 #include "flint.h"
 #include "flint-mparam.h"  /* FLINT_NMOD_MAT_MUL_FP50_U32_{MIN,MAX}_K */
+#include <stdint.h>         /* _nmod_mat_mul_rows_uint32 */
 
 /*
     Whether nmod_mat_mul_u52 has a kernel: it needs AVX512-IFMA (with F and
@@ -63,6 +64,14 @@
 # define NMOD_MAT_HAVE_VECMAT_U32 0
 #endif
 
+/* whether that x86 code has 512-bit vectors (VMU_VL in nmod_vec_mul.c) or
+   256-bit ones (AVX2) */
+#if NMOD_MAT_HAVE_VECMAT_U32 && defined(__AVX512F__)
+# define NMOD_MAT_HAVE_VECMAT_512 1
+#else
+# define NMOD_MAT_HAVE_VECMAT_512 0
+#endif
+
 /*
     Moduli up to 2^32 on x86 without IFMA: whether the rows path takes the
     floating point products of the moduli below 2^50 (fp50, when there is a
@@ -90,6 +99,23 @@
 # define NMOD_MAT_HAVE_VECMAT_U64 1
 #else
 # define NMOD_MAT_HAVE_VECMAT_U64 0
+#endif
+
+/*
+    Whether the products of this directory have their NEON integer paths
+    for the moduli up to 2^31 (AArch64): 32 x 32 -> 64-bit products
+    accumulated in 64-bit lanes by umlal, folded every few products as in
+    the fold path of x86 (see _nmod_mat_mul_folds below): the rows path
+    (nmod_mat_nmod_vec_mul and the products with few rows),
+    nmod_mat_mul_nmod_vec, the few-columns path and the products with few
+    rows on uint32 entries.
+*/
+#if FLINT_BITS == 64 && defined(__ARM_NEON) && defined(__aarch64__) \
+        && !defined(FLINT_MACHINE_VECTORS_FORCE_GENERIC) \
+        && !defined(FLINT_MACHINE_VECTORS_STRICT_C)
+# define NMOD_MAT_HAVE_VECMAT_NEON 1
+#else
+# define NMOD_MAT_HAVE_VECMAT_NEON 0
 #endif
 
 /* whether _nmod_mat_mul_rows_simd has a SIMD path for this modulus (which
@@ -123,25 +149,143 @@
     for this modulus, and the most columns of B for which nmod_mat_mul
     uses them: n <= 2^52 on AVX512-IFMA (u52; u64 when the inner dimension
     is too large for u52), 2^32 < n < 2^50 with a vector backend of
-    mul_fp_vec.h otherwise (other moduli go to mul_classical: transposed
-    columns + nmod_vec_dot). Above 2^52, the u64 tier of mul_cols.c is not
-    faster than mul_classical, whose dot products are the split-limbs / u64
-    ones.
+    mul_fp_vec.h otherwise, but n <= 2^31 on NEON (the NEON dot products:
+    1.3-1.9 times faster than the classical code from k = 64 at 2 and 3
+    columns on Apple M4, whereas the fp50 dot products lost to it, by 1.2
+    to 2.1 times at 5 to 8 rows and 50 bits; other moduli go to
+    mul_classical: transposed columns + nmod_vec_dot). Above 2^52, the u64
+    tier of mul_cols.c is not faster than mul_classical, whose dot products
+    are the split-limbs / u64 ones.
 */
 #if NMOD_MAT_HAVE_MUL_U52
 # define NMOD_MAT_MUL_COLS_IS_SIMD(n) ((n) <= (UWORD(1) << 52))
 # define NMOD_MAT_MUL_COLS_MAX 8
 #else
 # define NMOD_MAT_MUL_COLS_IS_SIMD(n) \
-    (NMOD_MAT_HAVE_FPV && (n) > (UWORD(1) << 32) && (n) < (UWORD(1) << 50))
+    (NMOD_MAT_HAVE_VECMAT_NEON ? (n) <= (UWORD(1) << 31) \
+     : (NMOD_MAT_HAVE_FPV && (n) > (UWORD(1) << 32) && (n) < (UWORD(1) << 50)))
 # define NMOD_MAT_MUL_COLS_MAX 4
 #endif
 
-/* most rows of A for which nmod_mat_mul uses _nmod_mat_mul_rows_simd */
-#if NMOD_MAT_HAVE_MUL_U52
+/*
+    Most rows of A for which nmod_mat_mul uses _nmod_mat_mul_rows_simd (the
+    most rows it takes in one call). With IFMA the u52 path reads B once
+    for up to 8 rows. On x86 without IFMA the fold path (n <= 2^31) does
+    too, and its other paths take the rows in groups of 4 inside a call:
+    against groups of 4 in the fold path, one pass of 8 rows was 1.45 to
+    1.68 times faster at 6 rows and 1.26 to 1.44 times at 8 on Cascade
+    Lake (D x D matrices from D = 3008, 20 and 30 bits), 1.04 to 1.25
+    times below; with AVX2 code (one vector per block beyond 4 rows) 1.09
+    to 1.36 times at 6 rows on Zen 4, Ice Lake SP and Cascade Lake, but
+    1.04 to 1.28 times slower while B is small, where the AVX2 code keeps
+    groups of 4 (see _nmod_mat_mul_rows_simd_large).
+*/
+#if NMOD_MAT_HAVE_MUL_U52 || NMOD_MAT_HAVE_VECMAT_U32
 # define NMOD_MAT_MUL_ROWS_MAX 8
 #else
 # define NMOD_MAT_MUL_ROWS_MAX 4
+#endif
+
+/*
+    The number of entries of B read (len x ncols) from which
+    _nmod_mat_mul_rows_simd treats B as large (see nmod_vec_mul.c): B read
+    as streams by the u52 path too, software prefetches, and the u64 path
+    rather than fp50 for 2^32 < n < 2^50 on x86 without IFMA. These were
+    slower while B fits in L3: the u52 streams 0.71-0.94x on Zen 4 (16 MB
+    of L3) and 0.82-1.04x on Ice Lake SP (39 MB per socket) at D = 1024
+    (B of 8 MB), and faster from D = 1600 (Zen 4) or 2048 to 3008 (Ice
+    Lake SP). The default, 2^21 entries (16 MB), suits an L3 of 16 MB;
+    flint-mparam.h may set it per machine.
+*/
+#ifndef FLINT_NMOD_MAT_MUL_ROWS_STREAM_ENTRIES
+# define FLINT_NMOD_MAT_MUL_ROWS_STREAM_ENTRIES (WORD(1) << 21)
+#endif
+
+/*
+    Band limits: beyond NMOD_MAT_MUL_ROWS_MAX rows, nmod_mat_mul cuts A into
+    balanced blocks of at most NMOD_MAT_MUL_ROWS_MAX rows and runs each
+    through _nmod_mat_mul_rows_simd (one pass over B per block), up to the
+    number of rows below; beyond it, the SIMD kernels or the classical code
+    take over. The blocks win for moderately many rows because the kernels
+    pack all of B and pad A to a whole tile at each call. How the limits
+    are applied: _nmod_mat_mul_rows_band_max in mul.c.
+
+    FLINT_NMOD_MAT_MUL_ROWS_BAND_MAX + suffix, moduli, default:
+    _LOW          IFMA, n <= 2^26;           32 with IFMA or 512-bit vectors,
+                  x86 fold path, n <= 2^31   10 with 256-bit vectors
+    _LOW_LARGE    the same, large B          16 with 256-bit vectors
+    (none)        IFMA, 2^26 < n <= 2^52;    16; 6 on NEON (8 if k >= 64
+                  NEON fold path             and n <= 32)
+    _U32          no IFMA, 2^31 < n <= 2^32  no band
+    _FP50         no IFMA, 2^32 < n < 2^50   12 with 512-bit vectors, 10 with
+                                             256-bit vectors, 8 on NEON
+    _FP50_LARGE   the same, large B          no band with 256-bit vectors
+    _U64          2^52 < n <= 2^61           64
+    _U64_HALVES   above 2^61                 16 (with IFMA only for k <= 128
+                                             or large B; without IFMA, 64
+                                             there)
+
+    Large B means k n >= FLINT_NMOD_MAT_MUL_ROWS_STREAM_ENTRIES; a _LARGE
+    limit left at its default otherwise takes the value of the other one.
+
+    Measured from 9 to 64 rows, k, n = 64 to 8192, 20 to 63 bits, on Zen 4
+    and Ice Lake SP (IFMA), Cascade Lake (AVX-512), Meteor Lake (AVX2) and
+    Apple M4: with these limits nmod_mat_mul is within 1.00 to 1.07 times
+    the best route on average. With 256-bit vectors the blocks only win up
+    to 10 rows while B is small; above 2^61 the classical code wins for
+    medium k and n. flint-mparam.h may set any of these limits.
+*/
+#ifndef FLINT_NMOD_MAT_MUL_ROWS_BAND_MAX
+# if NMOD_MAT_HAVE_MUL_U52 || NMOD_MAT_HAVE_VECMAT_U32
+#  define FLINT_NMOD_MAT_MUL_ROWS_BAND_MAX 16
+# elif NMOD_MAT_HAVE_VECMAT_NEON
+#  define FLINT_NMOD_MAT_MUL_ROWS_BAND_MAX 6
+# else
+#  define FLINT_NMOD_MAT_MUL_ROWS_BAND_MAX NMOD_MAT_MUL_ROWS_MAX
+# endif
+#endif
+#ifndef FLINT_NMOD_MAT_MUL_ROWS_BAND_MAX_LOW
+# if NMOD_MAT_HAVE_MUL_U52 || NMOD_MAT_HAVE_VECMAT_512
+#  define FLINT_NMOD_MAT_MUL_ROWS_BAND_MAX_LOW 32
+# elif NMOD_MAT_HAVE_VECMAT_U32
+#  define FLINT_NMOD_MAT_MUL_ROWS_BAND_MAX_LOW 10
+# else
+#  define FLINT_NMOD_MAT_MUL_ROWS_BAND_MAX_LOW FLINT_NMOD_MAT_MUL_ROWS_BAND_MAX
+# endif
+#endif
+#ifndef FLINT_NMOD_MAT_MUL_ROWS_BAND_MAX_LOW_LARGE
+# if NMOD_MAT_HAVE_VECMAT_U32 && !NMOD_MAT_HAVE_VECMAT_512
+#  define FLINT_NMOD_MAT_MUL_ROWS_BAND_MAX_LOW_LARGE 16
+# else
+#  define FLINT_NMOD_MAT_MUL_ROWS_BAND_MAX_LOW_LARGE FLINT_NMOD_MAT_MUL_ROWS_BAND_MAX_LOW
+# endif
+#endif
+#ifndef FLINT_NMOD_MAT_MUL_ROWS_BAND_MAX_U32
+# define FLINT_NMOD_MAT_MUL_ROWS_BAND_MAX_U32 NMOD_MAT_MUL_ROWS_MAX
+#endif
+#ifndef FLINT_NMOD_MAT_MUL_ROWS_BAND_MAX_FP50
+# if NMOD_MAT_HAVE_VECMAT_512
+#  define FLINT_NMOD_MAT_MUL_ROWS_BAND_MAX_FP50 12
+# elif NMOD_MAT_HAVE_VECMAT_U32
+#  define FLINT_NMOD_MAT_MUL_ROWS_BAND_MAX_FP50 10
+# elif NMOD_MAT_HAVE_VECMAT_NEON
+#  define FLINT_NMOD_MAT_MUL_ROWS_BAND_MAX_FP50 8
+# else
+#  define FLINT_NMOD_MAT_MUL_ROWS_BAND_MAX_FP50 NMOD_MAT_MUL_ROWS_MAX
+# endif
+#endif
+#ifndef FLINT_NMOD_MAT_MUL_ROWS_BAND_MAX_FP50_LARGE
+# if NMOD_MAT_HAVE_VECMAT_U32 && !NMOD_MAT_HAVE_VECMAT_512
+#  define FLINT_NMOD_MAT_MUL_ROWS_BAND_MAX_FP50_LARGE NMOD_MAT_MUL_ROWS_MAX
+# else
+#  define FLINT_NMOD_MAT_MUL_ROWS_BAND_MAX_FP50_LARGE FLINT_NMOD_MAT_MUL_ROWS_BAND_MAX_FP50
+# endif
+#endif
+#ifndef FLINT_NMOD_MAT_MUL_ROWS_BAND_MAX_U64
+# define FLINT_NMOD_MAT_MUL_ROWS_BAND_MAX_U64 64
+#endif
+#ifndef FLINT_NMOD_MAT_MUL_ROWS_BAND_MAX_U64_HALVES
+# define FLINT_NMOD_MAT_MUL_ROWS_BAND_MAX_U64_HALVES 16
 #endif
 
 /* whether nmod_mat_mul has SIMD kernels for this modulus (mul_u32 below
@@ -158,11 +302,15 @@
 /* whether, for this modulus, nmod_mat_mul prefers the SIMD kernels to
    _nmod_mat_mul_rows_simd for the shapes both can take: moduli below 2^32
    when the rows engine only has its floating point tier for them (no
-   IFMA, no x86 integer tier), where nmod_mat_mul_u32 is faster */
-#if !NMOD_MAT_HAVE_MUL_U52 && !NMOD_MAT_HAVE_VECMAT_U32
-# define NMOD_MAT_MUL_ROWS_PREFER_KERNEL(n) ((n) <= (UWORD(1) << 32))
-#else
+   IFMA, no x86 integer tier; on NEON above 2^31, where it has no fold
+   tier), where nmod_mat_mul_u32 is faster */
+#if NMOD_MAT_HAVE_MUL_U52 || NMOD_MAT_HAVE_VECMAT_U32
 # define NMOD_MAT_MUL_ROWS_PREFER_KERNEL(n) 0
+#elif NMOD_MAT_HAVE_VECMAT_NEON
+# define NMOD_MAT_MUL_ROWS_PREFER_KERNEL(n) \
+    ((n) > (UWORD(1) << 31) && (n) <= (UWORD(1) << 32))
+#else
+# define NMOD_MAT_MUL_ROWS_PREFER_KERNEL(n) ((n) <= (UWORD(1) << 32))
 #endif
 
 /*
@@ -196,6 +344,97 @@
 #endif
 
 #include "nmod_types.h"
+#include "nmod.h"
+
+#if FLINT_BITS == 64
+/*
+    The products per 64-bit lane between two folds in the paths which
+    accumulate 32 x 32 -> 64-bit products in 64-bit lanes (the fold path of
+    the rows engine, x86 or NEON, and the other NEON paths for n <= 2^31):
+    a lane starting below 2^32 is still below 2^32 + F (n - 1)^2 < 2^64
+    after F products, and then hi += lo >> 32 and lo is cut to its low 32
+    bits; the total hi 2^32 + lo is reduced at the end
+    (_nmod_mat_fold_reduce). F = floor((2^64 - 1 - 2^32) / (n - 1)^2) when
+    it is at least 4 (n <= 2^31; F = 4 for n = 2^31, 15 at 30 bits, about
+    2^24 at 20 bits), capped at 2^30, otherwise 0.
+*/
+FLINT_FORCE_INLINE slong
+_nmod_mat_mul_folds(ulong n)
+{
+    const ulong room = UWORD_MAX - (UWORD(1) << 32);
+    ulong p1, p0;
+
+    umul_ppmm(p1, p0, n - 1, n - 1);
+    if (p1 != 0 || p0 > room / 4)
+        return 0;
+    return (slong) FLINT_MIN(room / FLINT_MAX(p0, 1), (ulong) (WORD(1) << 30));
+}
+
+/* the residue of hi 2^32 + lo (any hi, lo) */
+FLINT_FORCE_INLINE ulong
+_nmod_mat_fold_reduce(ulong hi, ulong lo, nmod_t mod)
+{
+    ulong t1, t0, r;
+
+    add_ssaaaa(t1, t0, hi >> 32, hi << 32, UWORD(0), lo);
+    NMOD2_RED2(r, t1, t0, mod);
+    return r;
+}
+#endif
+
+#if NMOD_MAT_HAVE_VECMAT_NEON
+#include <arm_neon.h>
+
+/* four entries below 2^32 of a ulong array, as 32-bit lanes */
+FLINT_FORCE_INLINE uint32x4_t
+_nmod_mat_neon_load4(const ulong * p)
+{
+    return vuzp1q_u32(vreinterpretq_u32_u64(vld1q_u64((const uint64_t *) p)),
+                      vreinterpretq_u32_u64(vld1q_u64((const uint64_t *) p + 2)));
+}
+
+/* the first w of them (0 <= w < 4), the other lanes zero */
+FLINT_FORCE_INLINE uint32x4_t
+_nmod_mat_neon_load4_part(const ulong * p, slong w)
+{
+    uint32_t t[4] = {0, 0, 0, 0};
+    slong k;
+
+    for (k = 0; k < w; k++)
+        t[k] = (uint32_t) p[k];
+    return vld1q_u32(t);
+}
+
+/* x[0] += the products of lanes 0, 1 of b and a, x[1] += those of lanes
+   2, 3 (umlal, umlal2) */
+FLINT_FORCE_INLINE void
+_nmod_mat_neon_mac(uint64x2_t * x, uint32x4_t b, uint32x4_t a)
+{
+    x[0] = vmlal_u32(x[0], vget_low_u32(b), vget_low_u32(a));
+    x[1] = vmlal_high_u32(x[1], b, a);
+}
+
+/*
+    c[j] = sum_{i < len} x[i] y[j][i] mod n for 1 <= R <= 4 vectors y[j]
+    sharing the loads of x, for n <= 2^31 (entries reduced), F =
+    _nmod_mat_mul_folds(n), len < 2^34 (mul_nmod_vec.c): the matrix-vector
+    products and the few-columns path on NEON.
+*/
+void _nmod_mat_neon_dots(ulong * c, const ulong * x, const ulong * const * y,
+                         slong R, slong len, nmod_t mod, slong F);
+
+/* the fold of a lane (see _nmod_mat_mul_folds): returns x >> 32 and cuts x
+   to its low 32 bits */
+FLINT_FORCE_INLINE uint64x2_t
+_nmod_mat_neon_fold(uint64x2_t * x)
+{
+    const uint64x2_t h = vshrq_n_u64(*x, 32);
+
+    *x = vandq_u64(*x, vdupq_n_u64(UWORD(0xFFFFFFFF)));
+    return h;
+}
+#endif
+
 
 /*
     nmod_mat_mul_strassen, except that the products of the recursion whose
@@ -219,6 +458,31 @@ void _nmod_mat_mul_strassen_cutoff(nmod_mat_t C, const nmod_mat_t A,
 */
 int _nmod_mat_mul_rows_simd(ulong * const * c, const ulong * const * a,
                             slong r, slong len, const nmod_mat_t B);
+
+/*
+    _nmod_mat_mul_rows_simd with the choice between the paths for large B
+    (large = 1) and the others (large = 0) made by the caller rather than
+    by FLINT_NMOD_MAT_MUL_ROWS_STREAM_ENTRIES: for the tests, which check
+    both on small matrices.
+*/
+int _nmod_mat_mul_rows_simd_large(ulong * const * c, const ulong * const * a,
+                                  slong r, slong len, const nmod_mat_t B,
+                                  int large);
+
+/*
+    c[s] = a[s] * B for r >= 1 vectors a[s] of length len >= 1, with uint32
+    entries (the nmod32 ring of gr): B has len rows of ncols >= 1 entries,
+    stride entries apart, and the c[s] have ncols entries, which must not
+    overlap the a[s] nor B. For n <= 2^31 on x86 with AVX2 and on AArch64
+    with NEON (see nmod_vec_mul.c); returns 0 without doing anything
+    otherwise. large: 1 or 0 for the paths for large B or not, -1 to choose
+    from the size of B (twice FLINT_NMOD_MAT_MUL_ROWS_STREAM_ENTRIES
+    entries); NEON has no separate path for large B.
+*/
+int _nmod_mat_mul_rows_uint32(uint32_t * const * c, const uint32_t * const * a,
+                              slong r, slong len, const uint32_t * B,
+                              slong stride, slong ncols, nmod_t mod,
+                              int large);
 
 /*
     C = A * B for B with 1 <= B->c <= NMOD_MAT_MUL_COLS_MAX columns and
