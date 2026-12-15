@@ -471,7 +471,9 @@ int _nmod_mat_mul_rows_simd_large(ulong * const * c, const ulong * const * a,
 
 /*
     c[s] = a[s] * B for r >= 1 vectors a[s] of length len >= 1, with uint32
-    entries (the nmod32 ring of gr): B has len rows of ncols >= 1 entries,
+    entries (behind _nmod_mat_mul_rows_u32, which takes rows of A and C by
+    pointer and stride and leaves large at -1; the tests pass large to
+    reach both paths): B has len rows of ncols >= 1 entries,
     stride entries apart, and the c[s] have ncols entries, which must not
     overlap the a[s] nor B. For n <= 2^31 on x86 with AVX2 and on AArch64
     with NEON (see nmod_vec_mul.c); returns 0 without doing anything

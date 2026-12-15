@@ -16,7 +16,6 @@
 #include "nmod_vec.h"
 #include "nmod_poly.h"
 #include "nmod_mat.h"
-#include "nmod_mat/impl.h"
 #include "flint-mparam.h"
 #include "gr.h"
 #include "gr_generic.h"
@@ -720,7 +719,7 @@ _nmod32_poly_mullow(uint32_t * res, const uint32_t * A, slong Alen, const uint32
     builds, where the kernel declines.
 
     Before the kernel, up to NMOD32_MAT_MUL_ROWS_MAX rows go to the rows
-    product on uint32 entries (_nmod_mat_mul_rows_uint32: n <= 2^31 on x86
+    product on uint32 entries (_nmod_mat_mul_rows_u32: n <= 2^31 on x86
     with AVX2 and on AArch64 with NEON), which reads B as stored once per
     group of 4 rows: against the kernel, 30 bits, k = n = 1024 and 3008, 1
     to 16 rows, it was 1.4-2.4x faster from 9 rows and 2.4-10x below
@@ -742,22 +741,11 @@ _nmod32_mat_mul(gr_mat_t C, const gr_mat_t A, const gr_mat_t B, gr_ctx_t ctx)
         return GR_DOMAIN;
 
     if (ar >= 1 && ar <= NMOD32_MAT_MUL_ROWS_MAX && ac >= 4 && bc >= 4
-            && C != A && C != B && flint_get_num_threads() == 1)
-    {
-        uint32_t * c[NMOD32_MAT_MUL_ROWS_MAX];
-        const uint32_t * a[NMOD32_MAT_MUL_ROWS_MAX];
-        slong i;
-
-        for (i = 0; i < ar; i++)
-        {
-            c[i] = (uint32_t *) C->entries + i * C->stride;
-            a[i] = (const uint32_t *) A->entries + i * A->stride;
-        }
-
-        if (_nmod_mat_mul_rows_uint32(c, a, ar, ac, B->entries, B->stride,
-                                      bc, NMOD32_CTX(ctx), -1))
-            return GR_SUCCESS;
-    }
+            && C != A && C != B && flint_get_num_threads() == 1
+            && _nmod_mat_mul_rows_u32(C->entries, C->stride, A->entries,
+                                      A->stride, B->entries, B->stride,
+                                      ar, ac, bc, NMOD32_CTX(ctx)))
+        return GR_SUCCESS;
 
     if (FLINT_MIN(ac, bc) >= FLINT_NMOD_MAT_MUL_SIMD_MIN_DIM && ar >= 1)
     {

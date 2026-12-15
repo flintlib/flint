@@ -10,6 +10,7 @@
     (at your option) any later version.  See <https://www.gnu.org/licenses/>.
 */
 
+#include <string.h>
 #include "nmod.h"
 #include "nmod_vec.h"
 #include "nmod_mat.h"
@@ -1766,7 +1767,8 @@ vecmat_u64(ulong * const * c, const ulong * const * a, const ulong * B,
 #if FLINT_BITS == 64 && NMOD_MAT_HAVE_VECMAT_U64
 
 /*
-    uint32 entries (_nmod_mat_mul_rows_uint32, for the nmod32 ring of gr),
+    uint32 entries (_nmod_mat_mul_rows_uint32, behind the public
+    _nmod_mat_mul_rows_u32 and the nmod32 ring of gr),
     n <= 2^31, on any x86 target with AVX2: the arithmetic of the fold path
     on B as stored. A load of 2 VMU_VL entries gives the even ones in the
     low halves of its 64-bit lanes, which vpmuludq reads, and the odd ones
@@ -2367,6 +2369,50 @@ _nmod_mat_mul_rows_uint32(uint32_t * const * c, const uint32_t * const * a,
 #else
     (void) c; (void) a; (void) r; (void) len; (void) B; (void) stride;
     (void) ncols; (void) mod; (void) large;
+    return 0;
+#endif
+}
+
+int
+_nmod_mat_mul_rows_u32(uint32_t * C, slong Cstride,
+                       const uint32_t * A, slong Astride,
+                       const uint32_t * B, slong Bstride,
+                       slong m, slong k, slong n, nmod_t mod)
+{
+#if FLINT_BITS == 64 && (NMOD_MAT_HAVE_VECMAT_U64 || NMOD_MAT_HAVE_VECMAT_NEON)
+    uint32_t * c[4];
+    const uint32_t * a[4];
+    slong s, i, g;
+
+    if (_nmod_mat_mul_folds(mod.n) == 0)    /* n > 2^31 */
+        return 0;
+
+    if (m <= 0 || n <= 0)
+        return 1;
+
+    if (k <= 0)
+    {
+        for (i = 0; i < m; i++)
+            memset(C + i * Cstride, 0, n * sizeof(uint32_t));
+        return 1;
+    }
+
+    /* the rows engine takes groups of at most 4 rows */
+    for (s = 0; s < m; s += 4)
+    {
+        g = FLINT_MIN(m - s, 4);
+        for (i = 0; i < g; i++)
+        {
+            c[i] = C + (s + i) * Cstride;
+            a[i] = A + (s + i) * Astride;
+        }
+        _nmod_mat_mul_rows_uint32(c, a, g, k, B, Bstride, n, mod, -1);
+    }
+
+    return 1;
+#else
+    (void) C; (void) Cstride; (void) A; (void) Astride; (void) B;
+    (void) Bstride; (void) m; (void) k; (void) n; (void) mod;
     return 0;
 #endif
 }
