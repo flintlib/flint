@@ -84,14 +84,6 @@ _dispatch_answers_implies(const _dispatch_answers_struct * a,
         (b->real == T_UNKNOWN || a->real != T_UNKNOWN);
 }
 
-static int
-_dispatch_answers_equal(const _dispatch_answers_struct * a,
-    const _dispatch_answers_struct * b)
-{
-    return a->zero == b->zero && a->dre == b->dre && a->sre == b->sre &&
-        a->dim == b->dim && a->sim == b->sim && a->real == b->real;
-}
-
 /* f vanishes at x when multiplied by the minimal polynomial of an entry,
    a zero the merging does not see */
 static void
@@ -187,28 +179,27 @@ _check_fixed_sgn_dispatch(const char * name, const char * fstr,
 
 TEST_FUNCTION_START(qqbar_evaluate_fmpz_mpoly_is_zero, state)
 {
-    slong iter, num_iter, num_compared, num_gate;
+    slong iter, num_iter, num_compared, num_scaled;
 
     num_iter = 200 * flint_test_multiplier();
     num_compared = 0;
-    num_gate = 0;
+    num_scaled = 0;
 
     for (iter = 0; iter < num_iter; iter++)
     {
         slong i, n, prec_max;
         fmpz_mpoly_ctx_t ctx;
-        fmpz_mpoly_t f, h;
+        fmpz_mpoly_t f;
         fmpz_t k;
         qqbar_ptr x;
         qqbar_t E;
         _dispatch_answers_struct a, b, c;
-        int fail, gate, scaled;
+        int fail, scaled;
 
         n = 1 + n_randint(state, 4);
         fmpz_mpoly_ctx_init(ctx, n, ORD_LEX);
 
         fmpz_mpoly_init(f, ctx);
-        fmpz_mpoly_init(h, ctx);
         fmpz_init(k);
         x = _qqbar_vec_init(n);
         qqbar_init(E);
@@ -227,22 +218,20 @@ TEST_FUNCTION_START(qqbar_evaluate_fmpz_mpoly_is_zero, state)
         }
 
         fail = 0;
-        gate = 0;
         scaled = 0;
 
         if (qqbar_evaluate_fmpz_mpoly(E, f, x, 100, 2000, ctx))
         {
             /* a positive factor of more than a word keeps the zero test, the
-               signs and the reality of E, and puts the merged polynomial,
-               unless it is zero, above the height gate of the dispatch,
-               where the dispatch is the function by enclosures */
+               signs and the reality of E, and gives the merged polynomial,
+               unless it is zero, coefficients that exactification before
+               the bound refuses and that weigh on its limit of height
+               after the bound */
             if (n_randint(state, 4) == 0)
             {
                 fmpz_randbits_unsigned(k, state, 66 + n_randint(state, 35));
                 fmpz_mpoly_scalar_mul_fmpz(f, f, k, ctx);
                 scaled = 1;
-                _qqbar_evaluate_fmpz_mpoly_merge(h, f, x, ctx);
-                gate = FLINT_ABS(fmpz_mpoly_max_bits(h)) > 64;
             }
 
             /* the answers of a small cap, decided or not, by the dispatch
@@ -253,7 +242,7 @@ TEST_FUNCTION_START(qqbar_evaluate_fmpz_mpoly_is_zero, state)
             _dispatch_answers(&c, 0, f, x, 0, 1 << 20, ctx);
 
             num_compared++;
-            num_gate += gate;
+            num_scaled += scaled;
 
             if (_dispatch_answers_wrong(&a, E))
                 fail = 1;
@@ -267,8 +256,6 @@ TEST_FUNCTION_START(qqbar_evaluate_fmpz_mpoly_is_zero, state)
                and the same maximum, whether or not exactification ran */
             else if (!_dispatch_answers_implies(&a, &b))
                 fail = 5;
-            else if (gate && !_dispatch_answers_equal(&a, &b))
-                fail = 6;
         }
 
         if (fail)
@@ -290,7 +277,7 @@ TEST_FUNCTION_START(qqbar_evaluate_fmpz_mpoly_is_zero, state)
                 flint_printf("E = ");
             }
             qqbar_print(E); flint_printf("\n\n");
-            flint_printf("prec_max = %wd, above the height gate %d\n", prec_max, gate);
+            flint_printf("prec_max = %wd\n", prec_max);
             _dispatch_answers_print("dispatch", &a);
             _dispatch_answers_print("enclosures", &b);
             _dispatch_answers_print("dispatch, prec_max = 2^20", &c);
@@ -298,7 +285,6 @@ TEST_FUNCTION_START(qqbar_evaluate_fmpz_mpoly_is_zero, state)
         }
 
         fmpz_mpoly_clear(f, ctx);
-        fmpz_mpoly_clear(h, ctx);
         fmpz_mpoly_ctx_clear(ctx);
         fmpz_clear(k);
         _qqbar_vec_clear(x, n);
@@ -311,12 +297,10 @@ TEST_FUNCTION_START(qqbar_evaluate_fmpz_mpoly_is_zero, state)
         TEST_FUNCTION_FAIL("compared %wd iterations of %wd, expected at least 1/2\n",
             num_compared, num_iter);
 
-    /* a generator that never passes the height gate would leave the
-       equality with the enclosures unchecked */
-    /* the gate is tried in one iteration of four: a short loop may
-       legitimately pass it never */
-    if (num_iter >= 40 && num_gate == 0)
-        TEST_FUNCTION_FAIL("no iteration above the height gate\n");
+    /* the factor is tried in one iteration of four: a short loop may
+       legitimately never draw it */
+    if (num_iter >= 40 && num_scaled == 0)
+        TEST_FUNCTION_FAIL("no iteration with coefficients of more than a word\n");
 
     /* x1 = sqrt 2, x2 = sqrt 3 */
     {
@@ -335,10 +319,11 @@ TEST_FUNCTION_START(qqbar_evaluate_fmpz_mpoly_is_zero, state)
         _check_fixed_is_zero_dispatch("exact, D = 0", "(x1^2 + x2^2 - 5)^20",
             x, 0, 64, T_TRUE, T_UNKNOWN);
 
-        /* coefficients of more than a word: the enclosures alone */
+        /* coefficients of more than a word: the intermediate results of
+           exactification stay within the limit of height of the bound */
         _check_fixed_is_zero_dispatch("height, prec_max = 100",
             "36893488147419103233*(x1^2 + x2^2 - 5)^20", x, 12, 100,
-            T_UNKNOWN, T_UNKNOWN);
+            T_TRUE, T_UNKNOWN);
         _check_fixed_is_zero_dispatch("height, prec_max = 2^20",
             "36893488147419103233*(x1^2 + x2^2 - 5)^20", x, 12, 1 << 20,
             T_TRUE, T_TRUE);
