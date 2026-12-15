@@ -16,6 +16,7 @@
 #include "nmod_vec.h"
 #include "nmod_poly.h"
 #include "nmod_mat.h"
+#include "nmod_mat/impl.h"
 #include "flint-mparam.h"
 #include "gr.h"
 #include "gr_generic.h"
@@ -711,9 +712,24 @@ _nmod32_poly_mullow(uint32_t * res, const uint32_t * A, slong Alen, const uint32
     The integer SIMD kernel of nmod_mat (_nmod_mat_mul_u32) reads and writes
     uint32 entries directly; single-threaded, one Strassen level is put on
     top of it from the same dimension as in nmod_mat_mul (the recursive
-    calls come back here). The generic methods remain for tiny matrices and
-    for 32-bit builds, where the kernel declines.
+    calls come back here). It also takes fewer than
+    FLINT_NMOD_MAT_MUL_SIMD_MIN_DIM rows when k and n are not small: it pads
+    them to a whole tile, but the generic classical code is far slower there
+    (1 to 6 rows times 1024 x 1024 at 30 bits: about 15 times faster with
+    the kernel). The generic methods remain for small k or n and for 32-bit
+    builds, where the kernel declines.
+
+    Before the kernel, up to NMOD32_MAT_MUL_ROWS_MAX rows go to the rows
+    product on uint32 entries (_nmod_mat_mul_rows_uint32: n <= 2^31 on x86
+    with AVX2 and on AArch64 with NEON), which reads B as stored once per
+    group of 4 rows: against the kernel, 30 bits, k = n = 1024 and 3008, 1
+    to 16 rows, it was 1.4-2.4x faster from 9 rows and 2.4-10x below
+    (Sapphire Rapids, AVX-512 and AVX2 builds); with k = n = 256, about
+    even from 11 rows. On NEON the same limits, provisional (not
+    measured).
 */
+#define NMOD32_MAT_MUL_ROWS_MAX 16
+
 static int
 _nmod32_mat_mul(gr_mat_t C, const gr_mat_t A, const gr_mat_t B, gr_ctx_t ctx)
 {
@@ -725,7 +741,25 @@ _nmod32_mat_mul(gr_mat_t C, const gr_mat_t A, const gr_mat_t B, gr_ctx_t ctx)
     if (A->c != B->r || C->r != A->r || C->c != B->c)
         return GR_DOMAIN;
 
-    if (min_dim >= FLINT_NMOD_MAT_MUL_SIMD_MIN_DIM)
+    if (ar >= 1 && ar <= NMOD32_MAT_MUL_ROWS_MAX && ac >= 4 && bc >= 4
+            && C != A && C != B && flint_get_num_threads() == 1)
+    {
+        uint32_t * c[NMOD32_MAT_MUL_ROWS_MAX];
+        const uint32_t * a[NMOD32_MAT_MUL_ROWS_MAX];
+        slong i;
+
+        for (i = 0; i < ar; i++)
+        {
+            c[i] = (uint32_t *) C->entries + i * C->stride;
+            a[i] = (const uint32_t *) A->entries + i * A->stride;
+        }
+
+        if (_nmod_mat_mul_rows_uint32(c, a, ar, ac, B->entries, B->stride,
+                                      bc, NMOD32_CTX(ctx), -1))
+            return GR_SUCCESS;
+    }
+
+    if (FLINT_MIN(ac, bc) >= FLINT_NMOD_MAT_MUL_SIMD_MIN_DIM && ar >= 1)
     {
         if (flint_get_num_threads() == 1
                 && min_dim >= FLINT_NMOD_MAT_MUL_SIMD_STRASSEN_CUTOFF)
