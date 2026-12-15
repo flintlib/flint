@@ -1120,60 +1120,63 @@ numerator `f->zpoly`, multiplying the signs by the sign of the content.
 
 ::: details
 The functions merge `f` at `x` as `_qqbar_evaluate_fmpz_mpoly_merge`
-does, and read the largest number of bits of the coefficients of the
-merged polynomial.
+does.
 
-* *Height gate.* Above 64 bits the enclosures run alone, as the function
-  by enclosures does. The separation bound grows with the height of the
-  coefficients while the cost of the balls grows only linearly with it,
-  and exactification carries the height through every intermediate
-  result: a large bound coming from a large height does not make
-  exactification cheaper than the enclosures.
-* *First pass.* Otherwise the first pass of the enclosures runs without
-  its separation bound; for a variation the passes run on
+* *First pass.* The first pass of the enclosures runs without its
+  separation bound; for a variation the passes run on
   $f(x) \pm f(\bar{x})$. A ball that excludes zero gives the answer.
 * *Early exactification.* When the ball contains zero, the merged `f` is
   small (its number of terms times one more than its total degree is at
-  most 32) and every entry it uses has degree at most 4,
-  `qqbar_evaluate_fmpz_mpoly` runs on the merged `f` with the degree
-  limit 4 and no limit of bits. The separation bound isolates the roots
-  of the minimal polynomials of the entries, at a cost that does not
-  shrink with the polynomial, while an operation on numbers of degree at
-  most 4 is cheap: on a small polynomial exactification costs less than
-  the bound, whether it succeeds or fails.
+  most 32) with coefficients of at most 64 bits, and every entry it uses
+  has degree at most 4, `qqbar_evaluate_fmpz_mpoly` runs on the merged
+  `f` with the degree limit 4 and no limit of bits. An operation on
+  numbers of degree at most 4 is cheap: on a small polynomial
+  exactification costs less than the bound and the passes that reach it,
+  whether it succeeds or fails. It has no limit of bits there and
+  carries the height of the coefficients through every intermediate
+  result, hence the limit on the coefficients.
 * *First stage.* On failure, or when exactification was not tried, the
   passes of the enclosures go on up to $\min(256, \mathrm{prec\_max})$
-  bits (`QQBAR_IS_ZERO_BOUND_PREC`), with the separation bound from the
-  first pass on as in the function by enclosures, without the maximum
-  over the assignments. A decided answer is returned. Otherwise the
-  separation bound $b$ of the passes is known.
+  bits (`QQBAR_IS_ZERO_BOUND_PREC`), with the separation bound as in the
+  function by enclosures, without the maximum over the assignments. A
+  decided answer is returned. Otherwise the separation bound $b$ of the
+  passes is known.
 * *Exactification.* The degree limit is $L(b)$, the largest power of 2
-  at most $b / 128$, clamped to $[2, 4096]$. When $L(b) \ge 8$,
-  `qqbar_evaluate_fmpz_mpoly` runs on the merged `f` (also for a
-  variation) with this limit and no limit of bits. On success of either
+  at most $b / 2048$, clamped to $[2, 4096]$, and the limit of bits is
+  $b / L(b)$, or none when no bound fits a word ($b$ is `WORD_MAX`).
+  When $L(b) \ge 8$ and no coefficient of the merged `f` has more bits
+  than the limit of bits, `qqbar_evaluate_fmpz_mpoly` runs on the merged
+  `f` (also for a variation) with these limits. On success of either
   exactification the answer is read from $E$ with `qqbar_is_zero`,
   `qqbar_sgn_re`, `qqbar_sgn_im` or `qqbar_is_real`.
-* *Second stage.* On failure, or when $L(b) < 8$, the passes resume from
-  the last precision of the first stage up to `prec_max`, followed by the
-  maximum over the assignments with the limit of work of the functions by
-  enclosures. Nothing is computed twice: the merged polynomial, the
-  passes and the bound are those of the first stage.
-* *Last exactification.* When the second stage gives up and $L(b) < 8$,
-  exactification runs with the limit $L(b)$, unless the early
-  exactification already failed at a limit at least as large. A limit
-  below 8 comes from a bound of less than 1024 bits, which the remaining
-  passes reach with balls of a few words, while exactification runs at
-  least one operation on algebraic numbers per term and fails only once
-  an operation exceeds the limit: before the second stage, its failure
-  would cost more than the passes it could save.
+* *Second stage.* On failure, or when exactification was not tried, the
+  passes resume from the last precision of the first stage up to
+  `prec_max`, followed by the maximum over the assignments with the
+  limit of work of the functions by enclosures. Nothing is computed
+  twice: the merged polynomial, the passes and the bound are those of
+  the first stage.
+* *Last exactification.* When the second stage gives up, exactification
+  runs with the limits of $b$, unless an exactification already failed
+  at a degree limit at least as large.
 
 The constants: the passes still needed reach about $b$ bits, so $b$
-measures the cost of the enclosures that exactification would save, and
-exactification that fails at the limit $L$ costs about as much as one
-that succeeds at $L/2$. The ratio 128 between the bits and the limit
-tries a limit of 64 or more only once the enclosures would need balls of
-8192 bits or more. 4096 is the largest limit at which the costs of the
-two routes were compared.
+measures the cost of the enclosures that exactification would save. Both
+routes run the operations of the evaluation of the merged `f`, and
+exactification may run most of them before one exceeds its limit; an
+operation on algebraic numbers of degree $L$ costs about as much as one
+on balls of $2048 L$ bits, which gives $L(b)$. An algebraic number of
+degree $L$ whose minimal polynomial has coefficients of $H$ bits takes
+about $L H$ bits, so the limit of bits $b / L(b)$ keeps exactification
+on numbers no larger than the balls that reach the bound: a bound that
+is large because of large coefficients or large exponents gives a limit
+that the first operations on the large numbers exceed, and
+exactification then fails at once. Below the degree limit 8, few
+evaluations stay within the limit while exactification still runs at
+least one operation on algebraic numbers per term, so it waits for the
+second stage to give up. When no bound fits a word, as with $D = 0$ and
+many entries, the enclosures prove no zero and exactification runs at
+the largest limit, 4096, the largest at which the costs of the two
+routes were compared.
 :::
 :::
 
