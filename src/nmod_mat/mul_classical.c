@@ -157,7 +157,47 @@ _nmod_mat_addmul_packed_op(nn_ptr D, slong Dstride, nn_srcptr C, slong Cstride, 
     _nmod_vec_clear(tmp);
 }
 
+/*
+    Whether to transpose B for m = 2 to NMOD_MAT_MUL_TRANSPOSE_CUTOFF - 1
+    rows (k >= NMOD_MAT_MUL_TRANSPOSE_CUTOFF). The basic code reads the
+    columns of B with stride n; the transposed code pays for a copy of B
+    (k n words), then runs contiguous dot products. Transposing paid (2 to
+    8 rows, k = 24 to 512, n = 2 to 512, 20 to 60 bits; Apple M4, Zen 4,
+    Ice Lake SP, Meteor Lake):
+    - from k = 256 with 4 rows or more, and from k = 1000 (the former rule):
+      at 50 and 60 bits the basic code was 1.2 to 3.1 times slower there on
+      average on Zen 4 and Ice Lake SP (up to 4.2 times), even for n = 4;
+    - from k = 32 where the dot products are vectorized (_DOT1, _DOT_POW2;
+      moduli below 2^32 with AVX2), with n >= 4 below k = 64;
+    - otherwise once B is large enough: from k n = 2^13 with AVX2, whose
+      dot products above 2^32 are vectorized from some length, and 2^15
+      elsewhere (scalar dot products above 2^32, as on NEON).
+    Against the former rule alone, this took 0.65 (Zen 4), 0.82 (Ice Lake
+    SP) and 0.89 (M4) of the time on average, within 1.2% of the better of
+    the two codes. Zen 4 gained the most: there the column reads alias in
+    the cache when n is a power of two (transposed / basic down to 0.06 at
+    k = n = 512).
+*/
+static int
+_nmod_mat_mul_classical_transpose_wanted(slong m, slong k, slong n,
+                                         dot_params_t params, nmod_t mod)
+{
+    int vec = params.method == _DOT1 || params.method == _DOT_POW2
+              || (NMOD_VEC_LIB_HAVE_AVX2 && mod.norm >= FLINT_BITS - 32);
 
+    if (m < 2)
+        return 0;
+
+    if (k >= 1000 || (m >= 4 && k >= 256))
+        return 1;
+
+    if (vec && k >= 32 && (n >= 4 || k >= 64))
+        return 1;
+
+    return k >= 64 && (ulong) k * (ulong) n
+                          >= (NMOD_VEC_LIB_HAVE_AVX2 ? UWORD(1) << 13
+                                                     : UWORD(1) << 15);
+}
 
 void
 _nmod_mat_mul_classical_op(nmod_mat_t D, const nmod_mat_t C,
@@ -194,14 +234,15 @@ _nmod_mat_mul_classical_op(nmod_mat_t D, const nmod_mat_t C,
             A->entries, A->stride, B->entries, B->stride, m, k, n, op, D->mod);
     }
     /*
-        few rows (or a small inner dimension), or few columns:
-        use transpose + nmod_vec_dot to benefit from contiguous dot products
-        (vectorized for most moduli), instead of the basic code with many cache
-        misses (it reads the columns of B with stride n)
+        a small inner dimension, or few rows where transposing B does not
+        pay (see _nmod_mat_mul_classical_transpose_wanted): the basic code,
+        which reads the columns of B with stride n; otherwise transpose +
+        nmod_vec_dot, to benefit from contiguous dot products (vectorized
+        for most moduli)
     */
     else if (k < NMOD_MAT_MUL_TRANSPOSE_CUTOFF
         || (m < NMOD_MAT_MUL_TRANSPOSE_CUTOFF
-            && !(m >= 4 && k >= 256) && !(m >= 2 && k >= 1000)))
+            && !_nmod_mat_mul_classical_transpose_wanted(m, k, n, params, mod)))
     {
         _nmod_mat_addmul_basic_op(D->entries, D->stride,
             (op == 0) ? NULL : C->entries,
