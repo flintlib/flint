@@ -114,6 +114,34 @@ int fmpz_pow_fmpz(fmpz_t a, const fmpz_t b, const fmpz_t e)
     return 1;
 }
 
+/* Keep the temporary base limb out of the word-sized fast paths. */
+FLINT_STATIC_NOINLINE void
+fmpz_ui_pow_ui_mpn(fmpz_t x, ulong b, ulong e, ulong bits)
+{
+    /* A power of two can be formed directly if the shift fits in a word. */
+    if ((b & (b - 1)) == 0)
+    {
+        ulong hi, shift;
+        umul_ppmm(hi, shift, bits - 1, e);
+        if (hi == 0)
+        {
+            fmpz_one_2exp(x, shift);
+            return;
+        }
+    }
+
+    mpz_ptr z = _fmpz_promote(x);
+    /* Reuse the bit count in the small-exponent bound. */
+    mp_size_t bound = e <= FLINT_BITS
+        ? (mp_size_t) (e * bits / FLINT_BITS + 2)
+        : flint_mpn_pow_bound_limbs(&b, 1, e);
+    mp_ptr limbs = FLINT_MPZ_REALLOC(z, bound);
+
+    z->_mp_size = flint_mpn_pow(limbs, &b, 1, e);
+    if (z->_mp_size == 1)
+        _fmpz_demote_val(x);
+}
+
 void
 fmpz_ui_pow_ui(fmpz_t x, ulong b, ulong e)
 {
@@ -141,10 +169,7 @@ fmpz_ui_pow_ui(fmpz_t x, ulong b, ulong e)
         }
         else
         {
-            mpz_ptr z = _fmpz_promote(x);
-            flint_mpz_set_ui(z, b);
-            flint_mpz_pow_ui(z, z, e);
-            _fmpz_demote_val(x);
+            fmpz_ui_pow_ui_mpn(x, b, e, bits);
         }
     }
 }
