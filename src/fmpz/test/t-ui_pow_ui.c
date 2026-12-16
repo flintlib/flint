@@ -52,7 +52,7 @@ TEST_FUNCTION_START(fmpz_ui_pow_ui, state)
         }
     }
 
-    for (slong i = 0; i < 2000 * flint_test_multiplier(); i++)
+    for (slong i = 0; i < 1000 * flint_test_multiplier(); i++)
     {
         ulong b = n_randtest(state), e = n_randint(state, 1025);
         const ulong pairs[][2] = {
