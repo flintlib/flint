@@ -11,6 +11,61 @@
 
 #include "qqbar.h"
 
+/*
+    Replaces the part p of an enclosure of x (the imaginary part if imag
+    is set, otherwise the real part) by its exact value when that value is
+    n 2^(-e) with n the only integer of p 2^e. The radius of p is below
+    2^b, so with e <= -b - 2 the scaled ball has a radius below 1/4 and
+    holds at most one integer; a dyadic value with denominator dividing
+    2^e is then that integer. The candidate is checked by an exact
+    subtraction.
+*/
+static void
+_qqbar_get_acb_detect_dyadic(arb_t p, const qqbar_t x, slong wp, int imag)
+{
+    arb_t t;
+    arf_t r;
+    fmpz_t n;
+    slong b, e;
+
+    if (arb_is_exact(p))
+        return;
+
+    arf_init_set_mag_shallow(r, arb_radref(p));
+    b = arf_abs_bound_lt_2exp_si(r);
+    e = FLINT_MIN(wp, -b - 2);
+
+    arb_init(t);
+    fmpz_init(n);
+
+    arb_mul_2exp_si(t, p, e);
+    if (arb_get_unique_fmpz(n, t))
+    {
+        qqbar_t u;
+        qqbar_init(u);
+        if (imag)
+        {
+            qqbar_i(u);
+            qqbar_mul_fmpz(u, u, n);
+        }
+        else
+        {
+            qqbar_set_fmpz(u, n);
+        }
+        qqbar_mul_2exp_si(u, u, -e);
+        qqbar_sub(u, x, u);
+        if ((imag ? qqbar_sgn_im(u) : qqbar_sgn_re(u)) == 0)
+        {
+            arb_set_fmpz(p, n);
+            arb_mul_2exp_si(p, p, -e);
+        }
+        qqbar_clear(u);
+    }
+
+    arb_clear(t);
+    fmpz_clear(n);
+}
+
 /* Todo: could special-case quadratics, in particular Gaussian rationals */
 void
 qqbar_get_acb(acb_t res, const qqbar_t x, slong prec)
@@ -24,8 +79,6 @@ qqbar_get_acb(acb_t res, const qqbar_t x, slong prec)
     }
     else
     {
-        arb_t t;
-        fmpz_t n;
         slong wp;
         int imag_zero, real_zero;
 
@@ -49,45 +102,9 @@ qqbar_get_acb(acb_t res, const qqbar_t x, slong prec)
         }
 
         /* Detect exact (dyadic real/imag parts) */
-        arb_init(t);
-        fmpz_init(n);
-
-        arb_mul_2exp_si(t, acb_realref(res), wp);
-        if (!arb_is_exact(t) && arb_get_unique_fmpz(n, t))
-        {
-            qqbar_t u;
-            qqbar_init(u);
-            qqbar_set_fmpz(u, n);
-            qqbar_mul_2exp_si(u, u, wp);
-            qqbar_sub(u, x, u);
-            if (qqbar_sgn_re(u) == 0)
-            {
-                arb_set_fmpz(acb_realref(res), n);
-                arb_mul_2exp_si(acb_realref(res), acb_realref(res), wp);
-            }
-            qqbar_clear(u);
-        }
-
-        arb_mul_2exp_si(t, acb_imagref(res), wp);
-        if (!arb_is_exact(t) && arb_get_unique_fmpz(n, t))
-        {
-            qqbar_t u;
-            qqbar_init(u);
-            qqbar_i(u);
-            qqbar_mul_fmpz(u, u, n);
-            qqbar_mul_2exp_si(u, u, wp);
-            qqbar_sub(u, x, u);
-            if (qqbar_sgn_im(u) == 0)
-            {
-                arb_set_fmpz(acb_imagref(res), n);
-                arb_mul_2exp_si(acb_imagref(res), acb_imagref(res), wp);
-            }
-            qqbar_clear(u);
-        }
+        _qqbar_get_acb_detect_dyadic(acb_realref(res), x, wp, 0);
+        _qqbar_get_acb_detect_dyadic(acb_imagref(res), x, wp, 1);
 
         acb_set_round(res, res, prec);
-
-        arb_clear(t);
-        fmpz_clear(n);
     }
 }
