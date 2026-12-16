@@ -1023,8 +1023,9 @@ Sets `res` to an enclosure of the root of `poly` isolated by `z` (or of
 `x`) with about `prec` bits of accuracy, by interval Newton steps with
 doubling precision; if a step fails to improve the accuracy enough, the
 roots are recomputed from scratch at higher precision. If `z` is already
-accurate enough, it is returned without rounding. The result is not
-polished as by `qqbar_get_acb`.
+accurate enough, it is returned without rounding. When `poly` has degree
+above 1, a real or imaginary part of `z` that is exact is kept exact in
+`res`. The result is not polished as by `qqbar_get_acb`.
 :::
 
 ::: function

@@ -13,10 +13,25 @@
 #include "arb_fmpz_poly.h"
 #include "qqbar.h"
 
+/* The root enclosed by z lies in t as well (t is either an interval Newton
+   iterate from z, which keeps every root of z, or the isolated root that
+   overlaps z). A part of z that is exact is the part of the root itself,
+   so replacing that part of t by it still gives an enclosure of the root,
+   and one that acb_contains(z, t) accepts. */
+static void
+_acb_project_exact_parts(acb_t t, const acb_t z, int re_exact, int im_exact)
+{
+    if (re_exact)
+        arb_set(acb_realref(t), acb_realref(z));
+    if (im_exact)
+        arb_set(acb_imagref(t), acb_imagref(z));
+}
+
 void
 _qqbar_enclosure_raw(acb_t res, const fmpz_poly_t poly, const acb_t zin, slong prec)
 {
     slong d, orig_prec, step, acc;
+    int re_exact, im_exact;
     fmpz_poly_t deriv;
     acb_t z, zmid, t, u;
 
@@ -58,6 +73,10 @@ _qqbar_enclosure_raw(acb_t res, const fmpz_poly_t poly, const acb_t zin, slong p
 
     acb_set(z, zin);
 
+    /* z is only ever replaced by a projected t, so these parts stay exact */
+    re_exact = arb_is_exact(acb_realref(z));
+    im_exact = arb_is_exact(acb_imagref(z));
+
     for (step = 0; ; step++)
     {
 /*
@@ -79,6 +98,7 @@ _qqbar_enclosure_raw(acb_t res, const fmpz_poly_t poly, const acb_t zin, slong p
         arb_fmpz_poly_evaluate_acb(u, deriv, z, prec);
         acb_div(t, t, u, prec);
         acb_sub(t, zmid, t, prec);
+        _acb_project_exact_parts(t, z, re_exact, im_exact);
 
         if (acb_contains(z, t) && acb_rel_accuracy_bits(t) >= 1.1 * orig_prec)
         {
@@ -140,7 +160,10 @@ _qqbar_enclosure_raw(acb_t res, const fmpz_poly_t poly, const acb_t zin, slong p
             }
 
             if (found >= 0)
+            {
                 acb_set(t, roots + found);
+                _acb_project_exact_parts(t, z, re_exact, im_exact);
+            }
 
             _acb_vec_clear(roots, d);
 
