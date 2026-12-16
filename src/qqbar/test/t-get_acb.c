@@ -162,6 +162,81 @@ TEST_FUNCTION_START(qqbar_get_acb, state)
         fmpz_clear(m);
     }
 
+    /* A dyadic part m 2^(-k) with m of more than prec significant bits is
+       enclosed, to the accuracy of any other part. */
+    for (iter = 0; iter < 30 * flint_test_multiplier(); iter++)
+    {
+        qqbar_t x, a, d, u;
+        acb_t z;
+        arb_t v;
+        const arb_struct * part;
+        fmpz_t m;
+        slong prec, k;
+        int imag;
+
+        qqbar_init(x);
+        qqbar_init(a);
+        qqbar_init(d);
+        qqbar_init(u);
+        acb_init(z);
+        arb_init(v);
+        fmpz_init(m);
+
+        do {
+            qqbar_randtest_real(a, state, 3, 10);
+        } while (qqbar_degree(a) == 1);
+
+        prec = 2 + n_randint(state, 200);
+        fmpz_randtest(m, state, prec);
+        fmpz_abs(m, m);
+        fmpz_setbit(m, prec + 1 + n_randint(state, 60));
+        fmpz_setbit(m, 0);
+        if (n_randint(state, 2))
+            fmpz_neg(m, m);
+        k = n_randint(state, prec + 31);
+        imag = n_randint(state, 2);
+
+        qqbar_set_fmpz(d, m);
+        qqbar_mul_2exp_si(d, d, -k);
+        arb_set_fmpz(v, m);
+        arb_mul_2exp_si(v, v, -k);
+
+        qqbar_i(u);
+        if (imag)
+        {
+            qqbar_mul(u, u, d);
+            qqbar_add(x, a, u);
+        }
+        else
+        {
+            qqbar_mul(u, u, a);
+            qqbar_add(x, d, u);
+        }
+
+        qqbar_get_acb(z, x, prec);
+
+        part = imag ? acb_imagref(z) : acb_realref(z);
+
+        if (!arb_contains(part, v) || arb_is_exact(part) ||
+            arb_rel_accuracy_bits(part) < prec - 2)
+        {
+            flint_printf("FAIL (dyadic part beyond prec bits)\n");
+            flint_printf("x = "); qqbar_print(x); flint_printf("\n\n");
+            flint_printf("m = "); fmpz_print(m); flint_printf("\n\n");
+            flint_printf("k = %wd, prec = %wd, imag = %d\n\n", k, prec, imag);
+            flint_printf("z = "); acb_print(z); flint_printf("\n\n");
+            flint_abort();
+        }
+
+        qqbar_clear(x);
+        qqbar_clear(a);
+        qqbar_clear(d);
+        qqbar_clear(u);
+        acb_clear(z);
+        arb_clear(v);
+        fmpz_clear(m);
+    }
+
     /* 1/2 + sqrt(3)/2 i and 2^(1/10) + i */
     {
         qqbar_t x, u;

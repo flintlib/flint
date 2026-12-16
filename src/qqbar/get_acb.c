@@ -18,10 +18,11 @@
     2^b, so with e <= -b - 2 the scaled ball has a radius below 1/4 and
     holds at most one integer; a dyadic value with denominator dividing
     2^e is then that integer. The candidate is checked by an exact
-    subtraction.
+    subtraction, run only when n has at most prec significant bits: the
+    rounding to prec bits done by the caller keeps no other value exact.
 */
 static void
-_qqbar_get_acb_detect_dyadic(arb_t p, const qqbar_t x, slong wp, int imag)
+_qqbar_get_acb_detect_dyadic(arb_t p, const qqbar_t x, slong wp, slong prec, int imag)
 {
     arb_t t;
     arf_t r;
@@ -39,7 +40,8 @@ _qqbar_get_acb_detect_dyadic(arb_t p, const qqbar_t x, slong wp, int imag)
     fmpz_init(n);
 
     arb_mul_2exp_si(t, p, e);
-    if (arb_get_unique_fmpz(n, t))
+    if (arb_get_unique_fmpz(n, t) && !fmpz_is_zero(n) &&
+        (slong) fmpz_bits(n) - (slong) fmpz_val2(n) <= prec)
     {
         qqbar_t u;
         qqbar_init(u);
@@ -102,8 +104,8 @@ qqbar_get_acb(acb_t res, const qqbar_t x, slong prec)
         }
 
         /* Detect exact (dyadic real/imag parts) */
-        _qqbar_get_acb_detect_dyadic(acb_realref(res), x, wp, 0);
-        _qqbar_get_acb_detect_dyadic(acb_imagref(res), x, wp, 1);
+        _qqbar_get_acb_detect_dyadic(acb_realref(res), x, wp, prec, 0);
+        _qqbar_get_acb_detect_dyadic(acb_imagref(res), x, wp, prec, 1);
 
         acb_set_round(res, res, prec);
     }
