@@ -33,6 +33,8 @@ TEST_FUNCTION_START(fmpz_ui_pow_ui, state)
     const ulong exponents[] = {0, 1, 2, 3, FLINT_BITS / 2 + 1,
                                FLINT_BITS - 1, FLINT_BITS, FLINT_BITS + 1,
                                2 * FLINT_BITS + 1, 3 * FLINT_BITS + 1, 1024};
+    const size_t num_bases = sizeof(bases) / sizeof(bases[0]);
+    const size_t num_exponents = sizeof(exponents) / sizeof(exponents[0]);
     fmpz_t out;
     mpz_t actual, expected;
 
@@ -40,9 +42,9 @@ TEST_FUNCTION_START(fmpz_ui_pow_ui, state)
     mpz_init(actual);
     mpz_init(expected);
 
-    for (size_t i = 0; i < sizeof(bases) / sizeof(bases[0]); i++)
+    for (size_t i = 0; i < num_bases; i++)
     {
-        for (size_t j = 0; j < sizeof(exponents) / sizeof(exponents[0]); j++)
+        for (size_t j = 0; j < num_exponents; j++)
         {
             ulong b = bases[i], e = exponents[j];
             if (!fmpz_ui_pow_ui_matches_mpz(out, actual, expected, b, e))
@@ -52,9 +54,19 @@ TEST_FUNCTION_START(fmpz_ui_pow_ui, state)
 
     for (slong i = 0; i < 2000 * flint_test_multiplier(); i++)
     {
-        ulong b = n_randtest(state), e = n_randint(state, 256);
-        if (!fmpz_ui_pow_ui_matches_mpz(out, actual, expected, b, e))
-            TEST_FUNCTION_FAIL("base = %wu, exponent = %wu\n", b, e);
+        ulong b = n_randtest(state), e = n_randint(state, 1025);
+        const ulong pairs[][2] = {
+            {b, e},
+            {b, exponents[i % num_exponents]},
+            {bases[i % num_bases], e},
+        };
+
+        for (size_t j = 0; j < sizeof(pairs) / sizeof(pairs[0]); j++)
+        {
+            ulong base = pairs[j][0], exponent = pairs[j][1];
+            if (!fmpz_ui_pow_ui_matches_mpz(out, actual, expected, base, exponent))
+                TEST_FUNCTION_FAIL("base = %wu, exponent = %wu\n", base, exponent);
+        }
     }
 
     fmpz_clear(out);
