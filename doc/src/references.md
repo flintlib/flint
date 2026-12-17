@@ -234,6 +234,7 @@ title: References
 [Pol1975]: J. M. Pollard, "A Monte Carlo method for factorization", BIT 15 (1975), 331–334
 [PSW1980]: C. Pomerance, J. L. Selfridge and S. S. Wagstaff, Jr., "The pseudoprimes to 25·10^9", Mathematics of Computation 35 (1980), 1003–1026
 [Rab1980]: M. O. Rabin, "Probabilistic algorithm for testing primality", Journal of Number Theory 12 (1980), 128–138
+[RubSil2010]: K. Rubin and A. Silverberg, "Choosing the correct elliptic curve in the CM method", Mathematics of Computation 79 (2010), 545–561
 [Sch1985]: R. Schoof, "Elliptic curves over finite fields and the computation of square roots mod p", Mathematics of Computation 44 (1985), 483–494
 [Sch1995]: R. Schoof, "Counting points on elliptic curves over finite fields", Journal de Théorie des Nombres de Bordeaux 7 (1995), 219–254
 [ShaSor1993]: J. Shallit and J. Sorenson, "A binary algorithm for the Jacobi symbol", ACM SIGSAM Bulletin 27 (1993), 4–11

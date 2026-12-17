@@ -193,6 +193,23 @@ reduced if $f$ is not). `qfb_pow_with_root` takes $L = \lfloor
 of the inverse form (`qfb_inverse`).
 :::
 
+## Representing an integer by a form {#cornacchia}
+
+::: function
+int qfb_cornacchia(fmpz_t t, fmpz_t v, const fmpz_t n, slong D, const fmpz_t sqrtD)
+
+Solves $t^2 + |D| v^2 = 4n$ for $t, v \ge 0$ by the modified Cornacchia
+algorithm [@Coh1996, Algorithm 1.5.3], which is the representation of
+$4n$ by the principal form of the discriminant $D < 0$. Takes a square
+root `sqrtD` of $D$ modulo $n$, which the caller must supply; $n$ must be
+odd and coprime to $D$. Returns 1 on success and 0 if there is no
+solution, or if $n$ is composite and the algorithm fails.
+
+This is the norm equation that gives the trace of an elliptic curve with
+complex multiplication by the order of discriminant $D$, and it is used
+by [](ecpp) and by `gr_ec_cardinality_cm`.
+:::
+
 ## Order and exponent {#exponent}
 
 ::: function
