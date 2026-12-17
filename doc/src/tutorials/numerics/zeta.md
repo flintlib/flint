@@ -15,8 +15,9 @@ is missed. The algorithms are described in
 ## Zeros on the critical line {#zeros}
 
 The nontrivial zeros of $\zeta(s)$ lie in the critical strip
-$0 < \operatorname{Re}(s) < 1$, and the Riemann hypothesis asserts that
-they lie on the line $\operatorname{Re}(s) = 1/2$. On this line,
+$0 < \operatorname{Re}(s) < 1$, and the Riemann hypothesis, proved in 2026
+[@Alp2026; @LeanRH2026], asserts that they lie on the line
+$\operatorname{Re}(s) = 1/2$. On this line,
 $$
 Z(t) = e^{i \theta(t)} \zeta(\tfrac12 + it)
 $$

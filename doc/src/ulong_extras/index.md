@@ -817,15 +817,51 @@ already known to have no small factors.
 int n_ll_is_prime(ulong nhi, ulong nlo)
 
 Primality test for the two-limb integer $n = n_{hi} B + n_{lo}$ with
-$n_{hi} \ne 0$. Returns 1 (prime), 0 (composite) or $-1$ (unknown). The
-answer is always definite below about $2^{81}$ on 64-bit machines, and for
-every two-limb $n$ (that is, $n < 2^{64}$) on 32-bit machines.
+$n_{hi} \ne 0$. Returns 1 (prime) or 0 (composite). Below the
+Sorenson-Webster bound $\psi_{13} \approx 3.3 \cdot 10^{24}$ (about
+$2^{81.5}$), and for every two-limb $n$ on 32-bit machines, the answer
+rests on the Sorenson-Webster bound alone [@SorWeb2016]. Above that bound,
+on 64-bit machines, it also relies on the generalized Riemann hypothesis for Dirichlet L-functions,
+which FLINT takes as proved ([](guide/correctness/guarantees#grh)).
 
 ::: details
-For $n$ up to about 81 bits, trial division is followed by a strong probable
-prime test with the first 13 primes as bases, which proves primality in this
-range [@SorWeb2016]. For larger $n$, trial division and a base-2 test are
-done and the function returns 0 or $-1$; use `fmpz_is_prime` for a proof.
+This is `n_ll_is_prime_sw`, followed for $n \ge \psi_{13}$ by
+`n_ll_is_prime_miller` when the base-2 test passes. See
+[](algorithms/number-theory/primality-miller).
+:::
+:::
+
+::: function
+int n_ll_is_prime_sw(ulong nhi, ulong nlo)
+
+As `n_ll_is_prime` for $n < \psi_{13} \approx 3.3 \cdot 10^{24}$, and for every
+two-limb $n$ on 32-bit machines. For larger $n$, does trial division and a
+base-2 strong probable prime test only, and returns 0 (composite) or $-1$
+(a base-2 strong probable prime). This is what callers that only need a
+probable prime test should use: it costs a few microseconds at most.
+
+::: details
+For $n < \psi_{13}$, trial division is followed by a strong probable prime
+test with the first 13 primes as bases, which proves primality in this
+range [@SorWeb2016].
+:::
+:::
+
+::: function
+int n_ll_is_prime_miller(ulong nhi, ulong nlo)
+
+Miller's primality test for the two-limb integer $n = n_{hi} B + n_{lo}$.
+Returns 1 (prime) or 0 (composite) for every two-limb $n$. The test is
+correct by the generalized Riemann hypothesis for Dirichlet L-functions,
+which FLINT takes as proved ([](guide/correctness/guarantees#grh)). On 32-bit machines this is the same as
+`n_ll_is_prime`.
+
+::: details
+$n$ is tested for being a strong probable prime to every prime base up to
+$(\ln n)^2$, about 450 to 1000 bases; no trial division is done. With
+AVX-512 IFMA, from 103 bits, the bases are spread over the threads given
+by `flint_get_num_threads`. See [](algorithms/number-theory/primality-miller)
+for why the bases suffice, the arithmetic and timings.
 :::
 :::
 

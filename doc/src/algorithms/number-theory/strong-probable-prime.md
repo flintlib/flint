@@ -8,7 +8,8 @@ order: 40
 The strong probable prime test, also called the Miller–Rabin test,
 checks with one modular exponentiation a condition that every odd prime
 satisfies. It goes back to Miller [@Mil1976], who showed that it proves
-primality under the generalised Riemann hypothesis when enough bases are
+primality under the generalised Riemann hypothesis (since proved
+[@Alp2026]) when enough bases are
 tried, and Rabin [@Rab1980], who turned it into a randomised test.
 
 ## Definition {#definition}
@@ -84,7 +85,9 @@ in two ways.
 
 The function `n_ll_is_prime` uses a different known result: for $n$ below
 about $3.3 \cdot 10^{24}$, testing the first 13 primes as bases is a proof
-[@SorWeb2016].
+[@SorWeb2016]. Above that, it uses Miller's theorem: by GRH, the prime
+bases up to $(\ln n)^2$ suffice
+([](algorithms/number-theory/primality-miller)).
 
 ## Arithmetic {#arithmetic}
 

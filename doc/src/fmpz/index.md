@@ -1373,7 +1373,12 @@ for which no composite that passes is known.
 ::: function
 int fmpz_is_prime(const fmpz_t n)
 
-Returns 1 if $n$ is prime and 0 otherwise, with a proof.
+Returns 1 if $n$ is prime and 0 otherwise, with a proof. With AVX-512
+IFMA (on 64-bit machines, when FLINT is compiled for a CPU that has it),
+the proof for $\psi_{13} \le n < 2^{256}$, where
+$\psi_{13} \approx 3.3 \cdot 10^{24}$ (about $2^{81.5}$), relies on the
+generalized Riemann hypothesis for Dirichlet L-functions, which FLINT takes
+as proved ([](guide/correctness/guarantees#grh)); `ecpp_is_prime` gives a proof that does not.
 
 ::: details
 After the tests of `fmpz_is_probabprime` (which settle every $n$ up to
@@ -1384,6 +1389,32 @@ bits (65 bits with 32-bit limbs) with one or two threads (the crossover rises wi
 threads; when ECPP is used, the $n \pm 1$ tests are only tried for
 numbers of special form) and by APRCL (`aprcl_is_prime`) otherwise. If neither can decide, an exception is
 raised; this is not expected to happen.
+
+With AVX-512 IFMA, every $n < 2^{256}$ that passes trial division, the
+square check and a base-2 strong probable prime test is instead decided by
+`fmpz_is_prime_miller` (two-limb $n$ by `n_ll_is_prime`), without the
+$n \pm 1$ tests, since this is faster than ECPP at all these sizes. See
+[](algorithms/number-theory/primality-proving#choice) and
+[](algorithms/number-theory/primality-miller).
+:::
+:::
+
+::: function
+int fmpz_is_prime_miller(const fmpz_t n)
+
+Miller's primality test: returns 1 if $n$ is a strong probable prime to
+every prime base up to $(\ln n)^2$, and 0 otherwise (also for $n \le 1$).
+The test is correct by the generalized Riemann hypothesis for Dirichlet
+L-functions, which FLINT takes as proved ([](guide/correctness/guarantees#grh)). No trial division or other
+preliminary test is done.
+
+::: details
+Single-limb $n$ use `n_is_prime` and two-limb $n$ `n_ll_is_prime_miller`.
+With AVX-512 IFMA, $n < 2^{256}$ are tested many bases at a time, with the
+bases spread over the threads given by `flint_get_num_threads`. Otherwise
+each base is a call to `fmpz_is_strong_probabprime`, which is far slower
+than `fmpz_is_prime`, and the bases are spread over the threads one by one.
+See [](algorithms/number-theory/primality-miller).
 :::
 :::
 
