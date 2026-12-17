@@ -788,12 +788,14 @@ _n_ll_miller_setup(n_ll_miller_struct * P, ulong nhi, ulong nlo)
     _n_ll_miller_init(P, nhi, nlo, primes, nb);
 }
 
+#if N_LL_MILLER_HAVE_IFMA
 /* threads to spread Miller's bases over for an n of this size */
 static slong
 _n_ll_miller_threads(slong bits)
 {
     return (bits >= N_LL_MILLER_THREAD_BITS) ? flint_get_num_threads() : 1;
 }
+#endif
 
 /* kernel: 0 = 1.5-limb, 1 = portable, 3 = IFMA (2 or 3 limbs by size),
    4 = IFMA with 3 limbs, 5 = IFMA with two threads; -1 if the kernel is not
