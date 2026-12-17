@@ -914,11 +914,18 @@ In Jacobian coordinates the ladder is a width-$w$ non-adjacent form over
 a table of odd multiples $P, 3P, 5P, \ldots$ ($w$ between 3 and 6
 according to the size of $n$), normalized by Montgomery's trick with a
 single inversion so that every addition in the main loop is a mixed
-addition with $Z = 1$. When that single inversion fails, which is what
-happens over a base ring that is not a field, the computation falls back
-to a plain left-to-right binary ladder through the public group law,
-which divides nowhere. In affine coordinates the binary ladder is used
-directly.
+addition with $Z = 1$. For the short model the accumulator is kept in
+modified Jacobian coordinates $(X, Y, Z, W)$ with $W = a_4 Z^4$
+[@CohMiyOno1998]: carrying $W$ brings a doubling down from 10
+multiplications to 8 and takes a mixed addition up from 11 to 13, which
+pays because one addition falls to every $w + 1$ doublings. The $X$, $Y$
+and $Z$ it computes are those of the plain formulas, so everything in
+[](#composite) applies unchanged.
+
+When that single inversion fails, which is what happens over a base ring
+that is not a field, the computation falls back to a plain left-to-right
+binary ladder through the public group law, which divides nowhere. In
+affine coordinates the binary ladder is used directly.
 :::
 :::
 

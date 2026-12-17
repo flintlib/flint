@@ -194,8 +194,7 @@ The internal functions of the module are declared in `src/ecpp/impl.h`,
 which is not installed: arithmetic modulo $n$ with the preinverted
 multiplication of `mpn_extras` (`ecpp_fp_*`), arithmetic on curves in Jacobian coordinates and the
 rigorous check of a certificate step (`ecpp_jac_*`, `ecpp_check_point`),
-square roots modulo a probable prime (`ecpp_sqrt_*`), Cornacchia's
-algorithm (`ecpp_solve_norm_equation`), the table of discriminants
+square roots modulo a probable prime (`ecpp_sqrt_*`), the table of discriminants
 (`ecpp_disc_table`), the trial division of candidate orders
 (`ecpp_sieve_*`) and batch smoothness tests (`ecpp_smooth_*`), class groups of binary quadratic forms
 (`ecpp_clgrp_*`), the class invariants (`ecpp_invariant_*`), the towers

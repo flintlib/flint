@@ -23,26 +23,62 @@ TEST_FUNCTION_START(qfb_cornacchia, state)
     {
         fmpz_t n, D, sqrtD, t, v, u;
         slong Dv;
-        int r;
+        int r, solvable = n_randint(state, 2);
 
         fmpz_init(n); fmpz_init(D); fmpz_init(sqrtD);
         fmpz_init(t); fmpz_init(v); fmpz_init(u);
 
-        /* random prime and small discriminant with (D/n) = 1 */
-        fmpz_randprime(n, state, 10 + n_randint(state, 300), 0);
-        do
+        if (solvable)
         {
-            Dv = -(slong) (3 + n_randint(state, 2000));
-            if ((-Dv) % 4 != 3 && (-Dv) % 4 != 0)
-                continue;
+            /*
+                n = (t^2 + |D| v^2) / 4 prime, so that a solution is
+                known to exist and the algorithm has to find one.
+            */
+            while (1)
+            {
+                Dv = -(slong) (3 + n_randint(state, 5000));
+                if ((-Dv) % 4 != 3 && (-Dv) % 4 != 0)
+                    continue;
+                fmpz_randtest_unsigned(t, state, 1 + n_randint(state, 150));
+                fmpz_randtest_unsigned(v, state, 1 + n_randint(state, 150));
+                fmpz_mul(n, v, v);
+                fmpz_mul_ui(n, n, (ulong) (-Dv));
+                fmpz_addmul(n, t, t);
+                if (fmpz_fdiv_ui(n, 4) != 0)
+                    continue;
+                fmpz_fdiv_q_2exp(n, n, 2);
+                if (fmpz_cmp_ui(n, (ulong) (-Dv)) > 0 && fmpz_is_prime(n))
+                    break;
+            }
             fmpz_set_si(D, Dv);
             fmpz_mod(D, D, n);
-        } while (fmpz_jacobi(D, n) != 1);
+        }
+        else
+        {
+            /* random prime and small discriminant with (D/n) = 1 */
+            fmpz_randprime(n, state, 10 + n_randint(state, 300), 0);
+            do
+            {
+                Dv = -(slong) (3 + n_randint(state, 2000));
+                if ((-Dv) % 4 != 3 && (-Dv) % 4 != 0)
+                    continue;
+                fmpz_set_si(D, Dv);
+                fmpz_mod(D, D, n);
+            } while (fmpz_jacobi(D, n) != 1);
+        }
 
         if (!fmpz_sqrtmod(sqrtD, D, n))
             flint_abort();
 
         r = qfb_cornacchia(t, v, n, Dv, sqrtD);
+
+        if (solvable && !r)
+        {
+            flint_printf("FAIL: no solution found, n = ");
+            fmpz_print(n); flint_printf(" D = %wd\n", Dv);
+            fflush(stdout);
+            flint_abort();
+        }
 
         if (r)
         {

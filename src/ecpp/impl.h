@@ -197,11 +197,6 @@ void ecpp_sqrt_ctx_clear(ecpp_sqrt_ctx_t ctx);
 int ecpp_sqrt_si(fmpz_t r, slong x, const ecpp_sqrt_ctx_t ctx);
 int ecpp_sqrt_fmpz(fmpz_t r, const fmpz_t x, const ecpp_sqrt_ctx_t ctx);
 
-/* Internal: Cornacchia ******************************************************/
-
-/* Solve 4N = t^2 + |D| v^2 given s with s^2 = D mod N. */
-int ecpp_solve_norm_equation(fmpz_t t, fmpz_t v, const fmpz_t N, slong D, const fmpz_t s);
-
 /* Internal: fundamental discriminants and prime discriminants ****************/
 
 /* Prime discriminants -4, 8, -8, -3, 5, -7, -11, 13, ... (by |p*|) */
