@@ -210,7 +210,7 @@ TEST_FUNCTION_START(nmod_mat_mul, state)
         nmod_mat_t A, B, C, D, PA, PB, PC, PC0;
         slong m, k, n, ra, ca, rb, cb, rc, cc, r, c;
         ulong mod;
-        int win = n_randint(state, 2);
+        int win = n_randint(state, 2), large61 = 0;
 
         m = 1 + n_randint(state, 150);
         k = 1 + n_randint(state, 150);
@@ -241,6 +241,23 @@ TEST_FUNCTION_START(nmod_mat_mul, state)
                 k = 1 + n_randint(state, 6000);
                 m = 1 + n_randint(state, 40);
                 break;
+            case 3:
+                /* more rows than the rows path takes at once: the rows
+                   path by blocks (_nmod_mat_mul_rows_band_max), with a
+                   small or a large B */
+                m = NMOD_MAT_MUL_ROWS_MAX + 1 + n_randint(state, 64);
+                k = 2 + n_randint(state, n_randint(state, 2) ? 60 : 400);
+                n = 1 + n_randint(state, n_randint(state, 2) ? 60 : 400);
+                /* rarely, above 2^61 with a B of at least 2^21 entries
+                   and k, n >= 1024 (the blocks then also for k > 128) */
+                if (FLINT_BITS == 64 && n_randint(state, 32) == 0)
+                {
+                    m = NMOD_MAT_MUL_ROWS_MAX + 1 + n_randint(state, 8);
+                    k = 1024 + n_randint(state, 64);
+                    n = 2048 + n_randint(state, 64);
+                    large61 = 1;
+                }
+                break;
             default:
                 break;
         }
@@ -261,6 +278,8 @@ TEST_FUNCTION_START(nmod_mat_mul, state)
                                  1 + n_randint(state, FLINT_MIN(52, FLINT_BITS)));
                 break;
         }
+        if (large61)
+            mod = n_randbits(state, 62 + n_randint(state, FLINT_MAX(FLINT_BITS - 61, 1)));
         /* nmod_mat_randfull does not reduce for the modulus 1 */
         mod = FLINT_MAX(mod, UWORD(2));
 
