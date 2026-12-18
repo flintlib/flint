@@ -19,13 +19,59 @@
 PUSH_OPTIONS
 OPTIMIZE_OSIZE
 
-/* trial division by the first GR_TOWER_OPT_SMOOTH_LIMIT primes (the
-   option is a number of primes); 1 when complete, otherwise the last
-   factor is the unfactored cofactor */
+/* The factorization of the integer m of a radical, as far as
+   GR_TOWER_OPT_RADICAL_FACTOR says: trial division by the first
+   GR_TOWER_OPT_SMOOTH_LIMIT primes (the option is a number of primes)
+   and the factorization of a cofactor which fits in a word
+   (GR_TOWER_FACTOR_PARTIAL, the default); that only if it leaves no
+   cofactor (GR_TOWER_FACTOR_SMOOTH); no factorization
+   (GR_TOWER_FACTOR_NONE); or the complete factorization
+   (GR_TOWER_FACTOR_FULL). Returns 1 when the factorization is complete;
+   otherwise the last factor is the unfactored cofactor. */
 static int
 _tca_factor_trial(fmpz_factor_t fac, const fmpz_t m, gr_ctx_t ctx)
 {
-    return _gr_tower_fmpz_factor_trial(fac, NULL, m, CA_CTX(ctx)->options[GR_TOWER_OPT_SMOOTH_LIMIT]);
+    slong mode = CA_CTX(ctx)->options[GR_TOWER_OPT_RADICAL_FACTOR];
+    int complete = 0;
+
+    if (mode != GR_TOWER_FACTOR_NONE)
+        complete = _gr_tower_fmpz_factor_trial(fac, NULL, m, CA_CTX(ctx)->options[GR_TOWER_OPT_SMOOTH_LIMIT]);
+
+    if (!complete && (mode == GR_TOWER_FACTOR_NONE || mode == GR_TOWER_FACTOR_SMOOTH) && !fmpz_is_pm1(m) && !fmpz_is_zero(m))
+    {
+        /* m itself as the cofactor */
+        fmpz_t c;
+        fmpz_init(c);
+        fmpz_abs(c, m);
+        fmpz_factor_clear(fac);
+        fmpz_factor_init(fac);
+        fac->sign = fmpz_sgn(m);
+        _fmpz_factor_append(fac, c, 1);
+        fmpz_clear(c);
+    }
+    else if (!complete && mode == GR_TOWER_FACTOR_FULL && fac->num > 0)
+    {
+        /* the cofactor is the last factor */
+        fmpz_factor_t g;
+        fmpz_t c;
+        slong i;
+        ulong e = fac->exp[fac->num - 1];
+
+        fmpz_init(c);
+        fmpz_set(c, fac->p + fac->num - 1);
+        fmpz_factor_init(g);
+        fmpz_factor(g, c);
+        fac->num--;
+        for (i = 0; i < g->num; i++)
+            _fmpz_factor_append(fac, g->p + i, g->exp[i] * e);
+        fmpz_factor_clear(g);
+        fmpz_clear(c);
+        complete = 1;
+    }
+    else if (mode == GR_TOWER_FACTOR_NONE && (fmpz_is_pm1(m) || fmpz_is_zero(m)))
+        complete = _gr_tower_fmpz_factor_trial(fac, NULL, m, 1);
+
+    return complete;
 }
 
 /*
@@ -338,6 +384,93 @@ _power_check_limit(gr_tower_t T)
     return lim;
 }
 
+int _tca_root_ui(tca_t res, const tca_t x_in, ulong n, gr_ctx_t ctx);
+
+/* whether the denominator of the flat element x (in the current
+   context of its tower) involves an algebraic generator */
+static int
+_den_has_alg(const tca_t x)
+{
+    gr_tower_flat_struct * F = x->F;
+    slong k;
+
+    for (k = 1; k <= F->T->length; k++)
+        if (fmpz_mpoly_degree_si(fmpz_mpoly_q_denref(&x->elem.flat.data), GR_TOWER_FLAT_VAR(F, k), F->mctx) > 0)
+            return 1;
+    return 0;
+}
+
+/* sqrt(x) for x = N/D with algebraic generators in D, as +-sqrt(N D)/D:
+   N D = x D^2 has no such denominator, (sqrt(N D)/D)^2 = x exactly, and
+   the principal square root is the one of the two with a positive real
+   part (or on the upper imaginary axis), decided by an enclosure.
+   GR_UNABLE if the sign is not decided or N D keeps such a denominator. */
+static int
+_tca_sqrt_through_den(tca_t res, const tca_t x, gr_ctx_t ctx)
+{
+    gr_tower_flat_struct * F = x->F;
+    tca_struct d, y, r;
+    fmpz_mpoly_q_t t;
+    acb_t w;
+    slong prec;
+    int status, sign = 0;
+
+    _tca_init(&d, ctx);
+    _tca_init(&y, ctx);
+    _tca_init(&r, ctx);
+    acb_init(w);
+
+    fmpz_mpoly_q_init(t, F->mctx);
+    fmpz_mpoly_set(fmpz_mpoly_q_numref(t), fmpz_mpoly_q_denref(&x->elem.flat.data), F->mctx);
+    _tca_install(&d, F, t, ctx);
+    fmpz_mpoly_q_clear(t, F->mctx);
+
+    status = _tca_mul(&y, x, &d, ctx);
+    if (status == GR_SUCCESS)
+        status = _tca_mul(&y, &y, &d, ctx);
+    if (status == GR_SUCCESS)
+    {
+        const tca_struct * yv = _tca_flat_view(&y);
+        if (yv->repr == CA_REPR_FLAT && _den_has_alg(yv))
+            status = GR_UNABLE;
+    }
+    if (status == GR_SUCCESS)
+        status = _tca_root_ui(&r, &y, 2, ctx);
+    if (status == GR_SUCCESS)
+        status = gr_div(&r, &r, &d, ctx);
+
+    for (prec = 64; status == GR_SUCCESS && sign == 0 && prec <= gr_tower_effort_scale(4096); prec *= 4)
+    {
+        if (_tca_get_acb_impl(w, &r, prec, ctx) != GR_SUCCESS)
+            continue;
+        if (arb_is_positive(acb_realref(w)))
+            sign = 1;
+        else if (arb_is_negative(acb_realref(w)))
+            sign = -1;
+        else if (arb_is_zero(acb_realref(w)) && arb_is_positive(acb_imagref(w)))
+            sign = 1;
+        else if (arb_is_zero(acb_realref(w)) && arb_is_negative(acb_imagref(w)))
+            sign = -1;
+    }
+
+    if (status == GR_SUCCESS && sign == 0)
+        status = GR_UNABLE;
+    if (status == GR_SUCCESS)
+        status = (sign > 0) ? _tca_set(res, &r, ctx) : gr_neg(res, &r, ctx);
+
+    acb_clear(w);
+    _tca_clear(&d, ctx);
+    _tca_clear(&y, ctx);
+    _tca_clear(&r, ctx);
+    return status;
+}
+
+/* (the depth of the square roots of radicands which the monomial
+   normalization of _tca_root_ui produced: such a radicand has no
+   content left when it is formed, but the reduction in the tower may
+   give it one) */
+static FLINT_TLS_PREFIX int _tca_sqrt_monomial_depth = 0;
+
 int
 _tca_root_ui(tca_t res, const tca_t x_in, ulong n, gr_ctx_t ctx)
 {
@@ -591,6 +724,243 @@ _tca_root_ui(tca_t res, const tca_t x_in, ulong n, gr_ctx_t ctx)
         fmpz_clear(cd);
     }
 
+    /* root_n(0) = 0, for a zero which is not written as one (the
+       square of |s| exp(i arg(s)) - s): the enclosure contains zero,
+       and no principal root is isolated below */
+    {
+        acb_t z0;
+        int maybe_zero;
+        acb_init(z0);
+        maybe_zero = (tca_get_acb(z0, x, GR_TOWER_DEFAULT_PREC, ctx) != GR_SUCCESS) || acb_contains_zero(z0);
+        acb_clear(z0);
+        if (maybe_zero && _tca_is_zero(x, ctx) == T_TRUE)
+            return _tca_zero(res, ctx);
+        x = _tca_flat_view(x);
+        F = x->F;
+        T = F->T;
+    }
+
+    /* A square root of x = (mu_N / mu_D) (N0 / D0), with the monomial
+       contents mu_N and mu_D of the numerator and of the denominator:
+       mu_N / mu_D = m^2 M with M a product of distinct generators, and
+       sqrt(x) = +- m sqrt(M N0 / D0), the sign from enclosures. When
+       the numerator is a single term c mu_N, the radicand is made a
+       polynomial as well: sqrt(c M / D0) = +- sqrt(c M D0) / D0. (The
+       contents are taken in the real generators only: see below.) The
+       radicands of the square roots of a field are then determined up
+       to these choices: sqrt(P / (t^4 u^2)) and sqrt(P / (t^2 u^2)) are
+       multiples of one generator sqrt(P) rather than two generators
+       whose relation a zero test has to find, and sqrt(-u^2 / D) is a
+       multiple of the sqrt(-D) which |.| adjoins. */
+    if (n == 2 && _tca_sqrt_monomial_depth < 3)
+    {
+        const fmpz_mpoly_ctx_struct * mctx;
+        const fmpz_mpoly_struct * num, * den;
+        slong nvars, i, v;
+        slong * lo;
+        ulong * te;
+        int need = 0, flip, sign = 0, st = GR_SUCCESS;
+
+        x = _tca_flat_view(x);
+        F = x->F;
+        mctx = x->elem.flat.mctx;
+        num = fmpz_mpoly_q_numref(&x->elem.flat.data);
+        den = fmpz_mpoly_q_denref(&x->elem.flat.data);
+        nvars = mctx->minfo->nvars;
+        lo = flint_malloc(sizeof(slong) * 4 * FLINT_MAX(nvars, 1));   /* lo_n, lo_d, a, b */
+        te = flint_malloc(sizeof(ulong) * FLINT_MAX(nvars, 1));
+
+        for (v = 0; v < nvars; v++)
+            lo[v] = lo[nvars + v] = WORD_MAX;
+        for (i = 0; i < num->length; i++)
+        {
+            fmpz_mpoly_get_term_exp_ui(te, num, i, mctx);
+            for (v = 0; v < nvars; v++)
+                lo[v] = FLINT_MIN(lo[v], (slong) te[v]);
+        }
+        for (i = 0; i < den->length; i++)
+        {
+            fmpz_mpoly_get_term_exp_ui(te, den, i, mctx);
+            for (v = 0; v < nvars; v++)
+                lo[nvars + v] = FLINT_MIN(lo[nvars + v], (slong) te[v]);
+        }
+        /* Only the monomials in real generators are moved (those whose
+           enclosures have exactly zero imaginary parts, or which are
+           known to be fixed by conjugation). A real radicand written
+           with exp(i theta), such as -(cos(3/4) + 2) = -(t^2 + 4 t + 1)
+           / (2 t), is a symmetric Laurent polynomial in t: its square
+           root is conjugated by a map of exponents, which the radicand
+           -t (t^2 + 4 t + 1) / 2 does not have. */
+        flip = (num->length == 1 && den->length > 1);
+        if (flip)
+            fmpz_mpoly_get_term_exp_ui(te, num, 0, mctx);
+        {
+            gr_tower_struct * TT = F->T;
+            slong d;
+            for (v = 0; v < nvars; v++)
+                lo[2 * nvars + v] = 0;    /* (real: 1) */
+            for (d = 0; d < TT->num_gens; d++)
+            {
+                const gr_tower_gen_struct * g = GR_TOWER_GEN(TT, d);
+                v = GR_TOWER_FLAT_VAR_D(F, d);
+                if (v >= 0 && v < nvars &&
+                    (g->real || g->conj_kind == GR_TOWER_CONJ_FIXED ||
+                     (g->enclosure_prec > 0 && acb_is_finite(&g->enclosure) && arb_is_zero(acb_imagref(&g->enclosure)))))
+                    lo[2 * nvars + v] = 1;
+            }
+            for (v = 0; v < nvars; v++)
+            {
+                if (!lo[2 * nvars + v])
+                {
+                    if (flip && te[v] != 0)
+                        flip = 0;
+                    lo[v] = lo[nvars + v] = 0;
+                }
+            }
+        }
+        for (v = 0; v < nvars; v++)
+        {
+            slong e = lo[v] - lo[nvars + v];
+            slong a = (e >= 0) ? e / 2 : -((-e + 1) / 2);
+            lo[2 * nvars + v] = a;
+            lo[3 * nvars + v] = e - 2 * a;
+            need |= (a != 0);
+        }
+
+        if (num->length > 0 && (need || flip))
+        {
+            fmpz_mpoly_q_t y, sc;
+            fmpz_mpoly_t mono, n0, d0;
+            tca_struct Y, S, Rt;
+            acb_t zx, zc;
+            slong prec, lim;
+
+            fmpz_mpoly_q_init(y, mctx);
+            fmpz_mpoly_q_init(sc, mctx);
+            fmpz_mpoly_init(mono, mctx);
+            fmpz_mpoly_init(n0, mctx);
+            fmpz_mpoly_init(d0, mctx);
+            _tca_init(&Y, ctx);
+            _tca_init(&S, ctx);
+            _tca_init(&Rt, ctx);
+            acb_init(zx);
+            acb_init(zc);
+
+            /* N0 = N / mu_N, D0 = D / mu_D */
+            for (v = 0; v < nvars; v++)
+                te[v] = lo[v];
+            fmpz_mpoly_zero(mono, mctx);
+            fmpz_mpoly_push_term_ui_ui(mono, 1, te, mctx);
+            if (!fmpz_mpoly_divides(n0, num, mono, mctx))
+                st = GR_UNABLE;
+            for (v = 0; v < nvars; v++)
+                te[v] = lo[nvars + v];
+            fmpz_mpoly_zero(mono, mctx);
+            fmpz_mpoly_push_term_ui_ui(mono, 1, te, mctx);
+            if (!fmpz_mpoly_divides(d0, den, mono, mctx))
+                st = GR_UNABLE;
+
+            /* the radicand M N0 / D0, or M N0 D0 */
+            for (v = 0; v < nvars; v++)
+                te[v] = lo[3 * nvars + v];
+            fmpz_mpoly_zero(mono, mctx);
+            fmpz_mpoly_push_term_ui_ui(mono, 1, te, mctx);
+            fmpz_mpoly_mul(fmpz_mpoly_q_numref(y), n0, mono, mctx);
+            if (flip)
+            {
+                fmpz_mpoly_mul(fmpz_mpoly_q_numref(y), fmpz_mpoly_q_numref(y), d0, mctx);
+                fmpz_mpoly_one(fmpz_mpoly_q_denref(y), mctx);
+            }
+            else
+                fmpz_mpoly_set(fmpz_mpoly_q_denref(y), d0, mctx);
+
+            /* the factor m, or m / D0 */
+            for (v = 0; v < nvars; v++)
+                te[v] = FLINT_MAX(lo[2 * nvars + v], 0);
+            fmpz_mpoly_zero(fmpz_mpoly_q_numref(sc), mctx);
+            fmpz_mpoly_push_term_ui_ui(fmpz_mpoly_q_numref(sc), 1, te, mctx);
+            for (v = 0; v < nvars; v++)
+                te[v] = FLINT_MAX(-lo[2 * nvars + v], 0);
+            fmpz_mpoly_zero(fmpz_mpoly_q_denref(sc), mctx);
+            fmpz_mpoly_push_term_ui_ui(fmpz_mpoly_q_denref(sc), 1, te, mctx);
+            if (flip)
+                fmpz_mpoly_mul(fmpz_mpoly_q_denref(sc), fmpz_mpoly_q_denref(sc), d0, mctx);
+
+            if (st == GR_SUCCESS)
+            {
+                fmpz_mpoly_q_canonicalise(y, mctx);
+                fmpz_mpoly_q_canonicalise(sc, mctx);
+                _tca_set_flat(&Y, F, y, mctx, ctx);
+                _tca_set_flat(&S, F, sc, mctx, ctx);
+            }
+            fmpz_mpoly_q_clear(y, mctx);
+            fmpz_mpoly_q_clear(sc, mctx);
+            fmpz_mpoly_clear(mono, mctx);
+            fmpz_mpoly_clear(n0, mctx);
+            fmpz_mpoly_clear(d0, mctx);
+
+            /* (x, F, T and mctx are stale below: the root may extend or
+               restructure the tower) */
+            if (st == GR_SUCCESS)
+            {
+                _tca_sqrt_monomial_depth++;
+                st = _tca_root_ui(&Rt, &Y, 2, ctx);
+                _tca_sqrt_monomial_depth--;
+            }
+            if (st == GR_SUCCESS)
+                st = _tca_mul(&Rt, &Rt, &S, ctx);
+
+            /* the principal root: the sign agreeing with sqrt(x) */
+            lim = (st == GR_SUCCESS) ? FLINT_MAX(_tca_prec_limit(x_in, ctx), _tca_prec_limit(&Rt, ctx)) : 0;
+            for (prec = GR_TOWER_DEFAULT_PREC; st == GR_SUCCESS && prec < 2 * lim && sign == 0; prec *= 2)
+            {
+                if (tca_get_acb(zx, x_in, prec, ctx) != GR_SUCCESS || tca_get_acb(zc, &Rt, prec, ctx) != GR_SUCCESS)
+                    break;
+                acb_sqrt(zx, zx, prec);
+                if (!acb_is_finite(zx) || !acb_is_finite(zc))
+                    continue;
+                if (acb_overlaps(zx, zc))
+                {
+                    acb_neg(zc, zc);
+                    if (!acb_overlaps(zx, zc))
+                        sign = 1;
+                }
+                else
+                {
+                    acb_neg(zc, zc);
+                    if (acb_overlaps(zx, zc))
+                        sign = -1;
+                    else
+                        break;
+                }
+            }
+
+            if (st == GR_SUCCESS && sign != 0)
+                st = (sign > 0) ? _tca_set(res, &Rt, ctx) : gr_neg(res, &Rt, ctx);
+
+            _tca_clear(&Y, ctx);
+            _tca_clear(&S, ctx);
+            _tca_clear(&Rt, ctx);
+            acb_clear(zx);
+            acb_clear(zc);
+            flint_free(lo);
+            flint_free(te);
+
+            if (st == GR_SUCCESS && sign != 0)
+                return GR_SUCCESS;
+
+            /* (otherwise: the root of x as it is) */
+            x = _tca_flat_view((tca_struct *) x_in);
+            F = x->F;
+            T = F->T;
+        }
+        else
+        {
+            flint_free(lo);
+            flint_free(te);
+        }
+    }
+
     /* a square root of a flat element whose numerator and denominator
        are squares as polynomials (a square written out, (a + b)^2 =
        a^2 + 2 a b + b^2): the root up to sign, without searching the
@@ -623,7 +993,7 @@ _tca_root_ui(tca_t res, const tca_t x_in, ulong n, gr_ctx_t ctx)
             acb_init(zx);
             acb_init(zs);
             /* the principal root: the sign agreeing with sqrt(x) */
-            for (prec = GR_TOWER_DEFAULT_PREC; prec <= CA_CTX(ctx)->options[GR_TOWER_OPT_PREC_LIMIT] && sign == 0; prec *= 2)
+            for (prec = GR_TOWER_DEFAULT_PREC; prec < 2 * _tca_prec_limit(x, ctx) && sign == 0; prec *= 2)
             {
                 if (tca_get_acb(zx, x, prec, ctx) != GR_SUCCESS ||
                     gr_tower_flat_get_acb(zs, sq, prec, x->F) != GR_SUCCESS)
@@ -676,6 +1046,11 @@ _tca_root_ui(tca_t res, const tca_t x_in, ulong n, gr_ctx_t ctx)
        sqrt(y) = root_4(y)^2) */
     {
         slong d;
+        acb_t zx, za;
+        int have_zx = 0;
+
+        acb_init(zx);
+        acb_init(za);
         for (d = 0; d < T->num_gens; d++)
         {
             gr_tower_gen_struct * g = GR_TOWER_GEN(T, d);
@@ -691,6 +1066,21 @@ _tca_root_ui(tca_t res, const tca_t x_in, ulong n, gr_ctx_t ctx)
             x = _tca_flat_view(x);
             fmpz_mpoly_q_init(diff, F->mctx);
             gr_tower_flat_convert(diff, &g->arg.data, g->arg.mctx, F);
+            /* (the radicands are compared by their enclosures before
+               their difference is formed: a field with a history has
+               many roots, of fractions with other denominators, and the
+               difference of two fractions of a thousand terms each has
+               a numerator of a million, which was then evaluated to
+               find that it is not zero; 5 GB for an absolute value) */
+            if (have_zx == 0)
+                have_zx = (gr_tower_flat_get_acb(zx, &x->elem.flat.data, GR_TOWER_DEFAULT_PREC, F) == GR_SUCCESS &&
+                           acb_is_finite(zx)) ? 1 : -1;
+            if (have_zx == 1 && gr_tower_flat_get_acb(za, diff, GR_TOWER_DEFAULT_PREC, F) == GR_SUCCESS &&
+                    acb_is_finite(za) && !acb_overlaps(za, zx))
+            {
+                fmpz_mpoly_q_clear(diff, F->mctx);
+                continue;
+            }
             fmpz_mpoly_q_sub(diff, diff, &x->elem.flat.data, F->mctx);
             t = gr_tower_flat_num_is_zero(diff, F);
             fmpz_mpoly_q_clear(diff, F->mctx);
@@ -698,10 +1088,14 @@ _tca_root_ui(tca_t res, const tca_t x_in, ulong n, gr_ctx_t ctx)
             if (t == T_TRUE)
             {
                 ulong k = g->def_param / n;
+                acb_clear(zx);
+                acb_clear(za);
                 _tca_set_gen_d(res, F, gr_tower_gid_order(T, gid), ctx);
                 return (k == 1) ? GR_SUCCESS : gr_pow_ui(res, res, k, ctx);
             }
         }
+        acb_clear(zx);
+        acb_clear(za);
     }
 
     /* a negative real number whose enclosure does not have an exactly
@@ -715,10 +1109,37 @@ _tca_root_ui(tca_t res, const tca_t x_in, ulong n, gr_ctx_t ctx)
         acb_init(w);
         /* (the precision grows with the effort: otherwise the enclosure
            of the root straddles the cut at every precision) */
-        if (_tca_get_acb_impl(w, x, gr_tower_effort_scale(GR_TOWER_DEFAULT_PREC), ctx) == GR_SUCCESS &&
-            arb_is_negative(acb_realref(w)) && arb_contains_zero(acb_imagref(w)) && !arb_is_zero(acb_imagref(w)))
-            real_cut = (tca_is_real(x, ctx) == T_TRUE);
+        slong wp, wlimit = _tca_prec_limit(x, ctx);
+        /* (and with the size of x: the sign of -atan(1e-28)^2, written
+           with logarithms of Gaussian integers of 27 digits, is not
+           seen at the default precision) */
+        for (wp = gr_tower_effort_scale(GR_TOWER_DEFAULT_PREC); ; wp *= 2)
+        {
+            if (_tca_get_acb_impl(w, x, wp, ctx) != GR_SUCCESS)
+                break;
+            if (arb_is_negative(acb_realref(w)) && arb_contains_zero(acb_imagref(w)) && !arb_is_zero(acb_imagref(w)))
+            {
+                real_cut = (tca_is_real(x, ctx) == T_TRUE);
+                break;
+            }
+            if (!(arb_contains_zero(acb_realref(w)) && arb_contains_zero(acb_imagref(w))) || 2 * wp > wlimit)
+                break;
+        }
         acb_clear(w);
+    }
+
+    /* A denominator involving algebraic generators is one whose norm
+       was not worth computing (_flat_rationalize_top). The nested form
+       of x taken below would need its inverse in the field: the same
+       computation by a slower method (the square root of x^2 for
+       x = -2 log(28/3)/(atan(7) - sin(59 pi/62)) did not finish in two
+       minutes in the complex field). */
+    if (n == 2)
+    {
+        x = _tca_flat_view(x);
+        if (x->repr == CA_REPR_FLAT && _den_has_alg(x) &&
+            _tca_sqrt_through_den(res, x, ctx) == GR_SUCCESS)
+            return GR_SUCCESS;
     }
 
     /* (roots are adjoined to x's tower even when it is long, up to
@@ -802,7 +1223,10 @@ _tca_root_ui(tca_t res, const tca_t x_in, ulong n, gr_ctx_t ctx)
 
         /* exact search through quadratic steps first, then the lattice
            search for towers of moderate degree */
-        st = (n == 2) ? gr_tower_sqrt(r, xt, T) : GR_UNABLE;
+        /* (the sign of the root against z: for a negative real number
+           proved real, an enclosure that the square root of the
+           enclosure of x does not give) */
+        st = (n == 2) ? gr_tower_sqrt_enclosure(r, xt, z, T) : GR_UNABLE;
         if (st == GR_SUCCESS)
             found = 1;
         else if (st == GR_UNABLE && gr_tower_degree(T) <= GR_TOWER_OPTION(T, GR_TOWER_OPT_EXPRESS_DEGREE_LIMIT) &&

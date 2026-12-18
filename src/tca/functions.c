@@ -362,6 +362,14 @@ _tca_acosh_impl(tca_t res, const tca_t x, gr_ctx_t ctx)
 /* real and imaginary parts, argument, sign                              */
 /* -------------------------------------------------------------------- */
 
+/* In a real field, the arguments of the outermost operation are
+   elements of the field and hence real: no test is needed. (This is free
+   when all generators are real, where the enclosures have exactly zero
+   imaginary parts, but not for elements involving non-real generators,
+   where the test is conj(x) = x and may adjoin the conjugates of
+   generators.) */
+#define ARG_REAL(ctx) ((tca_ctx_field_flags(ctx) & TCA_REAL) && _tca_outermost(ctx))
+
 static int
 _tca_re_impl(tca_t res, const tca_t x, gr_ctx_t ctx)
 {
@@ -393,10 +401,15 @@ static int
 _tca_arg_impl(tca_t res, const tca_t x, gr_ctx_t ctx)
 {
     /* arg(x) = im(log(x)) for x != 0; arg(0) = 0 */
-    truth_t z = gr_is_zero(x, ctx);
+    truth_t z;
     gr_ptr t;
-    int status;
+    int status, sign;
 
+    /* a real number: 0 or pi by its sign, without a logarithm */
+    if ((ARG_REAL(ctx) || tca_is_real(x, ctx) == T_TRUE) && _tca_real_sign_known_locked(&sign, x, ctx) == GR_SUCCESS)
+        return (sign >= 0) ? gr_zero(res, ctx) : gr_pi(res, ctx);
+
+    z = gr_is_zero(x, ctx);
     if (z == T_TRUE)
         return gr_zero(res, ctx);
     if (z == T_UNKNOWN)
@@ -414,10 +427,17 @@ static int
 _tca_sgn_impl(tca_t res, const tca_t x, gr_ctx_t ctx)
 {
     /* x / |x| */
-    truth_t z = gr_is_zero(x, ctx);
+    truth_t z;
     gr_ptr t;
-    int status;
+    int status, sign;
 
+    /* a real number: its sign, decided by an enclosure (or the zero
+       test), without the square root of x^2 and the division by it,
+       an inversion in the field of x */
+    if ((ARG_REAL(ctx) || tca_is_real(x, ctx) == T_TRUE) && _tca_real_sign_known_locked(&sign, x, ctx) == GR_SUCCESS)
+        return gr_set_si(res, sign, ctx);
+
+    z = gr_is_zero(x, ctx);
     if (z == T_TRUE)
         return gr_zero(res, ctx);
     if (z == T_UNKNOWN)
@@ -436,20 +456,32 @@ _tca_sgn_impl(tca_t res, const tca_t x, gr_ctx_t ctx)
 /* -------------------------------------------------------------------- */
 
 /*
-    Whether x is real: its enclosure has an exactly zero imaginary part
-    (which is the case for elements of real generators), or x equals its
-    conjugate.
+    Whether x is real: x is fixed by the conjugation map of its tower
+    (when conjugation is a map of exponents there: no enclosure of x is
+    computed); or its enclosure has an exactly zero imaginary part (which
+    is the case for elements of real generators) or one which excludes
+    zero; or x equals its conjugate.
 */
 static truth_t
 _tca_is_real_impl(const tca_t x, gr_ctx_t ctx)
 {
     acb_t z;
     truth_t res = T_UNKNOWN;
+    slong prec, lim;
     gr_ptr c;
 
+    if (_tca_fixed_by_conj_map(x, ctx))
+        return T_TRUE;
+
+    /* (an imaginary part which contains zero at 64 bits is evaluated
+       again up to the precision the shape of x calls for: an imaginary
+       part 10^-19 is then seen, without the conjugate) */
     acb_init(z);
-    if (tca_get_acb(z, x, CA_CHECK_PREC, ctx) == GR_SUCCESS)
+    lim = _tca_prec_limit(x, ctx);
+    for (prec = CA_CHECK_PREC; prec < 2 * lim && res == T_UNKNOWN; prec *= 2)
     {
+        if (tca_get_acb(z, x, prec, ctx) != GR_SUCCESS)
+            break;
         if (arb_is_zero(acb_imagref(z)))
             res = T_TRUE;
         else if (!arb_contains_zero(acb_imagref(z)))
@@ -472,21 +504,31 @@ _tca_is_real_impl(const tca_t x, gr_ctx_t ctx)
     known to be real, GR_UNABLE if the sign cannot be decided.
 */
 static int
-_tca_real_sign_impl(int * sign, const tca_t x, gr_ctx_t ctx)
+_tca_real_sign_impl2(int * sign, const tca_t x, int known_real, gr_ctx_t ctx)
 {
     truth_t z;
     acb_t v;
-    slong prec;
+    slong prec, lim;
     int status = GR_UNABLE, tested = 0, unknown = 0;
 
-    z = tca_is_real(x, ctx);
-    if (z != T_TRUE)
-        return (z == T_FALSE) ? GR_DOMAIN : GR_UNABLE;
+    /* (known_real: x is real by construction or was tested by the
+       caller, which saves repeating the test for x - n, x - n - 1, ...) */
+    if (!known_real)
+    {
+        z = tca_is_real(x, ctx);
+        if (z != T_TRUE)
+            return (z == T_FALSE) ? GR_DOMAIN : GR_UNABLE;
+    }
 
     /* numerically first (an exact zero test can be far more expensive
        than a few more bits), the exact test only when the enclosures
-       keep containing zero */
+       keep containing zero up to the precision which the shape of x
+       calls for (_tca_prec_limit: 128 bits for a small element, which
+       is then zero in all likelihood; thousands for a dense polynomial
+       with coefficients of a thousand bits, whose terms cancel that
+       far for structural reasons) */
     acb_init(v);
+    lim = _tca_prec_limit(x, ctx);
     /* (up to the numeric precision limit when the exact test is
        undecided; a provably nonzero x is separated eventually, with a
        generous safety cap) */
@@ -506,7 +548,13 @@ _tca_real_sign_impl(int * sign, const tca_t x, gr_ctx_t ctx)
             status = GR_SUCCESS;
             break;
         }
-        if (prec >= 8 * CA_CHECK_PREC && !tested)
+        if (arb_is_zero(acb_realref(v)))
+        {
+            *sign = 0;
+            status = GR_SUCCESS;
+            break;
+        }
+        if (prec >= lim && !tested)
         {
             tested = 1;
             z = gr_is_zero(x, ctx);
@@ -531,39 +579,260 @@ _tca_real_sign_impl(int * sign, const tca_t x, gr_ctx_t ctx)
 }
 
 static int
+_tca_real_sign_impl(int * sign, const tca_t x, gr_ctx_t ctx)
+{
+    return _tca_real_sign_impl2(sign, x, 0, ctx);
+}
+
+static int _tca_cmp_parts_numeric(int * res, const tca_t x, const tca_t y, int part, int abs, gr_ctx_t ctx);
+
+static int
 _tca_cmp_impl(int * res, const tca_t x, const tca_t y, gr_ctx_t ctx)
 {
     gr_ptr d;
     int status;
 
+    int real = ARG_REAL(ctx) || (tca_is_real(x, ctx) == T_TRUE && tca_is_real(y, ctx) == T_TRUE);
+
     /* two real numbers whose enclosures are disjoint: ordered without
        forming x - y (which merges their towers) */
-    if (tca_is_real(x, ctx) == T_TRUE && tca_is_real(y, ctx) == T_TRUE)
+    if (real)
     {
-        acb_t a, b;
-        slong prec;
-        int done = 0;
-        acb_init(a);
-        acb_init(b);
-        for (prec = CA_CHECK_PREC; prec <= tca_ctx_get_option(ctx, GR_TOWER_OPT_PREC_LIMIT) && !done; prec *= 2)
-        {
-            if (tca_get_acb(a, x, prec, ctx) != GR_SUCCESS || tca_get_acb(b, y, prec, ctx) != GR_SUCCESS)
-                break;
-            if (arb_lt(acb_realref(a), acb_realref(b)))
-                *res = -1, done = 1;
-            else if (arb_gt(acb_realref(a), acb_realref(b)))
-                *res = 1, done = 1;
-        }
-        acb_clear(a);
-        acb_clear(b);
-        if (done)
+        if (_tca_cmp_parts_numeric(res, x, y, 0, 0, ctx))
             return GR_SUCCESS;
     }
 
     GR_TMP_INIT(d, ctx);
     status = gr_sub(d, x, y, ctx);
     if (status == GR_SUCCESS)
-        status = _tca_real_sign_locked(res, d, ctx);
+        status = real ? _tca_real_sign_known_locked(res, d, ctx) : _tca_real_sign_locked(res, d, ctx);
+    GR_TMP_CLEAR(d, ctx);
+    return status;
+}
+
+/* -------------------------------------------------------------------- */
+/* signs and comparisons of real and imaginary parts, absolute values    */
+/* -------------------------------------------------------------------- */
+
+/*
+    The sign of Re(x) (part = 0) or of Im(x) (part = 1), in the order:
+
+    1. the conjugation map of the tower of x (no enclosure): x fixed by
+       it is real, x mapped to -x is purely imaginary, so that one of
+       the two parts is zero and the other is x or x / i;
+    2. enclosures of x, up to the precision which the shape of x calls
+       for: the part is positive, negative, or exactly zero (elements of
+       real generators have imaginary parts which are exactly zero);
+    3. the part itself, x + conj(x) or (x - conj(x)) / i (real by
+       construction), whose sign is that of a real number: enclosures
+       again, then the zero test.
+
+    Only the last step computes a conjugate.
+*/
+static int
+_tca_part_sign_impl(int * sign, const tca_t x, int part, gr_ctx_t ctx)
+{
+    acb_t v;
+    slong prec, lim;
+    gr_ptr t, c;
+    int status, m, done = 0;
+
+    if (ARG_REAL(ctx))
+    {
+        if (part)
+        {
+            *sign = 0;
+            return GR_SUCCESS;
+        }
+        return _tca_real_sign_known_locked(sign, x, ctx);
+    }
+
+    m = _tca_conj_map_sign(x, ctx);
+    if (m == (part ? 1 : -1))
+    {
+        /* Im(x) = 0 for a real x, Re(x) = 0 for a purely imaginary one */
+        *sign = 0;
+        return GR_SUCCESS;
+    }
+    if (m == 1)
+        return _tca_real_sign_known_locked(sign, x, ctx);
+    if (m == -1)
+    {
+        /* Im(x) = x / i, a real number */
+        GR_TMP_INIT(t, ctx);
+        status = _tca_div_i(t, x, ctx);
+        if (status == GR_SUCCESS)
+            status = _tca_real_sign_known_locked(sign, t, ctx);
+        GR_TMP_CLEAR(t, ctx);
+        return status;
+    }
+
+    acb_init(v);
+    lim = _tca_prec_limit(x, ctx);
+    for (prec = CA_CHECK_PREC; prec < 2 * lim && !done; prec *= 2)
+    {
+        const arb_struct * b;
+        if (tca_get_acb(v, x, prec, ctx) != GR_SUCCESS)
+            break;
+        b = part ? acb_imagref(v) : acb_realref(v);
+        if (arb_is_positive(b))
+            *sign = 1, done = 1;
+        else if (arb_is_negative(b))
+            *sign = -1, done = 1;
+        else if (arb_is_zero(b))
+            *sign = 0, done = 1;
+    }
+    acb_clear(v);
+    if (done)
+        return GR_SUCCESS;
+
+    GR_TMP_INIT2(t, c, ctx);
+    status = gr_conj(c, x, ctx);
+    if (status == GR_SUCCESS)
+    {
+        if (part)
+        {
+            status = gr_sub(t, x, c, ctx);
+            status |= _tca_div_i(t, t, ctx);
+        }
+        else
+            status = gr_add(t, x, c, ctx);
+    }
+    if (status == GR_SUCCESS)
+        status = _tca_real_sign_known_locked(sign, t, ctx);
+    GR_TMP_CLEAR2(t, c, ctx);
+    return status;
+}
+
+/*
+    The numerical stage of the comparisons: the order of the parts of x
+    and y (part: 0 real, 1 imaginary, 2 the absolute value of the
+    number; with abs, of the absolute values of the parts), from
+    enclosures of x and y each in its own tower, up to the larger of
+    their precision limits (1024 bits at most). Returns 1 (with *res
+    set) if they decide;
+    *res = 0 is decided only when both sides are exactly zero. Forming
+    x - y, which the exact comparison needs, merges the towers of x and
+    y: two roots of a polynomial of degree 20 are ordered here without
+    their compositum.
+*/
+static int
+_tca_cmp_parts_numeric(int * res, const tca_t x, const tca_t y, int part, int abs, gr_ctx_t ctx)
+{
+    acb_t a, b;
+    arb_t u, v;
+    slong prec, lim;
+    int done = 0;
+
+    acb_init(a);
+    acb_init(b);
+    arb_init(u);
+    arb_init(v);
+    /* (four times the option at most: the exact comparison which
+       follows evaluates the difference at the same precisions) */
+    lim = FLINT_MAX(_tca_prec_limit(x, ctx), _tca_prec_limit(y, ctx));
+    lim = FLINT_MIN(lim, 4 * tca_ctx_get_option(ctx, GR_TOWER_OPT_PREC_LIMIT));
+    for (prec = CA_CHECK_PREC; prec < 2 * lim && !done; prec *= 2)
+    {
+        if (tca_get_acb(a, x, prec, ctx) != GR_SUCCESS || tca_get_acb(b, y, prec, ctx) != GR_SUCCESS)
+            break;
+        if (part == 2)
+        {
+            acb_abs(u, a, prec);
+            acb_abs(v, b, prec);
+        }
+        else
+        {
+            arb_set(u, part ? acb_imagref(a) : acb_realref(a));
+            arb_set(v, part ? acb_imagref(b) : acb_realref(b));
+            if (abs)
+            {
+                arb_abs(u, u);
+                arb_abs(v, v);
+            }
+        }
+        if (arb_lt(u, v))
+            *res = -1, done = 1;
+        else if (arb_gt(u, v))
+            *res = 1, done = 1;
+        else if (arb_is_zero(u) && arb_is_zero(v))
+            *res = 0, done = 1;
+    }
+    acb_clear(a);
+    acb_clear(b);
+    arb_clear(u);
+    arb_clear(v);
+    return done;
+}
+
+/* Re(x) against Re(y), or Im(x) against Im(y): by enclosures, else the
+   sign of the part of x - y (one difference and at most one conjugate,
+   rather than two conjugates, two parts and their difference) */
+static int
+_tca_cmp_part_impl(int * res, const tca_t x, const tca_t y, int part, gr_ctx_t ctx)
+{
+    gr_ptr d;
+    int status;
+
+    if (ARG_REAL(ctx))
+    {
+        if (part)
+        {
+            *res = 0;
+            return GR_SUCCESS;
+        }
+        return _tca_cmp_impl(res, x, y, ctx);
+    }
+
+    if (_tca_cmp_parts_numeric(res, x, y, part, 0, ctx))
+        return GR_SUCCESS;
+
+    GR_TMP_INIT(d, ctx);
+    status = gr_sub(d, x, y, ctx);
+    if (status == GR_SUCCESS)
+        status = _tca_part_sign_impl(res, d, part, ctx);
+    GR_TMP_CLEAR(d, ctx);
+    return status;
+}
+
+/* |Re(x)| against |Re(y)|, or |Im(x)| against |Im(y)|: by enclosures;
+   else, with the signs s and t of the two parts (each of which an
+   enclosure usually decides), the sign of the part of s x - t y; a part
+   which is zero is the smaller one unless both are */
+static int
+_tca_cmpabs_part_impl(int * res, const tca_t x, const tca_t y, int part, gr_ctx_t ctx)
+{
+    gr_ptr d;
+    int status, sx, sy;
+
+    if (ARG_REAL(ctx) && part)
+    {
+        *res = 0;
+        return GR_SUCCESS;
+    }
+
+    if (_tca_cmp_parts_numeric(res, x, y, part, 1, ctx))
+        return GR_SUCCESS;
+
+    status = _tca_part_sign_impl(&sx, x, part, ctx);
+    if (status == GR_SUCCESS)
+        status = _tca_part_sign_impl(&sy, y, part, ctx);
+    if (status != GR_SUCCESS)
+        return status;
+
+    if (sx == 0 || sy == 0)
+    {
+        *res = (sx != 0) - (sy != 0);
+        return GR_SUCCESS;
+    }
+
+    GR_TMP_INIT(d, ctx);
+    status = (sx == sy) ? gr_sub(d, x, y, ctx) : gr_add(d, x, y, ctx);
+    if (status == GR_SUCCESS)
+        status = _tca_part_sign_impl(res, d, part, ctx);
+    /* (s x - t y = s (x -+ y)) */
+    if (status == GR_SUCCESS && sx < 0)
+        *res = -*res;
     GR_TMP_CLEAR(d, ctx);
     return status;
 }
@@ -572,30 +841,30 @@ _tca_cmp_impl(int * res, const tca_t x, const tca_t y, gr_ctx_t ctx)
 static int
 _tca_csgn_impl(tca_t res, const tca_t x, gr_ctx_t ctx)
 {
-    gr_ptr t;
     int status, sign = 0;
-    GR_TMP_INIT(t, ctx);
-    status = tca_re(t, x, ctx);
-    if (status == GR_SUCCESS)
-        status = _tca_real_sign_locked(&sign, t, ctx);
+    status = _tca_part_sign_impl(&sign, x, 0, ctx);
     if (status == GR_SUCCESS && sign == 0)
-    {
-        status = tca_im(t, x, ctx);
-        if (status == GR_SUCCESS)
-            status = _tca_real_sign_locked(&sign, t, ctx);
-    }
+        status = _tca_part_sign_impl(&sign, x, 1, ctx);
     if (status == GR_SUCCESS)
         status = gr_set_si(res, sign, ctx);
-    GR_TMP_CLEAR(t, ctx);
     return status;
 }
 
-/* the sign of |x| - |y| = sign of x conj(x) - y conj(y) */
+/* |x| against |y|: by enclosures of the two absolute values; for two
+   real numbers, the sign of s x - t y with the signs s and t of x and
+   y; in general the sign of x conj(x) - y conj(y) */
 static int
 _tca_cmpabs_impl(int * res, const tca_t x, const tca_t y, gr_ctx_t ctx)
 {
     gr_ptr d, t;
     int status;
+
+    if (_tca_cmp_parts_numeric(res, x, y, 2, 0, ctx))
+        return GR_SUCCESS;
+
+    if (ARG_REAL(ctx) || (_tca_fixed_by_conj_map(x, ctx) && _tca_fixed_by_conj_map(y, ctx)))
+        return _tca_cmpabs_part_impl(res, x, y, 0, ctx);
+
     GR_TMP_INIT2(d, t, ctx);
     status = gr_conj(d, x, ctx);
     status |= gr_mul(d, d, x, ctx);
@@ -603,195 +872,222 @@ _tca_cmpabs_impl(int * res, const tca_t x, const tca_t y, gr_ctx_t ctx)
     status |= gr_mul(t, t, y, ctx);
     status |= gr_sub(d, d, t, ctx);
     if (status == GR_SUCCESS)
-        status = _tca_real_sign_locked(res, d, ctx);
+        status = _tca_real_sign_known_locked(res, d, ctx);
     GR_TMP_CLEAR2(d, t, ctx);
     return status;
 }
 
 /*
-    floor(x) for real x: the candidate n = floor(midpoint) is verified by
-    the exact sign of x - n and x - (n + 1).
-*/
-static int _tca_floor_real(tca_t res, const tca_t x, gr_ctx_t ctx);
+    The rounding functions: floor, ceiling, truncation and the nearest
+    integer (ties to even) of Re(x). They act on the real part, as for
+    qqbar and acb, and nothing here asks whether x is real or computes
+    Re(x) as an element.
 
-/* the real part of x when x is not known to be real (the rounding
-   functions act on the real part, as for qqbar and acb) */
-static int
-_tca_real_part(tca_t res, int * is_real, const tca_t x, gr_ctx_t ctx)
+    One enclosure of x gives the answer when the enclosure of Re(x)
+    contains no point where the function jumps (an integer; a
+    half-integer for the nearest integer): the function is then constant
+    on it. Otherwise the precision is raised up to the precision limit
+    of x, and if a jump b is still inside (and only one), the sign of
+    Re(x - b) decides, exactly (_tca_part_sign_impl: an enclosure of
+    x - b, then x - b + conj(x - b)). That happens when Re(x) is an
+    integer or a half-integer, or closer to one than the precision limit
+    resolves.
+*/
+#define TCA_ROUND_FLOOR 0
+#define TCA_ROUND_CEIL 1
+#define TCA_ROUND_TRUNC 2
+#define TCA_ROUND_NINT 3
+
+/* r = the rounding of a for the mode (floor(a + 1/2) for the nearest
+   integer: ties are not seen here) */
+static void
+_arf_round_mode(fmpz_t r, const arf_t a, int mode)
 {
-    int status = GR_SUCCESS;
-    *is_real = (tca_is_real(x, ctx) == T_TRUE);
-    if (!*is_real)
+    arf_t t;
+    arf_init(t);
+    if (mode == TCA_ROUND_NINT)
     {
-        status = tca_re(res, x, ctx);
-        if (status == GR_SUCCESS && tca_is_real(res, ctx) != T_TRUE)
-            status = GR_UNABLE;
+        arf_set_d(t, 0.5);
+        arf_add(t, a, t, ARF_PREC_EXACT, ARF_RND_DOWN);
+        arf_floor(t, t);
     }
+    else if (mode == TCA_ROUND_CEIL || (mode == TCA_ROUND_TRUNC && arf_sgn(a) < 0))
+        arf_ceil(t, a);
+    else
+        arf_floor(t, a);
+    arf_get_fmpz(r, t, ARF_RND_DOWN);
+    arf_clear(t);
+}
+
+static int
+_tca_round_impl(tca_t res, const tca_t x, int mode, gr_ctx_t ctx)
+{
+    acb_t v;
+    arf_t lo, hi;
+    fmpz_t n, m;
+    slong prec, lim;
+    int status = GR_UNABLE, boundary = 0;
+
+    acb_init(v);
+    arf_init(lo);
+    arf_init(hi);
+    fmpz_init(n);
+    fmpz_init(m);
+
+    lim = _tca_prec_limit(x, ctx);
+
+    /* (enclosures which contain several jumps are refined beyond the
+       precision limit, which is an estimate) */
+    for (prec = CA_CHECK_PREC; !boundary && GR_TOWER_WITHIN_N(prec, tca_ctx_get_option(ctx, GR_TOWER_OPT_CERTIFY_PREC_LIMIT) * 4); prec *= 2)
+    {
+        const arb_struct * b;
+
+        if (tca_get_acb(v, x, prec, ctx) != GR_SUCCESS)
+            break;
+        b = acb_realref(v);
+        if (!arb_is_finite(b))
+            continue;
+        if (arf_cmpabs_2exp_si(arb_midref(b), gr_tower_effort_scale(10000)) > 0 ||
+            mag_cmp_2exp_si(arb_radref(b), gr_tower_effort_scale(10000)) > 0)
+        {
+            _gr_tower_hit();    /* (a size limit of x) */
+            break;
+        }
+
+        arb_get_lbound_arf(lo, b, prec);
+        arb_get_ubound_arf(hi, b, prec);
+
+        if (mode == TCA_ROUND_TRUNC && arf_sgn(lo) < 0 && arf_sgn(hi) > 0)
+        {
+            /* an enclosure around zero: zero if within (-1, 1) */
+            if (arf_cmpabs_2exp_si(lo, 0) < 0 && arf_cmpabs_2exp_si(hi, 0) < 0)
+            {
+                status = gr_zero(res, ctx);
+                break;
+            }
+            continue;
+        }
+
+        _arf_round_mode(n, lo, mode);
+        _arf_round_mode(m, hi, mode);
+
+        if (fmpz_equal(n, m))
+        {
+            /* the nearest integer of a lower bound n - 1/2 was rounded
+               up, and a tie is rounded to even: the jump is at this end
+               of the enclosure */
+            if (mode == TCA_ROUND_NINT)
+            {
+                arf_t h;
+                int tie;
+                arf_init(h);
+                arf_set_d(h, 0.5);
+                arf_add(h, lo, h, ARF_PREC_EXACT, ARF_RND_DOWN);
+                tie = arf_is_int(h);
+                arf_clear(h);
+                if (tie)
+                {
+                    if (arb_is_exact(b))
+                    {
+                        if (fmpz_is_odd(n))
+                            fmpz_sub_ui(n, n, 1);
+                        status = gr_set_fmpz(res, n, ctx);
+                        break;
+                    }
+                    boundary = (prec >= lim);
+                    continue;
+                }
+            }
+
+            status = gr_set_fmpz(res, n, ctx);
+            break;
+        }
+
+        /* one jump inside (the values on its two sides are m - 1 and
+           m), and the precision limit of x reached: the exact test */
+        fmpz_sub(n, m, n);
+        boundary = fmpz_is_one(n) && (prec >= lim);
+    }
+
+    if (status != GR_SUCCESS && boundary)
+    {
+        gr_ptr t;
+        fmpq_t q;
+        int s, up = (mode == TCA_ROUND_CEIL) || (mode == TCA_ROUND_TRUNC && fmpz_sgn(m) <= 0);
+
+        /* the values on the two sides of the jump are m - 1 and m; the
+           jump is at m - 1 when the function is continuous from the left
+           there (the ceiling), at m when from the right (the floor), and
+           at m - 1/2 for the nearest integer */
+        GR_TMP_INIT(t, ctx);
+        fmpq_init(q);
+        fmpz_set(fmpq_numref(q), m);
+        if (up)
+            fmpz_sub_ui(fmpq_numref(q), fmpq_numref(q), 1);
+        if (mode == TCA_ROUND_NINT)
+        {
+            /* m - 1/2 */
+            fmpz_mul_2exp(fmpq_numref(q), fmpq_numref(q), 1);
+            fmpz_sub_ui(fmpq_numref(q), fmpq_numref(q), 1);
+            fmpz_set_ui(fmpq_denref(q), 2);
+        }
+
+        status = gr_sub_fmpq(t, x, q, ctx);
+        if (status == GR_SUCCESS)
+            status = _tca_part_sign_impl(&s, t, 0, ctx);
+        if (status == GR_SUCCESS)
+        {
+            if (s > 0)
+                fmpz_set(n, m);
+            else if (s < 0)
+                fmpz_sub_ui(n, m, 1);
+            else if (mode == TCA_ROUND_NINT)
+            {
+                /* a tie: the even one of m - 1 and m */
+                fmpz_set(n, m);
+                if (fmpz_is_odd(n))
+                    fmpz_sub_ui(n, n, 1);
+            }
+            else
+                fmpz_set(n, fmpq_numref(q));    /* Re(x) is this integer */
+
+            status = gr_set_fmpz(res, n, ctx);
+        }
+
+        fmpq_clear(q);
+        GR_TMP_CLEAR(t, ctx);
+    }
+
+    acb_clear(v);
+    arf_clear(lo);
+    arf_clear(hi);
+    fmpz_clear(n);
+    fmpz_clear(m);
     return status;
 }
 
 static int
 _tca_floor_impl(tca_t res, const tca_t x, gr_ctx_t ctx)
 {
-    gr_ptr t;
-    int status, real;
-
-    GR_TMP_INIT(t, ctx);
-    status = _tca_real_part(t, &real, x, ctx);
-    if (status == GR_SUCCESS)
-        status = _tca_floor_real(res, real ? x : t, ctx);
-    GR_TMP_CLEAR(t, ctx);
-    return status;
+    return _tca_round_impl(res, x, TCA_ROUND_FLOOR, ctx);
 }
 
 static int
-_tca_floor_real(tca_t res, const tca_t x, gr_ctx_t ctx)
+_tca_ceil_impl(tca_t res, const tca_t x, gr_ctx_t ctx)
 {
-    acb_t v;
-    fmpz_t n;
-    gr_ptr t;
-    slong prec;
-    int status = GR_UNABLE, s;
-
-    acb_init(v);
-    fmpz_init(n);
-    GR_TMP_INIT(t, ctx);
-
-    for (prec = CA_CHECK_PREC; GR_TOWER_WITHIN_N(prec, tca_ctx_get_option(ctx, GR_TOWER_OPT_CERTIFY_PREC_LIMIT) * 4); prec *= 2)
-    {
-        arf_t m;
-        if (tca_get_acb(v, x, prec, ctx) != GR_SUCCESS)
-            break;
-        arf_init(m);
-        arf_floor(m, arb_midref(acb_realref(v)));
-        if (!arf_is_finite(m) || arf_cmpabs_2exp_si(m, gr_tower_effort_scale(10000)) > 0)
-        {
-            if (arf_is_finite(m))
-                _gr_tower_hit();    /* (a size limit of x) */
-            arf_clear(m);
-            break;
-        }
-        arf_get_fmpz(n, m, ARF_RND_FLOOR);
-        arf_clear(m);
-
-        /* n <= x < n + 1 ? */
-        status = gr_sub_fmpz(t, x, n, ctx);
-        if (status != GR_SUCCESS)
-            break;
-        status = _tca_real_sign_locked(&s, t, ctx);
-        if (status != GR_SUCCESS)
-            break;
-        if (s < 0)
-        {
-            status = GR_UNABLE;
-            continue;   /* try a better enclosure */
-        }
-        status = gr_sub_ui(t, t, 1, ctx);
-        if (status != GR_SUCCESS)
-            break;
-        status = _tca_real_sign_locked(&s, t, ctx);
-        if (status != GR_SUCCESS)
-            break;
-        if (s < 0)
-        {
-            status = gr_set_fmpz(res, n, ctx);
-            break;
-        }
-        status = GR_UNABLE;
-    }
-
-    acb_clear(v);
-    fmpz_clear(n);
-    GR_TMP_CLEAR(t, ctx);
-    return status;
+    return _tca_round_impl(res, x, TCA_ROUND_CEIL, ctx);
 }
 
 static int
-_tca_ceil_impl(tca_t res, const tca_t x_in, gr_ctx_t ctx)
+_tca_trunc_impl(tca_t res, const tca_t x, gr_ctx_t ctx)
 {
-    /* ceil(x) = -floor(-x) (of the real part) */
-    gr_ptr t;
-    int status, real;
-    GR_TMP_INIT(t, ctx);
-    status = _tca_real_part(t, &real, x_in, ctx);
-    if (status == GR_SUCCESS)
-    {
-        status = gr_neg(t, real ? x_in : t, ctx);
-        status |= _tca_floor_real(t, t, ctx);
-        status |= gr_neg(res, t, ctx);
-    }
-    GR_TMP_CLEAR(t, ctx);
-    return status;
+    return _tca_round_impl(res, x, TCA_ROUND_TRUNC, ctx);
 }
 
 static int
-_tca_trunc_impl(tca_t res, const tca_t x_in, gr_ctx_t ctx)
+_tca_nint_impl(tca_t res, const tca_t x, gr_ctx_t ctx)
 {
-    gr_ptr t;
-    int sign, status, real;
-    GR_TMP_INIT(t, ctx);
-    status = _tca_real_part(t, &real, x_in, ctx);
-    if (status == GR_SUCCESS)
-        status = _tca_real_sign_locked(&sign, real ? x_in : t, ctx);
-    if (status == GR_SUCCESS)
-    {
-        if (sign >= 0)
-            status = tca_floor(res, real ? x_in : t, ctx);
-        else
-            status = tca_ceil(res, real ? x_in : t, ctx);
-    }
-    GR_TMP_CLEAR(t, ctx);
-    return status;
-}
-
-static int _tca_nint_real(tca_t res, const tca_t x, gr_ctx_t ctx);
-
-static int
-_tca_nint_impl(tca_t res, const tca_t x_in, gr_ctx_t ctx)
-{
-    gr_ptr t;
-    int status, real;
-    GR_TMP_INIT(t, ctx);
-    status = _tca_real_part(t, &real, x_in, ctx);
-    if (status == GR_SUCCESS)
-        status = _tca_nint_real(res, real ? x_in : t, ctx);
-    GR_TMP_CLEAR(t, ctx);
-    return status;
-}
-
-static int
-_tca_nint_real(tca_t res, const tca_t x, gr_ctx_t ctx)
-{
-    /* floor(x + 1/2), rounding half to even */
-    gr_ptr t, u;
-    int status, sign;
-    fmpq_t half;
-
-    GR_TMP_INIT2(t, u, ctx);
-    fmpq_init(half);
-    fmpq_set_si(half, 1, 2);
-    status = gr_add_fmpq(t, x, half, ctx);
-    status |= tca_floor(u, t, ctx);
-    if (status == GR_SUCCESS)
-    {
-        /* exactly halfway? then round to even */
-        status = gr_sub(t, t, u, ctx);
-        status |= _tca_real_sign_locked(&sign, t, ctx);
-        if (status == GR_SUCCESS && sign == 0)
-        {
-            fmpz_t n;
-            fmpz_init(n);
-            status = gr_get_fmpz(n, u, ctx);
-            if (status == GR_SUCCESS && fmpz_is_odd(n))
-                status = gr_sub_ui(u, u, 1, ctx);
-            fmpz_clear(n);
-        }
-    }
-    if (status == GR_SUCCESS)
-        status = gr_set(res, u, ctx);
-    fmpq_clear(half);
-    GR_TMP_CLEAR2(t, u, ctx);
-    return status;
+    return _tca_round_impl(res, x, TCA_ROUND_NINT, ctx);
 }
 
 /* A double approximation of a real element: the nearest double to the
@@ -910,10 +1206,15 @@ _real_in_interval(gr_srcptr x, slong lo, slong hi, int strict, gr_ctx_t ctx)
 /* -------------------------------------------------------------------- */
 
 /* In a real field, whether x is real (then the real forms are used). */
+/* (experimental: with GR_TOWER_TRIG_EXPONENTIAL_REAL the real fields use
+   the forms of the complex field, through exp and log, and their
+   elements involve non-real generators) */
+#define EXPFORM(ctx) (tca_ctx_get_option(ctx, GR_TOWER_OPT_TRIG_FORM) == GR_TOWER_TRIG_EXPONENTIAL_REAL)
+
 static int
 _real_arg(gr_srcptr x, gr_ctx_t ctx)
 {
-    return (FLAGS(ctx) & TCA_REAL) && _tca_is_real_exact(x, ctx) == T_TRUE;
+    return (FLAGS(ctx) & TCA_REAL) && !EXPFORM(ctx) && _tca_is_real_exact(x, ctx) == T_TRUE;
 }
 
 /* Whether sin, cos and tan of x take the real forms: in a real field, or
@@ -1067,7 +1368,10 @@ _real_atan(gr_ptr res, gr_srcptr y, gr_ctx_t ctx)
     arb_init(t);
     arb_init(pi);
 
-    if (tca_get_acb(z, y, 128, ctx) == GR_SUCCESS)
+    /* (an enclosure which is not finite, y = tan(u) with u close to a
+       pole at this precision, gives no candidate: its midpoint is not a
+       number) */
+    if (tca_get_acb(z, y, 128, ctx) == GR_SUCCESS && arb_is_finite(acb_realref(z)))
     {
         arb_atan(t, acb_realref(z), 128);
         arb_const_pi(pi, 128);
@@ -1263,7 +1567,7 @@ int tca_asin(tca_t res, const tca_t x, gr_ctx_t ctx)
         if (REAL(ctx))
             status = _real_in_interval(x, -1, 1, 0, ctx);
         if (status == GR_SUCCESS)
-            status = (REAL(ctx) || _real_arg(x, ctx)) && (FLAGS(ctx) & TCA_REAL) ? _real_asin(res, x, ctx) : _tca_asin_impl(res, x, ctx);
+            status = (REAL(ctx) || _real_arg(x, ctx)) && (FLAGS(ctx) & TCA_REAL) && !EXPFORM(ctx) ? _real_asin(res, x, ctx) : _tca_asin_impl(res, x, ctx);
         if (status == GR_SUCCESS && REAL(ctx))
             status = _tca_realify_locked(res, ctx);
     }
@@ -1356,19 +1660,27 @@ int tca_arg(tca_t res, const tca_t x, gr_ctx_t ctx)
     return status;
 }
 
-int tca_re(tca_t res, const tca_t x, gr_ctx_t ctx) { LOCKED(_tca_re_impl(res, x, ctx)) }
-int tca_im(tca_t res, const tca_t x, gr_ctx_t ctx) { LOCKED(_tca_im_impl(res, x, ctx)) }
-int tca_sgn(tca_t res, const tca_t x, gr_ctx_t ctx) { LOCKED(_tca_sgn_impl(res, x, ctx)) }
-int tca_csgn(tca_t res, const tca_t x, gr_ctx_t ctx) { LOCKED(_tca_csgn_impl(res, x, ctx)) }
+int tca_re(tca_t res, const tca_t x, gr_ctx_t ctx) { LOCKED_RES(_tca_re_impl(res, x, ctx)) }
+int tca_im(tca_t res, const tca_t x, gr_ctx_t ctx) { LOCKED_RES(_tca_im_impl(res, x, ctx)) }
+int tca_sgn(tca_t res, const tca_t x, gr_ctx_t ctx) { LOCKED_RES(_tca_sgn_impl(res, x, ctx)) }
+int tca_csgn(tca_t res, const tca_t x, gr_ctx_t ctx) { LOCKED_RES(_tca_csgn_impl(res, x, ctx)) }
 int tca_cmpabs(int * res, const tca_t x, const tca_t y, gr_ctx_t ctx) { LOCKED(_tca_cmpabs_impl(res, x, y, ctx)) }
-int tca_floor(tca_t res, const tca_t x, gr_ctx_t ctx) { LOCKED(_tca_floor_impl(res, x, ctx)) }
-int tca_ceil(tca_t res, const tca_t x, gr_ctx_t ctx) { LOCKED(_tca_ceil_impl(res, x, ctx)) }
-int tca_trunc(tca_t res, const tca_t x, gr_ctx_t ctx) { LOCKED(_tca_trunc_impl(res, x, ctx)) }
-int tca_nint(tca_t res, const tca_t x, gr_ctx_t ctx) { LOCKED(_tca_nint_impl(res, x, ctx)) }
+int tca_sgn_re(int * res, const tca_t x, gr_ctx_t ctx) { LOCKED(_tca_part_sign_impl(res, x, 0, ctx)) }
+int tca_sgn_im(int * res, const tca_t x, gr_ctx_t ctx) { LOCKED(_tca_part_sign_impl(res, x, 1, ctx)) }
+int tca_cmp_re(int * res, const tca_t x, const tca_t y, gr_ctx_t ctx) { LOCKED(_tca_cmp_part_impl(res, x, y, 0, ctx)) }
+int tca_cmp_im(int * res, const tca_t x, const tca_t y, gr_ctx_t ctx) { LOCKED(_tca_cmp_part_impl(res, x, y, 1, ctx)) }
+int tca_cmpabs_re(int * res, const tca_t x, const tca_t y, gr_ctx_t ctx) { LOCKED(_tca_cmpabs_part_impl(res, x, y, 0, ctx)) }
+int tca_cmpabs_im(int * res, const tca_t x, const tca_t y, gr_ctx_t ctx) { LOCKED(_tca_cmpabs_part_impl(res, x, y, 1, ctx)) }
+int tca_floor(tca_t res, const tca_t x, gr_ctx_t ctx) { LOCKED_RES(_tca_floor_impl(res, x, ctx)) }
+int tca_ceil(tca_t res, const tca_t x, gr_ctx_t ctx) { LOCKED_RES(_tca_ceil_impl(res, x, ctx)) }
+int tca_trunc(tca_t res, const tca_t x, gr_ctx_t ctx) { LOCKED_RES(_tca_trunc_impl(res, x, ctx)) }
+int tca_nint(tca_t res, const tca_t x, gr_ctx_t ctx) { LOCKED_RES(_tca_nint_impl(res, x, ctx)) }
 truth_t tca_is_real(const tca_t x, gr_ctx_t ctx) { truth_t status; _tca_lock(ctx); CA_RETRY_BEGIN status = (FLAGS(ctx) & TCA_REAL) && _tca_outermost(ctx) ? T_TRUE : _tca_is_real_impl(x, ctx); CA_RETRY_END(status == T_UNKNOWN) _tca_unlock(ctx); return status; }
 /* the actual test, for the checks of a real context */
 truth_t _tca_is_real_exact(const tca_t x, gr_ctx_t ctx) { truth_t status; _tca_lock(ctx); status = _tca_is_real_impl(x, ctx); _tca_unlock(ctx); return status; }
 int _tca_real_sign_locked(int * sign, const tca_t x, gr_ctx_t ctx) { LOCKED(_tca_real_sign_impl(sign, x, ctx)) }
+/* (x known to be real) */
+int _tca_real_sign_known_locked(int * sign, const tca_t x, gr_ctx_t ctx) { LOCKED(_tca_real_sign_impl2(sign, x, 1, ctx)) }
 int tca_cmp(int * res, const tca_t x, const tca_t y, gr_ctx_t ctx) { LOCKED(_tca_cmp_impl(res, x, y, ctx)) }
 int tca_get_d(double * res, const tca_t x, gr_ctx_t ctx) { LOCKED(_tca_get_d_impl(res, x, ctx)) }
 
@@ -1397,40 +1709,21 @@ _tca_real_sign_fast(int * sgn, gr_srcptr x, gr_ctx_t ctx)
     return status;
 }
 
-/* the sign of Re(x) - c (c = NULL: 0), likewise */
+/* the sign of Re(x) - c (c = NULL: 0): that of the real part of x - c */
 int
 _tca_re_cmp(int * sgn, gr_srcptr x, const fmpq_t c, gr_ctx_t ctx)
 {
-    acb_t z;
-    arb_t d;
+    gr_ptr t;
     int status;
 
-    acb_init(z);
-    arb_init(d);
-    status = tca_get_acb(z, x, CA_CHECK_PREC, ctx);
+    if (c == NULL || fmpq_is_zero(c))
+        return tca_sgn_re(sgn, x, ctx);
+
+    GR_TMP_INIT(t, ctx);
+    status = gr_sub_fmpq(t, x, c, ctx);
     if (status == GR_SUCCESS)
-    {
-        if (c != NULL)
-            arb_set_fmpq(d, c, CA_CHECK_PREC);
-        arb_sub(d, acb_realref(z), d, CA_CHECK_PREC);
-    }
-    if (status == GR_SUCCESS && arb_is_positive(d))
-        *sgn = 1;
-    else if (status == GR_SUCCESS && arb_is_negative(d))
-        *sgn = -1;
-    else
-    {
-        gr_ptr t;
-        GR_TMP_INIT(t, ctx);
-        status = gr_re(t, x, ctx);
-        if (c != NULL)
-            status |= gr_sub_fmpq(t, t, c, ctx);
-        if (status == GR_SUCCESS)
-            status = _tca_real_sign_locked(sgn, t, ctx);
-        GR_TMP_CLEAR(t, ctx);
-    }
-    acb_clear(z);
-    arb_clear(d);
+        status = tca_sgn_re(sgn, t, ctx);
+    GR_TMP_CLEAR(t, ctx);
     return status;
 }
 
@@ -1438,14 +1731,7 @@ _tca_re_cmp(int * sgn, gr_srcptr x, const fmpq_t c, gr_ctx_t ctx)
 int
 _tca_im_sign(int * sgn, gr_srcptr x, gr_ctx_t ctx)
 {
-    gr_ptr t;
-    int status;
-    GR_TMP_INIT(t, ctx);
-    status = gr_im(t, x, ctx);
-    if (status == GR_SUCCESS)
-        status = _tca_real_sign_fast(sgn, t, ctx);
-    GR_TMP_CLEAR(t, ctx);
-    return status;
+    return tca_sgn_im(sgn, x, ctx);
 }
 
 /* The view restrictions on a result: in a real view, the result must be

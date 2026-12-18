@@ -206,6 +206,7 @@ _tca_gc_pass(tca_ctx_struct * L)
                 _tca_unref(L, r->value.F);
                 if (r->data != NULL)
                     r->data_clear(r->data, L);
+                _tca_rebase_clear_relation(r);
             }
         }
         if (j < L->num_rebases)
@@ -514,6 +515,10 @@ _tca_ctx_clear(gr_ctx_t ctx)
         }
     }
     flint_free(L->mod_pts);
+
+    for (i = 0; i < L->num_conj; i++)
+        _tca_clear(&L->conj_cache[i].img, ctx);
+    flint_free(L->conj_cache);
 
     for (i = 0; i < L->num_aliases; i++)
         fmpz_mpoly_q_clear(&L->aliases[i].data, L->aliases[i].mctx);
@@ -918,10 +923,17 @@ _tca_scratch_release(void)
     }
 }
 
-/* The flat view of an operand (under the lock): x itself, brought up to
-   date, when it is flat; otherwise a temporary flat copy, valid until
-   the outermost locked operation returns. The view is not to be written
-   to, and not to be kept beyond the operation. */
+/* The flat view of an operand (under the lock): x itself when it is
+   flat and up to date (its data in the current context of its tower,
+   its level computed for the current definition order); otherwise a
+   temporary flat copy, converted, valid until the outermost locked
+   operation returns. An operand is never written to: an element whose
+   tower was reordered or outgrew its context since it was computed
+   stays as it is stored, and is converted again by each operation that
+   reads it (as the polynomial arithmetic repacks the exponents of its
+   operands), which the catalog does not measure (36.4 s against 36.3 s).
+   The view is not to be written to, and not to be kept beyond the
+   operation. */
 tca_struct *
 _tca_flat_view(const tca_t x_in)
 {
@@ -930,8 +942,19 @@ _tca_flat_view(const tca_t x_in)
 
     if (x->repr == CA_REPR_FLAT)
     {
-        _tca_update(x);
-        return x;
+        gr_tower_flat_ensure(x->F);
+        if (x->elem.flat.mctx == x->F->mctx && x->structure_version == x->F->T->structure_version)
+            return x;
+        v = _tca_scratch_alloc();
+        v->F = x->F;
+        v->reduced_version = x->reduced_version;
+        v->shallow = 1;
+        v->repr = CA_REPR_FLAT;
+        v->elem.flat.mctx = v->F->mctx;
+        fmpz_mpoly_q_init(&v->elem.flat.data, v->elem.flat.mctx);
+        gr_tower_flat_convert(&v->elem.flat.data, &x->elem.flat.data, x->elem.flat.mctx, v->F);
+        _tca_shrink(v);
+        return v;
     }
 
     /* (a shallow struct: the pool entry does not own a tower reference
@@ -965,6 +988,25 @@ _tca_flat_view(const tca_t x_in)
     }
     v->structure_version = v->F->T->structure_version;
     _tca_shrink(v);
+    return v;
+}
+
+/* A temporary copy of the flat view x (in the same pool), which may be
+   written to: for a reduced or converted form of an operand. */
+tca_struct *
+_tca_flat_view_copy(const tca_t x)
+{
+    tca_struct * v = _tca_scratch_alloc();
+
+    v->F = x->F;
+    v->level = x->level;
+    v->structure_version = x->structure_version;
+    v->reduced_version = x->reduced_version;
+    v->shallow = 1;
+    v->repr = CA_REPR_FLAT;
+    v->elem.flat.mctx = x->elem.flat.mctx;
+    fmpz_mpoly_q_init(&v->elem.flat.data, v->elem.flat.mctx);
+    fmpz_mpoly_q_set(&v->elem.flat.data, &x->elem.flat.data, v->elem.flat.mctx);
     return v;
 }
 
@@ -1021,7 +1063,7 @@ _tca_set(tca_t res, const tca_t x, gr_ctx_t ctx)
     }
     else
     {
-        _tca_update((tca_struct *) x);
+        x = _tca_flat_view(x);
         if (x->F == CA_CTX(ctx)->trivial)
         {
             /* (a flat view of a rational element) */
@@ -2171,15 +2213,15 @@ _gr_tower_involved_gens_closure(int * mark, gr_tower_t T)
 /* recursive mutex of the context                                       */
 /* -------------------------------------------------------------------- */
 
-#define LOCK_UNARY(pub, name) int pub(tca_t res, const tca_t x, gr_ctx_t ctx) { LOCKED(name(res, x, ctx)) }
+#define LOCK_UNARY(pub, name) int pub(tca_t res, const tca_t x, gr_ctx_t ctx) { LOCKED_RES(name(res, x, ctx)) }
 #define LOCK_PRED(name) static truth_t name##_locked(const tca_t x, gr_ctx_t ctx) { LOCKED_TRUTH(name(x, ctx)) }
 
 int tca_poly_mullow(tca_struct * res, const tca_struct * p1, slong len1, const tca_struct * p2, slong len2, slong n, gr_ctx_t ctx) { LOCKED(_tca_poly_mullow(res, p1, len1, p2, len2, n, ctx)) }
 int tca_mat_mul(gr_mat_t C, const gr_mat_t A, const gr_mat_t B, gr_ctx_t ctx) { LOCKED(_tca_mat_mul(C, A, B, ctx)) }
-int tca_mat_det(tca_t res, const gr_mat_t A, gr_ctx_t ctx) { LOCKED(_tca_mat_det(res, A, ctx)) }
+int tca_mat_det(tca_t res, const gr_mat_t A, gr_ctx_t ctx) { LOCKED_RES(_tca_mat_det(res, A, ctx)) }
 int tca_mat_nonsingular_solve(gr_mat_t X, const gr_mat_t A, const gr_mat_t B, gr_ctx_t ctx) { LOCKED(_tca_mat_nonsingular_solve(X, A, B, ctx)) }
 static void _tca_clear_locked(tca_t x, gr_ctx_t ctx) { LOCKED_V(_tca_clear(x, ctx)) }
-int tca_randtest(tca_t res, flint_rand_t state, gr_ctx_t ctx) { LOCKED(_tca_randtest(res, state, ctx)) }
+int tca_randtest(tca_t res, flint_rand_t state, gr_ctx_t ctx) { LOCKED_RES(_tca_randtest(res, state, ctx)) }
 int tca_write(gr_stream_t out, const tca_t x, gr_ctx_t ctx) { LOCKED(_tca_write(out, x, ctx)) }
 /* -------------------------------------------------------------------- */
 /* the real and algebraic subfields: operations whose result would     */
@@ -2198,7 +2240,8 @@ int tca_write(gr_stream_t out, const tca_t x, gr_ctx_t ctx) { LOCKED(_tca_write(
 static int
 _real_sign(int * sgn, const tca_t x, gr_ctx_t ctx)
 {
-    return _tca_real_sign_locked(sgn, x, ctx);
+    /* (an argument of the outermost operation of a real field) */
+    return _tca_real_sign_known_locked(sgn, x, ctx);
 }
 
 /* status of a result which must be real (set_other, roots) */
@@ -2305,6 +2348,7 @@ tca_root_ui(tca_t res, const tca_t x, ulong n, gr_ctx_t ctx)
     if (status == GR_SUCCESS)
         status = _tca_root_ui(res, x, n, ctx);
     CA_RETRY_END(status == GR_UNABLE)
+    CA_DENSE_RESULT(res);
     _tca_unlock(ctx);
     return status;
 }
@@ -2327,6 +2371,7 @@ tca_sqrt(tca_t res, const tca_t x, gr_ctx_t ctx)
     if (status == GR_SUCCESS)
         status = _tca_sqrt(res, x, ctx);
     CA_RETRY_END(status == GR_UNABLE)
+    CA_DENSE_RESULT(res);
     _tca_unlock(ctx);
     return status;
 }
@@ -2384,6 +2429,7 @@ tca_pow(tca_t res, const tca_t x, const tca_t y, gr_ctx_t ctx)
     if (status == GR_SUCCESS && !done)
         status = _tca_pow(res, x, y, ctx);
     CA_RETRY_END(status == GR_UNABLE)
+    CA_DENSE_RESULT(res);
     _tca_unlock(ctx);
     return status;
 }
@@ -2402,6 +2448,7 @@ tca_exp(tca_t res, const tca_t x, gr_ctx_t ctx)
     else
         status = _tca_exp(res, x, ctx);
     CA_RETRY_END(status == GR_UNABLE)
+    CA_DENSE_RESULT(res);
     _tca_unlock(ctx);
     return status;
 }
@@ -2431,6 +2478,7 @@ tca_log(tca_t res, const tca_t x, gr_ctx_t ctx)
             status = _tca_log(res, x, ctx);
     }
     CA_RETRY_END(status == GR_UNABLE)
+    CA_DENSE_RESULT(res);
     _tca_unlock(ctx);
     return status;
 }
@@ -2447,6 +2495,7 @@ tca_set_other(tca_t res, gr_srcptr x, gr_ctx_t x_ctx, gr_ctx_t ctx)
     if (status != GR_SUCCESS)
         GR_MUST_SUCCEED(_tca_zero(res, ctx));
     CA_RETRY_END(status == GR_UNABLE)
+    CA_DENSE_RESULT(res);
     _tca_unlock(ctx);
     return status;
 }
@@ -2486,6 +2535,13 @@ tca_poly_roots(gr_vec_t roots, fmpz_vec_t mult, const gr_poly_t poly, int flags,
         }
     }
     CA_RETRY_END(status == GR_UNABLE)
+    /* (the roots, results, take their dense forms where they apply) */
+    if (status == GR_SUCCESS)
+    {
+        slong i;
+        for (i = 0; i < roots->length; i++)
+            CA_DENSE_RESULT(gr_vec_entry_ptr(roots, i, ctx));
+    }
     _tca_unlock(ctx);
     return status;
 }
@@ -2998,6 +3054,12 @@ gr_method_tab_input _tca_methods_input[] =
     {GR_METHOD_IS_REAL,         (gr_funcptr) tca_is_real},
     {GR_METHOD_CMP,             (gr_funcptr) tca_cmp},
     {GR_METHOD_CMPABS,          (gr_funcptr) tca_cmpabs},
+    {GR_METHOD_CMP_RE,          (gr_funcptr) tca_cmp_re},
+    {GR_METHOD_CMP_IM,          (gr_funcptr) tca_cmp_im},
+    {GR_METHOD_CMPABS_RE,       (gr_funcptr) tca_cmpabs_re},
+    {GR_METHOD_CMPABS_IM,       (gr_funcptr) tca_cmpabs_im},
+    {GR_METHOD_SGN_RE,          (gr_funcptr) tca_sgn_re},
+    {GR_METHOD_SGN_IM,          (gr_funcptr) tca_sgn_im},
     {GR_METHOD_FLOOR,           (gr_funcptr) tca_floor},
     {GR_METHOD_CEIL,            (gr_funcptr) tca_ceil},
     {GR_METHOD_TRUNC,           (gr_funcptr) tca_trunc},

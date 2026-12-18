@@ -41,6 +41,7 @@ are of two kinds:
   - the costs of relation searches and rationalizations
     (`GR_TOWER_OPT_RELATION_COST_LIMIT`,
     `GR_TOWER_OPT_RATIONALIZE_LIMIT`,
+    `GR_TOWER_OPT_RATIONALIZE_TRANS_DEGREE_LIMIT`,
     `GR_TOWER_OPT_MODULAR_TERMS_LIMIT`,
     `GR_TOWER_OPT_ANNIHILATING_FLAT_LIMIT`);
   - the levels of the special relations

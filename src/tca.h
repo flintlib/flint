@@ -36,11 +36,14 @@ extern "C" {
 
 /*
     Elements of the tca fields. The fields may be read (they are
-    documented with the module) but not written: an element refers to
-    a tower shared with other elements, and its data is converted and
-    reduced lazily under the context's lock. The accessors below bring
-    an element up to date before exposing its data. The layout may
-    change between versions of FLINT.
+    documented with the module) but not written. An element refers to
+    a tower shared with other elements, which may change after the
+    element was computed; the operations do not write to their operands
+    (an operand whose tower changed is converted into temporary storage
+    by each operation that reads it), so that an element is changed
+    only by the operations of which it is the result. The accessor
+    tca_get_data is the exception: it brings the element it is given up
+    to date in place. The layout may change between versions of FLINT.
 */
 #define TCA_REPR_FLAT 0       /* elem.flat: fmpz_mpoly_q in the polynomial context elem.flat.mctx */
 #define TCA_REPR_RATIONAL 1   /* elem.q: a rational number (element of the trivial tower) */
@@ -228,6 +231,12 @@ int tca_csgn(tca_t res, const tca_t x, gr_ctx_t ctx);
 truth_t tca_is_real(const tca_t x, gr_ctx_t ctx);
 int tca_cmp(int * res, const tca_t x, const tca_t y, gr_ctx_t ctx);
 int tca_cmpabs(int * res, const tca_t x, const tca_t y, gr_ctx_t ctx);
+int tca_sgn_re(int * res, const tca_t x, gr_ctx_t ctx);
+int tca_sgn_im(int * res, const tca_t x, gr_ctx_t ctx);
+int tca_cmp_re(int * res, const tca_t x, const tca_t y, gr_ctx_t ctx);
+int tca_cmp_im(int * res, const tca_t x, const tca_t y, gr_ctx_t ctx);
+int tca_cmpabs_re(int * res, const tca_t x, const tca_t y, gr_ctx_t ctx);
+int tca_cmpabs_im(int * res, const tca_t x, const tca_t y, gr_ctx_t ctx);
 int tca_floor(tca_t res, const tca_t x, gr_ctx_t ctx);
 int tca_ceil(tca_t res, const tca_t x, gr_ctx_t ctx);
 int tca_trunc(tca_t res, const tca_t x, gr_ctx_t ctx);

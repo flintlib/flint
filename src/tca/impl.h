@@ -197,6 +197,11 @@ typedef struct
 {
     ulong def_id;
     ulong trigger[2];
+    ulong * needs;      /* a relation found in a tower (NULL otherwise): the definitions its value involves, sorted;
+                           the record applies to the towers containing all of them (the triggers are not used) */
+    slong num_needs;
+    fmpz_mpoly_ctx_struct * vctx;   /* ... and the value, a fraction in the variables needs[0], needs[1], ... */
+    fmpz_mpoly_q_struct vdata;
     tca_struct value;
     int have_value;     /* (0: computed by fn(value, data, ctx) on first use) */
     int (*fn)(gr_ptr, void *, gr_ctx_t);
@@ -282,11 +287,27 @@ typedef struct tca_ctx_struct_tag
     slong num_mod_pts;
     slong alloc_mod_pts;
     ulong cache_clock;
+    struct tca_conj_entry_struct * conj_cache;   /* conjugates of generators, by definition (conj.c) */
+    slong num_conj;
+    slong next_conj;
+    int arg_real_next;                /* the argument of the next special generator is known to be real */
 #if FLINT_USES_PTHREAD
     pthread_mutex_t mutex;   /* recursive: every operation on the context holds it */
 #endif
 }
 tca_ctx_struct;
+
+/* The conjugate of the generator with the definition id, as an element
+   (conj.c): a ring of the TCA_CONJ_CACHE most recent ones, each holding
+   its tower. */
+#define TCA_CONJ_CACHE 64
+
+typedef struct tca_conj_entry_struct
+{
+    ulong def_id;
+    tca_struct img;
+}
+tca_conj_entry_struct;
 
 /* a point of the theta functions of z and the method of its evaluation
    (modular.c) */
@@ -459,6 +480,8 @@ void
 _tca_update(tca_t x);
 tca_struct *
 _tca_flat_view(const tca_t x_in);
+tca_struct *
+_tca_flat_view_copy(const tca_t x);
 void
 _tca_shrink(tca_t x);
 slong
@@ -564,6 +587,8 @@ void _tca_rebase_add(ulong def_id, ulong trigger, ulong trigger2, const tca_t va
 void _tca_rebase_add_lazy(ulong def_id, ulong trigger, int (*fn)(gr_ptr, void *, gr_ctx_t), void * data, void (*data_clear)(void *, struct tca_ctx_struct_tag *), void (*data_refs)(void *, slong), gr_ctx_t ctx);
 void _tca_rebase_clear(tca_rebase_struct * r, gr_ctx_t ctx);
 void _tca_rebase_tower(gr_tower_flat_struct * F, gr_ctx_t ctx);
+void _tca_rebase_export(gr_tower_flat_struct * F, gr_ctx_t ctx);
+void _tca_rebase_clear_relation(tca_rebase_struct * r);
 int _tca_rebase_check(gr_tower_flat_struct * F, const fmpz_mpoly_q_struct * x, slong n, gr_ctx_t ctx);
 ulong _tca_gen_def_of(const tca_t x, gr_ctx_t ctx);
 int
@@ -619,9 +644,19 @@ _tca_set_flat(tca_t res, gr_tower_flat_struct * F, const fmpz_mpoly_q_t x, const
 int
 _tca_conj(tca_t res, const tca_t x, gr_ctx_t ctx);
 int
+_tca_fixed_by_conj_map(const tca_t x, gr_ctx_t ctx);
+int
+_tca_conj_map_sign(const tca_t x, gr_ctx_t ctx);
+slong
+_tca_prec_limit(const tca_t x, gr_ctx_t ctx);
+int
+_tca_special_real_arg(int * arg_real, const tca_t x, int kind, gr_ctx_t ctx);
+int
 _tca_transfer(tca_t res, const tca_t x_in, gr_ctx_t x_ctx, gr_ctx_t ctx);
 int
 _tca_abs(tca_t res, const tca_t x, gr_ctx_t ctx);
+ulong
+_tca_conj_gen_def_id(ulong id, gr_ctx_t ctx);
 int
 _tca_pow(tca_t res, const tca_t x, const tca_t y_in, gr_ctx_t ctx);
 int

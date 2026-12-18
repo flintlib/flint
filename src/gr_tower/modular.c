@@ -1231,4 +1231,243 @@ gr_tower_poly_no_roots_modular(const gr_poly_t g, gr_tower_t T, slong tries)
     return res;
 }
 
+/*
+    A filter for the search for square roots (gr_tower_sqrt_at): places
+    of degree one of the steps 1..k, at which an element of F_j, j <= k,
+    that is a square in F_j has a value which is a square in the prime
+    field (the element being integral at the place, its square root is
+    in the local ring, which is integrally closed, and the value of the
+    root lies in the residue field of the place restricted to F_j, a
+    subfield of the prime field: the prime field itself). A value which
+    is not a square therefore shows that the element is not a square in
+    F_j, at the cost of an evaluation; an element which is not a square
+    passes at about one place in two.
+
+    The search branches through the quadratic steps: an element x of
+    F_{j-1} is a square in F_j = F_{j-1}(sqrt(r)) when x or x/r is a
+    square in F_{j-1}, and x = u + v sqrt(r) is one when u^2 - r v^2 is
+    a square s and (u + s)/2 or (u - s)/2 is. Each alternative which
+    fails does so at the base field, after the norms down to it have
+    been computed: 2^m candidates for m quadratic steps. With the
+    filter, the alternatives which fail are discarded by their values.
+
+    The steps need not be proven. A place of a quotient ring F_j which
+    is not a field sees one of its factors only, and the statement is
+    then about the ring, as the search is, which computes in the ring: a
+    square s^2 of the ring has the square value phi(s)^2 at every place
+    (the local ring at a chain of simple roots is regular, a domain which
+    is integrally closed, and the component of s there is integral). An
+    element which is a square in the field the tower is refined to
+    later, and not in the ring, is found by neither. The places are
+    those of the tower at the time: nothing is said after a change of
+    the tower (its version).
+*/
+#define SQUARE_FILTER_PLACES 8
+#define SQUARE_FILTER_TRIES 4
+
+typedef struct
+{
+    slong k;
+    slong num;
+    slong num_trans;
+    ulong version;
+    slong * deg;
+    place_struct * P;
+}
+square_filter_struct;
+
+/* (_place_clear with the degrees and the number of transcendental
+   generators of the tower when the place was made) */
+static void
+_square_filter_place_clear(place_struct * P, const square_filter_struct * S)
+{
+    slong j, e;
+    for (j = 0; j < S->k; j++)
+    {
+        fq_nmod_clear(P->alpha + j, P->fqctx);
+        if (P->pow[j] != NULL)
+        {
+            for (e = 0; e < S->deg[j]; e++)
+                fq_nmod_clear(P->pow[j] + e, P->fqctx);
+            flint_free(P->pow[j]);
+        }
+    }
+    flint_free(P->alpha);
+    flint_free(P->pow);
+    if (P->tval != NULL)
+    {
+        for (j = 0; j < S->num_trans; j++)
+            fq_nmod_clear(P->tval + j, P->fqctx);
+        flint_free(P->tval);
+    }
+    fq_nmod_ctx_clear(P->fqctx);
+}
+
+void *
+_gr_tower_square_filter_init(gr_tower_t T, slong k)
+{
+    gr_tower_flat_struct * F = &T->flat;
+    square_filter_struct * S;
+    place_iter_struct it;
+    flint_rand_t state;
+    slong i;
+
+    if (k < 1 || !_modular_applicable(T))
+        return NULL;
+
+    gr_tower_flat_ensure(F);
+    for (i = 1; i <= k; i++)
+        if (_modulus_flat(F, i) == NULL)
+            return NULL;
+
+    S = flint_malloc(sizeof(square_filter_struct));
+    S->k = k;
+    S->num = 0;
+    S->num_trans = T->num_trans;
+    S->deg = flint_malloc(sizeof(slong) * k);
+    for (i = 1; i <= k; i++)
+        S->deg[i - 1] = gr_tower_step_degree(T, i);
+    S->P = flint_malloc(sizeof(place_struct) * SQUARE_FILTER_PLACES);
+
+    _seed(state, T, k, 2);
+    _place_iter_init(&it, T, k, _progression_modulus(T, k, 2), SQUARE_FILTER_TRIES, state);
+    while (S->num < SQUARE_FILTER_PLACES && _place_iter_next(S->P + S->num, &it))
+    {
+        if (S->P[S->num].m != 1 || S->P[S->num].l == 2)
+            _square_filter_place_clear(S->P + S->num, S);
+        else
+            S->num++;
+    }
+    flint_rand_clear(state);
+
+    /* (the places were made for this version of the tower) */
+    S->version = T->version;
+
+    return S;
+}
+
+void
+_gr_tower_square_filter_clear(void * filter)
+{
+    square_filter_struct * S = filter;
+    slong i;
+
+    if (S == NULL)
+        return;
+    for (i = 0; i < S->num; i++)
+        _square_filter_place_clear(S->P + i, S);
+    flint_free(S->P);
+    flint_free(S->deg);
+    flint_free(S);
+}
+
+/* the value of an element of F_j (nested) at a place of degree one;
+   returns 0 when a denominator vanishes there */
+static int
+_nested_eval_at_place(ulong * res, gr_srcptr x, slong j, const place_struct * P, gr_tower_t T)
+{
+    nmod_t mod;
+
+    nmod_init(&mod, P->l);
+
+    if (j == 0)
+    {
+        gr_ctx_struct * base = T->base;
+
+        if (base->which_ring == GR_CTX_FMPQ)
+        {
+            const fmpq * q = x;
+            ulong a = fmpz_fdiv_ui(fmpq_numref(q), P->l);
+            ulong b = fmpz_fdiv_ui(fmpq_denref(q), P->l);
+            if (b == 0)
+                return 0;
+            *res = nmod_div(a, b, mod);
+            return 1;
+        }
+        else if (base->which_ring == GR_CTX_FMPZ_MPOLY_Q && P->tval != NULL)
+        {
+            const fmpz_mpoly_q_struct * q = x;
+            const fmpz_mpoly_ctx_struct * bctx = gr_ctx_fmpz_mpoly_q_mctx(base);
+            slong nvars = bctx->minfo->nvars, t, i, part;
+            ulong * exp, * val;
+            ulong v[2];
+
+            /* (variable i of the base field: the transcendental generator i + 1) */
+            if (nvars > T->num_trans)
+                return 0;
+
+            exp = flint_malloc(sizeof(ulong) * FLINT_MAX(nvars, 1));
+            val = flint_malloc(sizeof(ulong) * FLINT_MAX(nvars, 1));
+            for (i = 0; i < nvars; i++)
+                val[i] = nmod_poly_get_coeff_ui(P->tval + i, 0);
+
+            for (part = 0; part < 2; part++)
+            {
+                const fmpz_mpoly_struct * f = part ? fmpz_mpoly_q_denref(q) : fmpz_mpoly_q_numref(q);
+                ulong acc = 0;
+                for (t = 0; t < f->length; t++)
+                {
+                    ulong c = fmpz_fdiv_ui(f->coeffs + t, P->l);
+                    fmpz_mpoly_get_term_exp_ui(exp, f, t, bctx);
+                    for (i = 0; i < nvars && c != 0; i++)
+                        if (exp[i] != 0)
+                            c = nmod_mul(c, nmod_pow_ui(val[i], exp[i], mod), mod);
+                    acc = nmod_add(acc, c, mod);
+                }
+                v[part] = acc;
+            }
+
+            flint_free(exp);
+            flint_free(val);
+            if (v[1] == 0)
+                return 0;
+            *res = nmod_div(v[0], v[1], mod);
+            return 1;
+        }
+
+        return 0;
+    }
+    else
+    {
+        gr_ctx_struct * Fj = gr_tower_field_at(T, j);
+        gr_ctx_struct * below = gr_tower_field_at(T, j - 1);
+        gr_poly_t xp;
+        ulong alpha = nmod_poly_get_coeff_ui(P->alpha + j - 1, 0), acc = 0, c;
+        slong i;
+        int ok;
+
+        gr_poly_init(xp, below);
+        ok = (gr_poly_quotient_get_poly(xp, x, Fj) == GR_SUCCESS);
+        for (i = xp->length - 1; i >= 0 && ok; i--)
+        {
+            ok = _nested_eval_at_place(&c, gr_poly_coeff_srcptr(xp, i, below), j - 1, P, T);
+            if (ok)
+                acc = nmod_add(nmod_mul(acc, alpha, mod), c, mod);
+        }
+        gr_poly_clear(xp, below);
+        *res = acc;
+        return ok;
+    }
+}
+
+/* 1 if x in F_j is shown not to be a square in F_j; 0: nothing is known */
+int
+_gr_tower_square_filter_not_square(void * filter, gr_srcptr x, slong j, gr_tower_t T)
+{
+    square_filter_struct * S = filter;
+    slong i;
+
+    if (S == NULL || j > S->k || T->version != S->version)
+        return 0;
+
+    for (i = 0; i < S->num; i++)
+    {
+        ulong v;
+        if (_nested_eval_at_place(&v, x, j, S->P + i, T) && v != 0 &&
+            n_jacobi_unsigned(v, S->P[i].l) == -1)
+            return 1;
+    }
+    return 0;
+}
+
 POP_OPTIONS

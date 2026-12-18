@@ -924,23 +924,30 @@ _tca_flat_split_is_zero(const fmpz_mpoly_q_t x, gr_tower_flat_struct * F, gr_ctx
     return res;
 }
 
+/* (tried: the enclosures of x up to that precision are known to contain
+   zero) */
 static truth_t
-_tca_flat_num_is_zero(fmpz_mpoly_q_t x, gr_tower_flat_struct * F, gr_ctx_t ctx)
+_tca_flat_num_is_zero_tried(fmpz_mpoly_q_t x, gr_tower_flat_struct * F, slong tried, gr_ctx_t ctx)
 {
+    slong reached = 0;
     truth_t res = _tca_flat_split_is_zero(x, F, ctx);
     if (res != T_UNKNOWN)
         return res;
     fmpz_mpoly_ctx_struct * xctx = F->mctx;
-    res = gr_tower_flat_num_is_zero(x, F);
+    res = gr_tower_flat_num_is_zero_tried(x, F, tried, &reached);
+    reached = FLINT_MAX(reached, tried);
     if (res == T_UNKNOWN && F->mctx != xctx)
     {
         /* the search may have changed the layout of the tower (a basis
            generator inserted below the others): x is still in the old
-           context, and must be converted before it is evaluated */
+           context, and must be converted before it is evaluated (the
+           test is repeated without the enclosures it has had: for an
+           element of thousands of terms they are most of the cost of
+           an answer which stays unknown) */
         fmpz_mpoly_q_t t;
         fmpz_mpoly_q_init(t, F->mctx);
         gr_tower_flat_convert(t, x, xctx, F);
-        res = _tca_flat_num_is_zero(t, F, ctx);
+        res = _tca_flat_num_is_zero_tried(t, F, reached, ctx);
         fmpz_mpoly_q_clear(t, F->mctx);
         return res;
     }
@@ -953,7 +960,10 @@ _tca_flat_num_is_zero(fmpz_mpoly_q_t x, gr_tower_flat_struct * F, gr_ctx_t ctx)
         slong prec, lim = GR_TOWER_LIMIT(F->T, GR_TOWER_OPT_NUMERIC_PREC_LIMIT);
         acb_init(v);
         /* (an effort limit, unless the option is 0: no evaluation) */
-        for (prec = 2 * GR_TOWER_OPTION(F->T, GR_TOWER_OPT_PREC_LIMIT); prec <= lim || (lim > 0 && _gr_tower_hit()); prec *= 2)
+        /* (from the first precision the separation stage did not try) */
+        for (prec = GR_TOWER_DEFAULT_PREC; prec <= reached; prec *= 2)
+            ;
+        for ( ; prec <= lim || (lim > 0 && _gr_tower_hit()); prec *= 2)
         {
             if (gr_tower_flat_get_acb(v, x, prec, F) != GR_SUCCESS)
                 break;
@@ -968,6 +978,12 @@ _tca_flat_num_is_zero(fmpz_mpoly_q_t x, gr_tower_flat_struct * F, gr_ctx_t ctx)
     return res;
 }
 
+static truth_t
+_tca_flat_num_is_zero(fmpz_mpoly_q_t x, gr_tower_flat_struct * F, gr_ctx_t ctx)
+{
+    return _tca_flat_num_is_zero_tried(x, F, 0, ctx);
+}
+
 truth_t
 _tca_is_zero(const tca_t x, gr_ctx_t ctx)
 {
@@ -979,7 +995,19 @@ _tca_is_zero(const tca_t x, gr_ctx_t ctx)
     fmpz_mpoly_q_set(t, &x->elem.flat.data, x->elem.flat.mctx);
     res = _tca_flat_num_is_zero(t, x->F, ctx);
     fmpz_mpoly_q_clear(t, x->F->mctx);   /* num_is_zero may have grown the context: t is in the current one */
+    _tca_rebase_export(x->F, ctx);
     return res;
+}
+
+/* The precision up to which enclosures of x are tried before an exact
+   method (gr_tower_flat_prec_limit: it grows with the coefficients of
+   x, with the magnitudes of the generators and with the coefficients
+   in their definitions). */
+slong
+_tca_prec_limit(const tca_t x, gr_ctx_t ctx)
+{
+    tca_struct * e = _tca_flat_view((tca_struct *) x);
+    return gr_tower_flat_prec_limit(&e->elem.flat.data, e->F);
 }
 
 /* whether the enclosures of x and y (each in its own tower) are disjoint
@@ -990,14 +1018,22 @@ static int
 _tca_enclosures_disjoint(const tca_t x, const tca_t y, gr_ctx_t ctx)
 {
     acb_t a, b;
-    slong prec;
+    slong prec, lim;
     int res = 0;
 
     if (x->F == y->F)
         return 0;
     acb_init(a);
     acb_init(b);
-    for (prec = GR_TOWER_DEFAULT_PREC; prec <= CA_CTX(ctx)->options[GR_TOWER_OPT_PREC_LIMIT] && !res; prec *= 2)
+    /* (up to the precision limit of the two elements, and four times
+       the option at most: the zero test of the difference, which
+       follows when the enclosures overlap, evaluates the difference at
+       the same precisions, and for elements in two towers of thousands
+       of terms the two sweeps are the larger part of the cost of an
+       equality which holds) */
+    lim = FLINT_MAX(_tca_prec_limit(x, ctx), _tca_prec_limit(y, ctx));
+    lim = FLINT_MIN(lim, 4 * CA_CTX(ctx)->options[GR_TOWER_OPT_PREC_LIMIT]);
+    for (prec = GR_TOWER_DEFAULT_PREC; prec < 2 * lim && !res; prec *= 2)
     {
         if (_tca_get_acb_impl(a, x, prec, ctx) != GR_SUCCESS || _tca_get_acb_impl(b, y, prec, ctx) != GR_SUCCESS)
             break;
@@ -1031,6 +1067,7 @@ _tca_equal(const tca_t x, const tca_t y, gr_ctx_t ctx)
 
     fmpz_mpoly_q_clear(xx, U->mctx);
     fmpz_mpoly_q_clear(yy, U->mctx);
+    _tca_rebase_export(U, ctx);
     return res;
 }
 
@@ -1062,6 +1099,10 @@ _tca_is_one(const tca_t x, gr_ctx_t ctx)
     Sums of many fractions would otherwise accumulate products of
     algebraic denominators which polynomial gcds cannot cancel.
 */
+/* (the bound on the estimate of the work of a nested inversion with
+   transcendental generators: that of a norm in gr_tower_flat_rationalize) */
+#define TCA_RATIONALIZE_WORK_LIMIT 2097152
+
 static int
 _tca_rationalize(fmpz_mpoly_q_t x, gr_tower_flat_struct * F)
 {
@@ -1092,6 +1133,73 @@ _tca_rationalize(fmpz_mpoly_q_t x, gr_tower_flat_struct * F)
 
     if (level == 0)
         return GR_SUCCESS;
+
+    /* With transcendental generators in the denominator, the nested
+       inverse is a quotient of polynomials over the number field, of
+       degree up to that of the field in each of them, and its
+       computation by the extended Euclidean algorithm over the rational
+       functions swells. It is the norm of the denominator in effect,
+       and it is computed only when the estimate which
+       gr_tower_flat_rationalize has for a norm says that it is small:
+       d^2 binomial(d D + n, n) for the degree d of the field at this
+       level, n transcendental generators and the degree D of the
+       denominator in them (the number of terms of a dense polynomial of
+       degree d D in n variables, times the d^2 products of an
+       elimination). Otherwise the fraction is kept, as for a large
+       denominator. (The degree d alone was the criterion, with the
+       limit 16: the denominator of 1/conj(z) for z = -(cos(3 pi/20) +
+       1) + i atan(10^-18) has twenty terms in pi and eight logarithms
+       over a field of degree 16, and the inversion did not finish;
+       gr_tower_flat_rationalize had declined it by this estimate, and
+       the nested inversion was the fallback.) */
+    {
+        slong i, j, n = 0, D = 1, d = gr_tower_degree_at(T, level);
+        int * used2;
+        slong * degs;
+
+        /* (the transcendental generators of the denominator include
+           those of the moduli of its algebraic generators: for
+           1/sqrt(c) with c a polynomial in eleven transcendental
+           generators over a field of degree 24, the denominator is a
+           monomial and the nested inverse is 1/c, which did not finish) */
+        used = flint_malloc(sizeof(int) * F->cap);
+        used2 = flint_malloc(sizeof(int) * F->cap);
+        degs = flint_malloc(sizeof(slong) * F->cap);
+        fmpz_mpoly_used_vars(used, fmpz_mpoly_q_denref(x), F->mctx);
+        fmpz_mpoly_degrees_si(degs, fmpz_mpoly_q_denref(x), F->mctx);
+        for (k = level; k >= 1; k--)
+        {
+            if (used[GR_TOWER_FLAT_VAR(F, k)])
+            {
+                fmpz_mpoly_used_vars(used2, _gr_tower_flat_ideal_elem(F, k), F->mctx);
+                for (i = 0; i < F->cap; i++)
+                    used[i] |= used2[i];
+            }
+        }
+        for (j = 1; j <= T->num_trans; j++)
+        {
+            if (used[GR_TOWER_FLAT_TVAR(F, j)])
+            {
+                n++;
+                D = FLINT_MAX(D, degs[GR_TOWER_FLAT_TVAR(F, j)]);
+            }
+        }
+        flint_free(used);
+        flint_free(used2);
+        flint_free(degs);
+
+        if (n > 0)
+        {
+            double work = (double) d * (double) d;
+
+            if (!GR_TOWER_WITHIN(T, d, GR_TOWER_OPT_RATIONALIZE_TRANS_DEGREE_LIMIT))
+                return GR_SUCCESS;
+            for (i = 1; i <= n && work < 1e18; i++)
+                work = work * (double) (d * D + i) / (double) i;
+            if (!GR_TOWER_WITHIN_N((work < 1e18) ? (slong) work : WORD_MAX, TCA_RATIONALIZE_WORK_LIMIT))
+                return GR_SUCCESS;
+        }
+    }
 
     {
         gr_ctx_struct * Fk = gr_tower_field_at(T, level);

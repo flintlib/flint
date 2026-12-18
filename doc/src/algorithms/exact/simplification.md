@@ -43,7 +43,10 @@ ways get the same generators:
   monomials in such roots are monomials in roots of higher orders;
 - $\exp(r \pi i)$ for rational $r$ is a root of unity, and
   $\exp(\sum_j c_j \log p_j + r\pi i)$ with rational $c_j$, $r$ and
-  algebraic $p_j$ is a product of principal powers and a root of unity;
+  algebraic $p_j$ is a product of principal powers and a root of unity,
+  and with other elements $p_j$ of the field, a root of unity times a
+  root of a product of powers of the $p_j$
+  ([](algorithms/exact/field-towers#logarithms));
 - logarithms of rational and Gaussian rational numbers are sums of
   logarithms of primes and Gaussian primes, plus a multiple of $\pi i$;
 - square roots are denested exactly through quadratic steps

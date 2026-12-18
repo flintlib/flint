@@ -14,6 +14,7 @@
 /* (for recursive mutexes: pthread_mutexattr_settype) */
 #define _GNU_SOURCE
 
+#include "ulong_extras.h"
 #include "tca/impl.h"
 
 PUSH_OPTIONS
@@ -266,7 +267,7 @@ _tca_log_gaussian(tca_t res, const fmpq_t u, const fmpq_t v, gr_ctx_t ctx)
     fmpq_t qx, qy;
     tca_struct S;
     ulong p, extra[2 * FLINT_MAX_FACTORS_IN_LIMB];
-    slong ip, nextra = 0, iextra = 0;
+    slong ip, nextra = 0, iextra = 0, mode;
     n_primes_t iter;
     int status = GR_SUCCESS;
 
@@ -283,11 +284,41 @@ _tca_log_gaussian(tca_t res, const fmpq_t u, const fmpq_t v, gr_ctx_t ctx)
     fmpz_mul(N, A, A);
     fmpz_addmul(N, B, B);
 
+    /* GR_TOWER_OPT_LOG_FACTOR: how far N and D are factored. With
+       GR_TOWER_FACTOR_SMOOTH, only if the trial division and the
+       factorization of word-size cofactors below are complete, and
+       otherwise not at all */
+    mode = CA_CTX(ctx)->options[GR_TOWER_OPT_LOG_FACTOR];
+    if (mode == GR_TOWER_FACTOR_SMOOTH)
+    {
+        fmpz_factor_t fac;
+        fmpz_t r;
+        int complete;
+
+        fmpz_init(r);
+        fmpz_factor_init(fac);
+        /* (for a real argument, N = A^2) */
+        if (fmpz_is_zero(B))
+            fmpz_abs(r, A);
+        else
+            fmpz_set(r, N);
+        complete = _gr_tower_fmpz_factor_trial(fac, NULL, r, CA_CTX(ctx)->options[GR_TOWER_OPT_SMOOTH_LIMIT]);
+        fmpz_factor_clear(fac);
+        if (complete)
+        {
+            fmpz_factor_init(fac);
+            complete = _gr_tower_fmpz_factor_trial(fac, NULL, D, CA_CTX(ctx)->options[GR_TOWER_OPT_SMOOTH_LIMIT]);
+            fmpz_factor_clear(fac);
+        }
+        fmpz_clear(r);
+        mode = complete ? GR_TOWER_FACTOR_PARTIAL : GR_TOWER_FACTOR_NONE;
+    }
+
     /* the primes: the first GR_TOWER_OPT_SMOOTH_LIMIT ones by trial
        division, then the prime factors of the cofactors of N and D when
        these fit in a word (n_factor); larger cofactors stay opaque */
     n_primes_init(iter);
-    for (ip = 0; status == GR_SUCCESS; ip++)
+    for (ip = 0; status == GR_SUCCESS && mode != GR_TOWER_FACTOR_NONE; ip++)
     {
         slong e_D = 0, e_pi = 0, e_pibar = 0, e_p = 0;
 
@@ -412,6 +443,98 @@ _tca_log_gaussian(tca_t res, const fmpq_t u, const fmpq_t v, gr_ctx_t ctx)
     }
     n_primes_clear(iter);
 
+    /* GR_TOWER_FACTOR_FULL: the cofactors of D and N are factored
+       completely, whatever that costs. A prime P of D gives -log(P); a
+       prime P = 3 mod 4 of N divides A + B i; and for P = 1 mod 4 the
+       Gaussian prime a + b i above P with a > b > 0 is gcd(P, x + i)
+       for a square root x of -1 modulo P, with log(a - b i) = log P -
+       log(a + b i) as for the small primes. */
+    if (mode == GR_TOWER_FACTOR_FULL && status == GR_SUCCESS && !(fmpz_is_one(D) && fmpz_is_one(N)))
+    {
+        fmpz_factor_t fac;
+        slong i;
+
+        if (!fmpz_is_one(D))
+        {
+            fmpz_factor_init(fac);
+            fmpz_factor(fac, D);
+            for (i = 0; i < fac->num; i++)
+            {
+                fmpz_set(fmpq_numref(qx), fac->p + i); fmpz_one(fmpq_denref(qx)); fmpq_zero(qy);
+                status |= _add_const_log(&S, -(slong) fac->exp[i], qx, qy, ctx);
+            }
+            fmpz_factor_clear(fac);
+            fmpz_one(D);
+        }
+
+        if (!fmpz_is_one(N) && status == GR_SUCCESS)
+        {
+            fmpz_factor_init(fac);
+            /* (for a real argument, N = A^2 and the primes are those of A) */
+            if (fmpz_is_zero(B))
+            {
+                fmpz_abs(a, A);
+                fmpz_factor(fac, a);
+            }
+            else
+                fmpz_factor(fac, N);
+
+            for (i = 0; i < fac->num && status == GR_SUCCESS; i++)
+            {
+                const fmpz * P = fac->p + i;
+                slong e_pi = 0, e_pibar = 0, e_p = 0;
+
+                if (fmpz_is_zero(B) || fmpz_fdiv_ui(P, 4) == 3)
+                {
+                    fmpz_set(a, P); fmpz_zero(b);
+                    while (_gaussian_divexact(A, B, a, b))
+                        e_p++;
+                }
+                else
+                {
+                    fmpzi_t g, h;
+                    fmpz_t x, m1;
+
+                    fmpzi_init(g); fmpzi_init(h);
+                    fmpz_init(x); fmpz_init(m1);
+                    fmpz_sub_ui(m1, P, 1);
+                    if (!fmpz_sqrtmod(x, m1, P))
+                        status = GR_UNABLE;
+                    else
+                    {
+                        fmpz_set(fmpzi_realref(g), P); fmpz_zero(fmpzi_imagref(g));
+                        fmpz_set(fmpzi_realref(h), x); fmpz_one(fmpzi_imagref(h));
+                        fmpzi_gcd(g, g, h);
+                        /* a > b > 0 among the associates of g and of its conjugate */
+                        fmpz_abs(a, fmpzi_realref(g));
+                        fmpz_abs(b, fmpzi_imagref(g));
+                        if (fmpz_cmp(a, b) < 0)
+                            fmpz_swap(a, b);
+                        while (_gaussian_divexact(A, B, a, b))
+                            e_pi++;
+                        fmpz_neg(b, b);
+                        while (_gaussian_divexact(A, B, a, b))
+                            e_pibar++;
+                        fmpz_neg(b, b);
+                        fmpz_set(fmpq_numref(qx), a); fmpz_one(fmpq_denref(qx));
+                        fmpz_set(fmpq_numref(qy), b); fmpz_one(fmpq_denref(qy));
+                        status |= _add_const_log(&S, e_pi - e_pibar, qx, qy, ctx);
+                        e_p = e_pibar;
+                    }
+                    fmpzi_clear(g); fmpzi_clear(h);
+                    fmpz_clear(x); fmpz_clear(m1);
+                }
+
+                fmpz_set(fmpq_numref(qx), P); fmpz_one(fmpq_denref(qx)); fmpq_zero(qy);
+                status |= _add_const_log(&S, e_p, qx, qy, ctx);
+            }
+            fmpz_factor_clear(fac);
+
+            /* what is left of A + B i is a unit, accounted for numerically */
+            fmpz_one(N);
+        }
+    }
+
     /* rough cofactors: opaque generators */
     if (!fmpz_is_one(D))
     {
@@ -422,6 +545,8 @@ _tca_log_gaussian(tca_t res, const fmpq_t u, const fmpq_t v, gr_ctx_t ctx)
     {
         /* A + B i is now a Gaussian integer of rough norm times a unit;
            take it as it is (the unit is accounted for numerically) */
+        int conjugate = 0;
+
         fmpz_set(fmpq_numref(qx), A); fmpz_one(fmpq_denref(qx));
         fmpz_set(fmpq_numref(qy), B); fmpz_one(fmpq_denref(qy));
         /* normalize to the first quadrant by multiplying by a unit */
@@ -435,7 +560,33 @@ _tca_log_gaussian(tca_t res, const fmpq_t u, const fmpq_t v, gr_ctx_t ctx)
             fmpz_set(fmpq_numref(qy), t);
             fmpz_clear(t);
         }
-        status |= _add_const_log(&S, 1, qx, qy, ctx);
+
+        /* A cofactor and its conjugate share a generator, as the two
+           Gaussian primes above a rational prime do: x + y i with
+           x < y is i times the conjugate of y + x i, and
+           log(conj(w)) = log(N(w)) - log(w) up to the unit, with the
+           logarithm of the norm a generator which is real. So
+           atan(1/M) = Im log(M + i) is (2 log(M + i) - log(M^2 + 1))/(2i)
+           and not a difference of two unrelated logarithms log(M + i)
+           and log(1 + M i), whose relation (they are conjugate up to
+           pi i / 2) the tower would not know. */
+        if (!fmpz_is_zero(fmpq_numref(qy)) && fmpz_cmp(fmpq_numref(qx), fmpq_numref(qy)) < 0)
+        {
+            fmpz_swap(fmpq_numref(qx), fmpq_numref(qy));
+            conjugate = 1;
+        }
+
+        if (conjugate)
+        {
+            fmpq_t nx, ny;
+            fmpq_init(nx); fmpq_init(ny);
+            fmpz_set(fmpq_numref(nx), N);
+            status |= _add_const_log(&S, 1, nx, ny, ctx);
+            status |= _add_const_log(&S, -1, qx, qy, ctx);
+            fmpq_clear(nx); fmpq_clear(ny);
+        }
+        else
+            status |= _add_const_log(&S, 1, qx, qy, ctx);
     }
 
     /* the difference log(u + v i) - S is an integer multiple of pi i / 4
@@ -880,9 +1031,34 @@ _tca_exp_gen_multiple(fmpq_t c, tca_t x, gr_ctx_t ctx)
     exp(sum c_j log(p_j) + r pi i) = prod p_j^{c_j} exp(r pi i) is a product
     of structured radicals and a root of unity. Logarithms of algebraic
     numbers (log(2+i), say) are allowed too: p^c = exp(c log p) is the
-    principal power, a power of the principal root. Returns 1 (with the
-    status in *status) if x has that form, 0 otherwise.
+    principal power, a power of the principal root.
+
+    Logarithms of other elements w_j of the field, with coefficients
+    p_j/q of a common denominator q: writing p_j = q a_j + b_j with
+    0 <= b_j < q,
+
+        exp(sum (p_j/q) log(w_j)) = zeta prod w_j^(a_j) root_q(prod w_j^(b_j))
+
+    for a q-th root of unity zeta (the q-th powers of the two sides are
+    equal), which is identified from enclosures; with a single logarithm
+    the power root_q(w)^b of the principal root is used, and zeta = 1.
+    The rule applies when the product of the numbers of terms of the
+    w_j, with the multiplicities |p_j|, is at most EXP_OF_LOGS_WORK.
+    One root is adjoined for the product, so that exp(i arg z) =
+    exp((log z - log conj z)/2) is |z| / conj(z) with the square root of
+    z conj(z) that |z| is: without this rule it is an exponential whose
+    relation to |z| the zero test has to find, by an elimination that
+    needs z / conj(z) in the nested field (the identity |z| exp(i arg z)
+    = z was undecided for one random z = x + i y in twenty, those for
+    which the norm of conj(z) is not computed).
+
+    Returns 1 (with the status in *status) if x has that form, 0
+    otherwise.
 */
+#define EXP_OF_LOGS_GENERAL 4
+#define EXP_OF_LOGS_ORDER 64
+#define EXP_OF_LOGS_WORK 262144.0
+
 static int
 _tca_exp_of_logs(tca_t res, tca_t x, int * status, gr_ctx_t ctx)
 {
@@ -893,7 +1069,9 @@ _tca_exp_of_logs(tca_t res, tca_t x, int * status, gr_ctx_t ctx)
     fmpz_t D;
     fmpq_t c, r, p;
     tca_struct t, u, w, acc;
-    slong j, count = 0;
+    tca_struct gw[EXP_OF_LOGS_GENERAL], gt[EXP_OF_LOGS_GENERAL];
+    fmpq gc[EXP_OF_LOGS_GENERAL];
+    slong j, count = 0, ng = 0;
     int ok = 1, have_pi_i = 0, algebraic;
 
     x = _tca_flat_view(x);
@@ -940,11 +1118,10 @@ _tca_exp_of_logs(tca_t res, tca_t x, int * status, gr_ctx_t ctx)
         }
         else
         {
-            /* the logarithm of an algebraic number */
+            /* the logarithm of an algebraic number, or of another
+               element of the field */
             _tca_set_flat(&w, F, &gen->arg.data, gen->arg.mctx, ctx);
-            if (_tca_is_algebraic_repr(&w) != T_TRUE)
-                continue;
-            algebraic = 1;
+            algebraic = (_tca_is_algebraic_repr(&w) == T_TRUE) ? 1 : 2;
         }
 
         v = GR_TOWER_FLAT_VAR_D(F, j);
@@ -976,7 +1153,32 @@ _tca_exp_of_logs(tca_t res, tca_t x, int * status, gr_ctx_t ctx)
         fmpz_mpoly_sub(fmpz_mpoly_q_numref(y), fmpz_mpoly_q_numref(y), g, F->mctx);
 
         /* res *= p^c */
-        if (algebraic)
+        if (algebraic == 2)
+        {
+            /* (collected: the product is formed after the loop, when y
+               is no longer needed) */
+            /* (an integer coefficient too: exp(log(w)) = w is an
+               identity of the definitions, which the relation search
+               at adjunction time otherwise has to find numerically; it
+               did not for w a quotient by a polynomial in eight
+               logarithms whose value is 10^-10, accurate to 30 bits at
+               the precision of that search) */
+            if (ng == EXP_OF_LOGS_GENERAL)
+            {
+                ok = 0;
+                break;
+            }
+            _tca_init(gw + ng, ctx);
+            _tca_init(gt + ng, ctx);
+            fmpq_init(gc + ng);
+            *status = _tca_set(gw + ng, &w, ctx);
+            _tca_set_gen_d(gt + ng, F, j, ctx);
+            fmpq_set(gc + ng, c);
+            ng++;
+            count++;
+            continue;
+        }
+        else if (algebraic)
         {
             /* (in a copy of the tower: the root must not be adjoined to
                x's tower, in whose context y lives) */
@@ -1022,6 +1224,257 @@ _tca_exp_of_logs(tca_t res, tca_t x, int * status, gr_ctx_t ctx)
     }
 
     ok = ok && (count > 0 || have_pi_i);
+
+    /* Two of those logarithms with equal coefficients c = p/2 whose
+       arguments are conjugates, log(w) and log(conj(w)) = conj(log(w))
+       (known from the conjugate of the generator, when it has been
+       computed):
+       exp(c (log(w) + conj(log(w)))) = exp(2 c log|w|) = |w|^(2c), with
+       the absolute value that |w| is. The exponential of the real part
+       of a logarithm is then an absolute value by construction: the rule
+       below takes a root of the product w conj(w) as a fraction, which
+       is |w| only after a zero test (|N/D| is |N| / |D|, two roots of
+       polynomials), or no root at all when the product is too large;
+       |exp(z)| = exp(Re(z)) for z = log Gamma(w) next to the cut took
+       20 s as an identity between an exponential and two square roots. */
+    if (ok && *status == GR_SUCCESS && ng > 1)
+    {
+        slong k;
+        for (j = 0; j < ng && *status == GR_SUCCESS; j++)
+        {
+            const tca_struct * tj = _tca_flat_view(gt + j);
+            ulong idj = 0, cj;
+            slong dj;
+
+            for (dj = 0; dj < tj->F->T->num_gens && idj == 0; dj++)
+                if (fmpz_mpoly_degree_si(fmpz_mpoly_q_numref(&tj->elem.flat.data), GR_TOWER_FLAT_VAR_D(tj->F, dj), tj->elem.flat.mctx) == 1)
+                    idj = GR_TOWER_GEN(tj->F->T, dj)->def_id;
+            cj = _tca_conj_gen_def_id(idj, ctx);
+            if (cj == 0 || cj == idj)
+                continue;
+
+            for (k = j + 1; k < ng; k++)
+            {
+                const tca_struct * tk = _tca_flat_view(gt + k);
+                ulong idk = 0;
+                slong dk;
+
+                /* (half-integer coefficients only: for an integer, the
+                   product of the powers; for other denominators, |w|^(2c)
+                   would be a root of the square root |w|, where the rule
+                   below takes one root of the product, and where
+                   |exp(z)| for z = atanh(u), exp(z) being a square root,
+                   is the square root of a product of two square roots:
+                   |exp(z)| = exp(Re z), a zero test of 6 ms, did not
+                   finish with the nested roots) */
+                if (!fmpq_equal(gc + j, gc + k) || !fmpz_equal_ui(fmpq_denref(gc + j), 2))
+                    continue;
+                for (dk = 0; dk < tk->F->T->num_gens && idk == 0; dk++)
+                    if (fmpz_mpoly_degree_si(fmpz_mpoly_q_numref(&tk->elem.flat.data), GR_TOWER_FLAT_VAR_D(tk->F, dk), tk->elem.flat.mctx) == 1)
+                        idk = GR_TOWER_GEN(tk->F->T, dk)->def_id;
+                if (idk != cj)
+                    continue;
+
+                /* |w|^(2c), 2c an odd integer */
+                *status = _tca_abs(&t, gw + j, ctx);
+                if (*status == GR_SUCCESS)
+                    *status = gr_pow_fmpz(&t, &t, fmpq_numref(gc + j), ctx);
+                if (*status == GR_SUCCESS)
+                    *status = _tca_mul(&acc, &acc, &t, ctx);
+
+                /* the pair leaves the list (k > j) */
+                _tca_swap(gw + k, gw + ng - 1, ctx);
+                _tca_swap(gt + k, gt + ng - 1, ctx);
+                fmpq_swap(gc + k, gc + ng - 1);
+                _tca_swap(gw + j, gw + ng - 2, ctx);
+                _tca_swap(gt + j, gt + ng - 2, ctx);
+                fmpq_swap(gc + j, gc + ng - 2);
+                for (k = ng - 2; k < ng; k++)
+                {
+                    _tca_clear(gw + k, ctx);
+                    _tca_clear(gt + k, ctx);
+                    fmpq_clear(gc + k);
+                }
+                ng -= 2;
+                j--;
+                break;
+            }
+        }
+    }
+
+    /* the logarithms of elements which are not algebraic numbers */
+    if (ok && *status == GR_SUCCESS && ng > 0)
+    {
+        ulong q = 1;
+        slong k, pick = -1;
+        tca_struct pref, R;
+        int st = GR_SUCCESS;
+
+        for (j = 0; j < ng && ok; j++)
+        {
+            ulong dj = fmpz_get_ui(fmpq_denref(gc + j));
+            if (dj > EXP_OF_LOGS_ORDER || !fmpz_fits_si(fmpq_numref(gc + j)))
+                ok = 0;
+            else
+                q = (q / n_gcd(q, dj)) * dj;
+            if (q > EXP_OF_LOGS_ORDER)
+                ok = 0;
+        }
+
+        _tca_init(&pref, ctx);
+        _tca_init(&R, ctx);
+
+        /* (the product of the powers is formed in full: for the
+           exponential of the real part of a logarithm of an element with
+           3564 terms, lgamma at a point next to the negative real axis,
+           the root of the product of the two arguments was asked for a
+           polynomial of millions of terms, and its evaluation for 3 GB) */
+        if (ok)
+        {
+            double est = 1.0;
+            for (j = 0; j < ng && est <= EXP_OF_LOGS_WORK; j++)
+            {
+                const tca_struct * wv = _tca_flat_view(gw + j);
+                double len = (double) fmpz_mpoly_q_numref(&wv->elem.flat.data)->length +
+                             (double) fmpz_mpoly_q_denref(&wv->elem.flat.data)->length;
+                slong pj = fmpz_get_si(fmpq_numref(gc + j)) * (slong) (q / fmpz_get_ui(fmpq_denref(gc + j)));
+                slong e;
+                for (e = FLINT_ABS(pj); e > 0 && est <= EXP_OF_LOGS_WORK; e--)
+                    est *= len;
+            }
+            if (est > EXP_OF_LOGS_WORK)
+                ok = 0;
+        }
+
+        if (ok)
+        {
+            st = _tca_one(&pref, ctx);
+            st |= _tca_one(&R, ctx);
+
+            for (j = 0; j < ng && st == GR_SUCCESS; j++)
+            {
+                /* c_j = (q a + b)/q */
+                slong pj = fmpz_get_si(fmpq_numref(gc + j)) * (slong) (q / fmpz_get_ui(fmpq_denref(gc + j)));
+                slong a = pj / (slong) q, b = pj % (slong) q;
+                if (b < 0)
+                {
+                    b += q;
+                    a--;
+                }
+                if (a != 0)
+                {
+                    st = gr_pow_si(&t, gw + j, a, ctx);
+                    if (st == GR_SUCCESS)
+                        st = _tca_mul(&pref, &pref, &t, ctx);
+                }
+                if (st != GR_SUCCESS)
+                    break;
+                if (ng == 1)
+                {
+                    /* root_q(w)^b: the principal power, with zeta = 1 */
+                    st = _tca_root_ui(&t, gw + j, q, ctx);
+                    if (st == GR_SUCCESS)
+                        st = gr_pow_ui(&R, &t, b, ctx);
+                    pick = 0;
+                }
+                else
+                {
+                    st = gr_pow_ui(&t, gw + j, b, ctx);
+                    if (st == GR_SUCCESS)
+                        st = _tca_mul(&R, &R, &t, ctx);
+                }
+            }
+
+            if (st == GR_SUCCESS && ng > 1 && q > 1)
+                st = _tca_root_ui(&R, &R, q, ctx);
+            if (st == GR_SUCCESS)
+                st = _tca_mul(&pref, &pref, &R, ctx);
+
+            /* (integer coefficients: the product of the powers, exactly) */
+            if (q == 1)
+                pick = 0;
+
+            /* zeta = exp(sum c_j log(w_j)) / (the product): the q-th
+               root of unity in its enclosure, when the enclosure meets
+               one only */
+            if (st == GR_SUCCESS && ng > 1 && q > 1)
+            {
+                acb_t zx, zy, zt, zr;
+                arb_t ang;
+                slong prec;
+
+                acb_init(zx);
+                acb_init(zy);
+                acb_init(zt);
+                acb_init(zr);
+                arb_init(ang);
+
+                for (prec = GR_TOWER_DEFAULT_PREC; pick < 0 && prec < 2 * _tca_prec_limit(&pref, ctx); prec *= 2)
+                {
+                    int good = 1, hits = 0;
+
+                    acb_zero(zx);
+                    for (j = 0; j < ng && good; j++)
+                    {
+                        if (_tca_get_acb_impl(zt, gt + j, prec, ctx) != GR_SUCCESS)
+                            good = 0;
+                        acb_mul_fmpz(zt, zt, fmpq_numref(gc + j), prec);
+                        acb_div_fmpz(zt, zt, fmpq_denref(gc + j), prec);
+                        acb_add(zx, zx, zt, prec);
+                    }
+                    if (!good || _tca_get_acb_impl(zy, &pref, prec, ctx) != GR_SUCCESS || acb_contains_zero(zy))
+                        continue;
+                    acb_exp(zx, zx, prec);
+                    acb_div(zr, zx, zy, prec);
+                    if (!acb_is_finite(zr))
+                        continue;
+                    for (k = 0; k < (slong) q; k++)
+                    {
+                        arb_set_si(ang, 2 * k);
+                        arb_div_ui(ang, ang, q, prec);
+                        arb_sin_cos_pi(acb_imagref(zt), acb_realref(zt), ang, prec);
+                        if (acb_overlaps(zr, zt))
+                        {
+                            hits++;
+                            pick = k;
+                        }
+                    }
+                    if (hits != 1)
+                        pick = -1;
+                }
+
+                acb_clear(zx);
+                acb_clear(zy);
+                acb_clear(zt);
+                acb_clear(zr);
+                arb_clear(ang);
+            }
+
+            if (st == GR_SUCCESS && pick > 0)
+            {
+                st = _tca_root_of_unity(&t, pick, q, ctx);
+                if (st == GR_SUCCESS)
+                    st = _tca_mul(&pref, &pref, &t, ctx);
+            }
+            if (st == GR_SUCCESS && pick >= 0)
+                st = _tca_mul(&acc, &acc, &pref, ctx);
+
+            /* (otherwise: an exponential generator, as before) */
+            if (st != GR_SUCCESS || pick < 0)
+                ok = 0;
+        }
+
+        _tca_clear(&pref, ctx);
+        _tca_clear(&R, ctx);
+    }
+
+    for (j = 0; j < ng; j++)
+    {
+        _tca_clear(gw + j, ctx);
+        _tca_clear(gt + j, ctx);
+        fmpq_clear(gc + j);
+    }
+
     if (ok && *status == GR_SUCCESS)
         _tca_swap(res, &acc, ctx);
 
@@ -1260,8 +1713,7 @@ _trans_gen_find(tca_t x, int kind, slong param)
         x = _tca_flat_view(x);
         fmpz_mpoly_q_init(d, F->mctx);
         gr_tower_flat_convert(d, &g->arg.data, g->arg.mctx, F);
-        fmpz_mpoly_q_sub(d, d, &x->elem.flat.data, F->mctx);
-        t = gr_tower_flat_num_is_zero(d, F);
+        t = gr_tower_flat_equal(d, &x->elem.flat.data, F, NULL, NULL);
         fmpz_mpoly_q_clear(d, F->mctx);
 
         if (t == T_TRUE)
@@ -1275,6 +1727,19 @@ _trans_gen_find(tca_t x, int kind, slong param)
     return found_gid;
 }
 
+/* The argument of the generator d of T was proved real by the caller
+   (CA_CTX(ctx)->arg_real_next): see gr_tower_gen_struct.arg_real. */
+static void
+_mark_arg_real(gr_tower_struct * T, slong d)
+{
+    gr_tower_gen_struct * g = GR_TOWER_GEN(T, d);
+    if (d >= 0 && GR_TOWER_KIND_IS_SPECIAL(g->kind) && !g->arg_real)
+    {
+        g->arg_real = 1;
+        g->enclosure_prec = 0;
+    }
+}
+
 static int
 _tca_trans_gen_param(tca_t res, tca_t x, int kind, slong param, gr_ctx_t ctx)
 {
@@ -1284,6 +1749,9 @@ _tca_trans_gen_param(tca_t res, tca_t x, int kind, slong param, gr_ctx_t ctx)
     ulong def_id = 0;
     char * name = NULL;
     int status;
+    int arg_real = CA_CTX(ctx)->arg_real_next;
+
+    CA_CTX(ctx)->arg_real_next = 0;
 
     x = _tca_flat_view(x);
     F = x->F;
@@ -1319,6 +1787,8 @@ _tca_trans_gen_param(tca_t res, tca_t x, int kind, slong param, gr_ctx_t ctx)
         {
             /* (the zero tests may have restructured the tower: the
                generator is identified by its gid) */
+            if (arg_real)
+                _mark_arg_real(T, gr_tower_gid_order(T, found_gid));
             _tca_set_gen_d(res, F, gr_tower_gid_order(T, found_gid), ctx);
             return GR_SUCCESS;
         }
@@ -1367,6 +1837,8 @@ _tca_trans_gen_param(tca_t res, tca_t x, int kind, slong param, gr_ctx_t ctx)
             gr_tower_gen_struct * ng = GR_TOWER_GEN(T, T->num_gens - 1);
             slong gid = ng->gid;
             _tca_set_def(ng, T, def_id, name, ctx);
+            if (arg_real)
+                _mark_arg_real(T, T->num_gens - 1);
             _gr_tower_search_relations(F, GR_TOWER_DEFAULT_PREC);
             _tca_set_gen_d(res, F, gr_tower_gid_order(T, gid), ctx);
         }
@@ -1396,6 +1868,8 @@ _tca_trans_gen_param(tca_t res, tca_t x, int kind, slong param, gr_ctx_t ctx)
 
         _tca_set_def(GR_TOWER_GEN(T, T->num_gens - 1), T, def_id, name, ctx);
         flint_free(name);
+        if (arg_real)
+            _mark_arg_real(T, T->num_gens - 1);
 
         /* a cheap relation search at adjunction time keeps the towers
            small (exp(log(x)) becomes x at once); it may reorder the
@@ -1405,6 +1879,146 @@ _tca_trans_gen_param(tca_t res, tca_t x, int kind, slong param, gr_ctx_t ctx)
         _tca_set_gen_d(res, F, gr_tower_gid_order(T, gid), ctx);
     }
     return GR_SUCCESS;
+}
+
+/*
+    The logarithm of c times a monomial in exponential generators, with
+    exponents of either sign and a positive rational c:
+
+        log(c prod_j exp(u_j)^(e_j)) = log(c) + sum_j e_j u_j - 2 pi i k,
+
+    where k is the integer for which the imaginary part is in (-pi, pi],
+    read from an enclosure of W = sum_j e_j u_j: k = ceil((Im W - pi) /
+    (2 pi)). This is the counterpart of GR_TOWER_OPT_EXP_SPLIT, with
+    which exp(a + b) is such a monomial and not a generator of its own.
+    Returns 1 and sets *status if the rule applies (and k is determined).
+*/
+static int
+_tca_log_exp_monomial(tca_t res, tca_t x, int * status, gr_ctx_t ctx)
+{
+    gr_tower_flat_struct * F;
+    gr_tower_struct * T;
+    const fmpz_mpoly_struct * num, * den;
+    ulong * en, * ed;
+    slong i, d, nvars = 0;
+    fmpq_t c, zero;
+    tca_struct W, u;
+    int ok = 1, applied = 0;
+
+    x = _tca_flat_view(x);
+    F = x->F;
+    T = F->T;
+    num = fmpz_mpoly_q_numref(&x->elem.flat.data);
+    den = fmpz_mpoly_q_denref(&x->elem.flat.data);
+
+    if (fmpz_mpoly_length(num, F->mctx) != 1 || fmpz_mpoly_length(den, F->mctx) != 1)
+        return 0;
+
+    fmpq_init(c);
+    fmpq_init(zero);
+    _tca_init(&W, ctx);
+    _tca_init(&u, ctx);
+    en = flint_malloc(sizeof(ulong) * F->cap);
+    ed = flint_malloc(sizeof(ulong) * F->cap);
+    fmpz_mpoly_get_term_exp_ui(en, num, 0, F->mctx);
+    fmpz_mpoly_get_term_exp_ui(ed, den, 0, F->mctx);
+    fmpz_mpoly_get_term_coeff_fmpz(fmpq_numref(c), num, 0, F->mctx);
+    fmpz_mpoly_get_term_coeff_fmpz(fmpq_denref(c), den, 0, F->mctx);
+    if (fmpz_sgn(fmpq_denref(c)) < 0)
+    {
+        fmpz_neg(fmpq_numref(c), fmpq_numref(c));
+        fmpz_neg(fmpq_denref(c), fmpq_denref(c));
+    }
+    fmpq_canonicalise(c);
+    ok = fmpq_sgn(c) > 0;
+
+    for (i = 0; i < F->cap && ok; i++)
+    {
+        slong e = (slong) en[i] - (slong) ed[i];
+        slong found = -1;
+
+        if (e == 0)
+            continue;
+
+        for (d = 0; d < T->num_gens; d++)
+        {
+            const gr_tower_gen_struct * g = GR_TOWER_GEN(T, d);
+            int is_exp = (g->kind == GR_TOWER_EXP) || (g->kind == GR_TOWER_ALGEBRAIC && g->def_kind == GR_TOWER_EXP);
+            if (GR_TOWER_FLAT_VAR_D(F, d) == i && is_exp && g->arg.mctx != NULL)
+                found = d;
+        }
+        if (found < 0)
+        {
+            ok = 0;
+            break;
+        }
+
+        _tca_set_flat(&u, F, &GR_TOWER_GEN(T, found)->arg.data, GR_TOWER_GEN(T, found)->arg.mctx, ctx);
+        ok = (gr_mul_si(&u, &u, e, ctx) == GR_SUCCESS) && (_tca_add(&W, &W, &u, ctx) == GR_SUCCESS);
+        nvars++;
+    }
+
+    if (ok && nvars >= 1)
+    {
+        acb_t z;
+        arb_t t, pi;
+        fmpz_t k, k2;
+        arf_t lo, hi;
+
+        acb_init(z); arb_init(t); arb_init(pi); fmpz_init(k); fmpz_init(k2); arf_init(lo); arf_init(hi);
+        if (tca_get_acb(z, &W, GR_TOWER_DEFAULT_PREC, ctx) == GR_SUCCESS && acb_is_finite(z))
+        {
+            /* k = ceil((Im W - pi) / (2 pi)), the same at both ends */
+            arb_const_pi(pi, GR_TOWER_DEFAULT_PREC);
+            arb_sub(t, acb_imagref(z), pi, GR_TOWER_DEFAULT_PREC);
+            arb_div(t, t, pi, GR_TOWER_DEFAULT_PREC);
+            arb_mul_2exp_si(t, t, -1);
+            arb_get_lbound_arf(lo, t, GR_TOWER_DEFAULT_PREC);
+            arb_get_ubound_arf(hi, t, GR_TOWER_DEFAULT_PREC);
+            if (arf_cmpabs_2exp_si(lo, 60) < 0 && arf_cmpabs_2exp_si(hi, 60) < 0)
+            {
+                arf_ceil(lo, lo);
+                arf_ceil(hi, hi);
+                arf_get_fmpz(k, lo, ARF_RND_DOWN);
+                arf_get_fmpz(k2, hi, ARF_RND_DOWN);
+                if (fmpz_equal(k, k2))
+                {
+                    int st;
+
+                    applied = 1;
+                    st = fmpq_is_one(c) ? _tca_zero(res, ctx) : _tca_log_gaussian(res, c, zero, ctx);
+                    if (st == GR_SUCCESS)
+                        st = _tca_add(res, res, &W, ctx);
+                    if (st == GR_SUCCESS && !fmpz_is_zero(k))
+                    {
+                        tca_struct ii;
+                        _tca_init(&ii, ctx);
+                        st = _tca_pi(&u, ctx);
+                        if (st == GR_SUCCESS)
+                            st = _tca_i(&ii, ctx);
+                        if (st == GR_SUCCESS)
+                            st = _tca_mul(&u, &u, &ii, ctx);
+                        fmpz_mul_2exp(k, k, 1);
+                        if (st == GR_SUCCESS)
+                            st = gr_mul_fmpz(&u, &u, k, ctx);
+                        if (st == GR_SUCCESS)
+                            st = _tca_sub(res, res, &u, ctx);
+                        _tca_clear(&ii, ctx);
+                    }
+                    *status = st;
+                }
+            }
+        }
+        acb_clear(z); arb_clear(t); arb_clear(pi); fmpz_clear(k); fmpz_clear(k2); arf_clear(lo); arf_clear(hi);
+    }
+
+    flint_free(en);
+    flint_free(ed);
+    _tca_clear(&W, ctx);
+    _tca_clear(&u, ctx);
+    fmpq_clear(c);
+    fmpq_clear(zero);
+    return applied;
 }
 
 int
@@ -1468,6 +2082,15 @@ _tca_exp_log(tca_t res, const tca_t x_in, int kind, gr_ctx_t ctx)
             return st;
         }
         fmpq_clear(c);
+    }
+
+    /* with GR_TOWER_OPT_EXP_SPLIT, likewise for a monomial in
+       exponential generators */
+    if (kind == GR_TOWER_LOG && x->F != L->trivial && L->options[GR_TOWER_OPT_EXP_SPLIT])
+    {
+        int st;
+        if (_tca_log_exp_monomial(res, x, &st, ctx))
+            return st;
     }
 
     /* trivial values */
@@ -1640,6 +2263,47 @@ _tca_exp_log(tca_t res, const tca_t x_in, int kind, gr_ctx_t ctx)
         fmpq_clear(r);
         if (st)
             return status;
+    }
+
+    /* GR_TOWER_OPT_EXP_SPLIT: the exponential of a sum of terms (a
+       polynomial in the generators with a rational common denominator)
+       is the product of the exponentials of the terms, each of which
+       comes back here with one term */
+    if (kind == GR_TOWER_EXP && L->options[GR_TOWER_OPT_EXP_SPLIT] && x->F != L->trivial)
+    {
+        const fmpz_mpoly_ctx_struct * mctx = x->elem.flat.mctx;
+        const fmpz_mpoly_q_struct * q = &x->elem.flat.data;
+        slong i, n = fmpz_mpoly_length(fmpz_mpoly_q_numref(q), mctx);
+
+        if (n >= 2 && n <= 64 && fmpz_mpoly_is_fmpz(fmpz_mpoly_q_denref(q), mctx))
+        {
+            tca_struct t, e, prod;
+            fmpz_mpoly_q_t term;
+            gr_tower_flat_struct * F = x->F;
+
+            _tca_init(&t, ctx);
+            _tca_init(&e, ctx);
+            _tca_init(&prod, ctx);
+            fmpz_mpoly_q_init(term, mctx);
+            status = _tca_one(&prod, ctx);
+            for (i = 0; i < n && status == GR_SUCCESS; i++)
+            {
+                fmpz_mpoly_get_term(fmpz_mpoly_q_numref(term), fmpz_mpoly_q_numref(q), i, mctx);
+                fmpz_mpoly_set(fmpz_mpoly_q_denref(term), fmpz_mpoly_q_denref(q), mctx);
+                fmpz_mpoly_q_canonicalise(term, mctx);
+                _tca_set_flat(&t, F, term, mctx, ctx);
+                status = _tca_exp_log(&e, &t, GR_TOWER_EXP, ctx);
+                if (status == GR_SUCCESS)
+                    status = _tca_mul(&prod, &prod, &e, ctx);
+            }
+            if (status == GR_SUCCESS)
+                status = _tca_set(res, &prod, ctx);
+            fmpz_mpoly_q_clear(term, mctx);
+            _tca_clear(&t, ctx);
+            _tca_clear(&e, ctx);
+            _tca_clear(&prod, ctx);
+            return status;
+        }
     }
 
     return _tca_trans_gen(res, x, kind, ctx);
@@ -1825,11 +2489,79 @@ _tca_special_gen(tca_t res, const tca_t x_in, int kind, slong param, gr_ctx_t ct
     return status;
 }
 
+/*
+    A special function at an argument whose enclosure meets the real axis
+    without being real: a real number written with generators which are
+    not real (cos(3/4) in a complex field) has such enclosures at every
+    precision. Whether the argument is real is then decided exactly,
+    which costs little when it is (it is fixed by the conjugation map of
+    its tower), and the generator of a real argument is marked
+    (gr_tower_gen_struct.arg_real): its enclosures are computed at the
+    real part of the enclosure of the argument. This is necessary on a
+    branch cut of the real axis, where the function is not continuous
+    across the axis and the enclosure of the argument gives the
+    generator none: K(m) and E(m) for m > 1, Li_s(x) for x > 1 (W_k has
+    its own test, with other cuts: tca/special.c). It is useful
+    elsewhere: the value is recognized as real where the function is,
+    and ball arithmetic does better at a real ball than at a complex one
+    (acb_polylog returns [+/- 6e4] for Li_3 at 0.73 + [+/- 1e-30] i).
+    Returns GR_UNABLE if the realness is not decided on a cut.
+*/
+int
+_tca_special_real_arg(int * arg_real, const tca_t x, int kind, gr_ctx_t ctx)
+{
+    acb_t a;
+    arb_t t;
+    int status = GR_SUCCESS;
+
+    *arg_real = 0;
+    if (!GR_TOWER_KIND_IS_SPECIAL(kind) || kind == GR_TOWER_CONSTANT)
+        return GR_SUCCESS;
+
+    acb_init(a);
+    arb_init(t);
+    if (_tca_get_acb_impl(a, x, 64, ctx) == GR_SUCCESS && acb_is_finite(a) &&
+            arb_contains_zero(acb_imagref(a)) && !arb_is_zero(acb_imagref(a)))
+    {
+        truth_t re = _tca_is_real_exact(x, ctx);
+        if (re == T_TRUE)
+            *arg_real = 1;
+        else if (re == T_UNKNOWN && (kind == GR_TOWER_ELLIPTIC_K || kind == GR_TOWER_ELLIPTIC_E ||
+                                     kind == GR_TOWER_POLYLOG || kind == GR_TOWER_HYPGEOM))
+        {
+            arb_sub_ui(t, acb_realref(a), 1, 64);
+            if (!arb_is_negative(t))
+                status = GR_UNABLE;
+        }
+    }
+    acb_clear(a);
+    arb_clear(t);
+    return status;
+}
+
 int
 _tca_special_gen_locked(tca_t res, const tca_t x, int kind, slong param, gr_ctx_t ctx)
 {
     int status;
     _tca_lock(ctx);
+    if (kind != GR_TOWER_CONSTANT && !CA_CTX(ctx)->arg_real_next)
+    {
+        int arg_real;
+        status = _tca_special_real_arg(&arg_real, x, kind, ctx);
+        if (status != GR_SUCCESS)
+        {
+            _tca_unlock(ctx);
+            return status;
+        }
+        if (arg_real)
+        {
+            CA_CTX(ctx)->arg_real_next = 1;
+            status = _tca_special_gen_locked(res, x, kind, param, ctx);
+            CA_CTX(ctx)->arg_real_next = 0;
+            _tca_unlock(ctx);
+            return status;
+        }
+    }
     if (kind != GR_TOWER_CONSTANT && ((const tca_struct *) x)->shallow)
     {
         tca_struct t;
@@ -1841,6 +2573,18 @@ _tca_special_gen_locked(tca_t res, const tca_t x, int kind, slong param, gr_ctx_
     }
     else
         status = _tca_special_gen(res, x, kind, param, ctx);
+    _tca_unlock(ctx);
+    return status;
+}
+
+int
+_tca_special_gen_real_arg_locked(tca_t res, const tca_t x, int kind, slong param, gr_ctx_t ctx)
+{
+    int status;
+    _tca_lock(ctx);
+    CA_CTX(ctx)->arg_real_next = 1;
+    status = _tca_special_gen_locked(res, x, kind, param, ctx);
+    CA_CTX(ctx)->arg_real_next = 0;
     _tca_unlock(ctx);
     return status;
 }

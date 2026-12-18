@@ -123,6 +123,26 @@ _tower_has_def(gr_tower_flat_struct * F, gr_tower_flat_struct * S, slong d, gr_c
     return 0;
 }
 
+/* Whether F has the first p definitions of S as generators or as
+   aliases (not only as structured images, see _tower_has_def). */
+static int
+_tower_has_prefix_exact(gr_tower_flat_struct * F, gr_tower_flat_struct * S, slong p, gr_ctx_t ctx)
+{
+    tca_ctx_struct * L = CA_CTX(ctx);
+    slong d, i;
+
+    for (d = 0; d < p; d++)
+    {
+        ulong def_id = GR_TOWER_GEN(S->T, d)->def_id;
+        int found = (gr_tower_find_def(F->T, def_id) > 0 || gr_tower_find_trans_def(F->T, def_id) > 0);
+        for (i = 0; i < L->num_aliases && !found; i++)
+            found = (L->aliases[i].F == F && L->aliases[i].def_id == def_id);
+        if (!found)
+            return 0;
+    }
+    return 1;
+}
+
 /* Definition id of the generator with definition order d in T. */
 static ulong
 _gen_def_id(const gr_tower_struct * T, slong d)
@@ -388,11 +408,46 @@ _rebase_applies(gr_tower_struct * T, const tca_rebase_struct * r)
     slong d = gr_tower_find_def_order(T, r->def_id);
     const gr_tower_gen_struct * g;
 
-    if (d < 0 || !(gr_tower_find_def_order(T, r->trigger[0]) >= 0 ||
-                   (r->trigger[1] != 0 && gr_tower_find_def_order(T, r->trigger[1]) >= 0)))
+    if (d < 0)
+        return 0;
+    if (r->needs != NULL)
+    {
+        slong i;
+        for (i = 0; i < r->num_needs; i++)
+            if (gr_tower_find_def_order(T, r->needs[i]) < 0)
+                return 0;
+    }
+    else if (!(gr_tower_find_def_order(T, r->trigger[0]) >= 0 ||
+               (r->trigger[1] != 0 && gr_tower_find_def_order(T, r->trigger[1]) >= 0)))
         return 0;
     g = GR_TOWER_GEN(T, d);
     return !(g->kind == GR_TOWER_ALGEBRAIC && gr_tower_step_degree(T, g->index) == 1);
+}
+
+/* whether the relation record r (see _tca_rebase_export) is among the
+   definitions rel[0..nrel-1]: its definition and those of its value. A
+   relation is applied in a tower only among the generators that the
+   elements at hand involve: applied wherever the tower merely contains
+   them, it would move generators of other computations (later in the
+   tower) in front of the elements built on its definition. */
+static int
+_rebase_relevant(const tca_rebase_struct * r, const ulong * rel, slong nrel)
+{
+    slong i, j;
+    int found;
+
+    if (r->needs == NULL || rel == NULL)
+        return 1;
+    for (i = -1; i < r->num_needs; i++)
+    {
+        ulong id = (i < 0) ? r->def_id : r->needs[i];
+        found = 0;
+        for (j = 0; j < nrel && !found; j++)
+            found = (rel[j] == id);
+        if (!found)
+            return 0;
+    }
+    return 1;
 }
 
 /* the definitions of the value of r in F (its prefix absorbed in place,
@@ -406,6 +461,10 @@ _rebase_absorb(gr_tower_flat_struct * F, tca_rebase_struct * r, gr_ctx_t ctx)
     gr_tower_map_t my;
     slong k;
     int ok;
+
+    /* (a relation between definitions, all present in F) */
+    if (r->needs != NULL)
+        return 1;
 
     if (v->F == F || _tower_contains_prefix(F, v->F, v->level, ctx))
         return 1;
@@ -435,7 +494,34 @@ _rebase_absorb(gr_tower_flat_struct * F, tca_rebase_struct * r, gr_ctx_t ctx)
 static int
 _rebase_image(fmpz_mpoly_q_t res, gr_tower_flat_struct * F, tca_rebase_struct * r, gr_ctx_t ctx)
 {
-    tca_struct * v = _tca_flat_view(&r->value);
+    tca_struct * v;
+
+    if (r->needs != NULL)
+    {
+        /* the generators of F for the definitions */
+        slong * c = flint_malloc(sizeof(slong) * FLINT_MAX(r->num_needs, 1));
+        slong i;
+        int ok = 1;
+        c[0] = 0;
+        for (i = 0; i < r->num_needs && ok; i++)
+        {
+            slong d = gr_tower_find_def_order(F->T, r->needs[i]);
+            if (d < 0)
+                ok = 0;
+            else
+                c[i] = GR_TOWER_FLAT_VAR_D(F, d);
+        }
+        if (ok)
+        {
+            fmpz_mpoly_compose_fmpz_mpoly_gen(fmpz_mpoly_q_numref(res), fmpz_mpoly_q_numref(&r->vdata), c, r->vctx, F->mctx);
+            fmpz_mpoly_compose_fmpz_mpoly_gen(fmpz_mpoly_q_denref(res), fmpz_mpoly_q_denref(&r->vdata), c, r->vctx, F->mctx);
+            fmpz_mpoly_q_canonicalise(res, F->mctx);
+        }
+        flint_free(c);
+        return ok;
+    }
+
+    v = _tca_flat_view(&r->value);
     if (v->F == F)
     {
         gr_tower_flat_convert(res, &v->elem.flat.data, v->elem.flat.mctx, F);
@@ -481,8 +567,10 @@ _rebase_apply(gr_tower_flat_struct * F, const slong * idx, slong n, gr_ctx_t ctx
 
 static int _rebase_ready(slong i, gr_ctx_t ctx);
 
-void
-_tca_rebase_tower(gr_tower_flat_struct * F, gr_ctx_t ctx)
+/* applies the records that apply to F (relations_only: those of the
+   relations found in towers, see _tca_rebase_export) */
+static void
+_rebase_tower(gr_tower_flat_struct * F, int relations_only, const ulong * rel, slong nrel, gr_ctx_t ctx)
 {
     tca_ctx_struct * L = CA_CTX(ctx);
     slong i, n, n0;
@@ -504,7 +592,8 @@ _tca_rebase_tower(gr_tower_flat_struct * F, gr_ctx_t ctx)
     {
         n = 0;
         for (i = 0; i < n0; i++)
-            if (!failed[i] && _rebase_applies(F->T, L->rebases + i))
+            if (!failed[i] && (!relations_only || L->rebases[i].needs != NULL) &&
+                _rebase_relevant(L->rebases + i, rel, nrel) && _rebase_applies(F->T, L->rebases + i))
             {
                 if (_rebase_ready(i, ctx) && _rebase_absorb(F, L->rebases + i, ctx))
                     idx[n++] = i;
@@ -537,6 +626,12 @@ _tca_rebase_tower(gr_tower_flat_struct * F, gr_ctx_t ctx)
     L->rebasing = 0;
 }
 
+void
+_tca_rebase_tower(gr_tower_flat_struct * F, gr_ctx_t ctx)
+{
+    _rebase_tower(F, 0, NULL, 0, ctx);
+}
+
 /* stores the value (a copy in a tower of its prefix: the record should
    not keep a large tower alive) */
 static void
@@ -563,8 +658,11 @@ _rebase_new(ulong def_id, ulong trigger, ulong trigger2, gr_ctx_t ctx)
     tca_rebase_struct * r;
     slong i;
 
+    /* (one record of the special values per definition; the relations
+       found in towers are told apart by the definitions they involve,
+       see _tca_rebase_export) */
     for (i = 0; i < L->num_rebases; i++)
-        if (L->rebases[i].def_id == def_id)
+        if (L->rebases[i].def_id == def_id && L->rebases[i].needs == NULL && trigger != 0)
             return NULL;
 
     if (L->num_rebases == L->alloc_rebases)
@@ -576,6 +674,9 @@ _rebase_new(ulong def_id, ulong trigger, ulong trigger2, gr_ctx_t ctx)
     r->def_id = def_id;
     r->trigger[0] = trigger;
     r->trigger[1] = trigger2;
+    r->needs = NULL;
+    r->num_needs = 0;
+    r->vctx = NULL;
     _tca_init(&r->value, ctx);
     r->have_value = 0;
     r->fn = NULL;
@@ -616,6 +717,174 @@ _tca_rebase_clear(tca_rebase_struct * r, gr_ctx_t ctx)
     _tca_clear(&r->value, ctx);
     if (r->data != NULL)
         r->data_clear(r->data, CA_CTX(ctx));
+    _tca_rebase_clear_relation(r);
+}
+
+/* (the data of a relation found in a tower, see _tca_rebase_export) */
+void
+_tca_rebase_clear_relation(tca_rebase_struct * r)
+{
+    if (r->vctx != NULL)
+    {
+        fmpz_mpoly_q_clear(&r->vdata, r->vctx);
+        fmpz_mpoly_ctx_clear(r->vctx);
+        flint_free(r->vctx);
+        r->vctx = NULL;
+    }
+    flint_free(r->needs);
+    r->needs = NULL;
+}
+
+/*
+    Relations flow between the towers of a context through the records:
+    a generator of F with a linear modulus X - v (a transcendental
+    generator eliminated by a relation, a step refined to a linear
+    factor, a generator expressed through a basis) is a proven identity
+    between numbers, X = v, which holds in every tower containing X and
+    the generators v involves, whatever their order there. It is
+    exported as a record: the reduced value as a fraction in variables
+    standing for the definitions it involves (no tower is kept for it).
+    The record applies to the towers containing these definitions, when
+    their elements involving X are next used (_tca_rebase_check): X
+    becomes linear there too, without a relation search or a zero test.
+    Records are told apart by (definition, definitions involved); they
+    are dropped with their definitions (_tca_gc_pass).
+*/
+void
+_tca_rebase_export(gr_tower_flat_struct * F, gr_ctx_t ctx)
+{
+    tca_ctx_struct * L = CA_CTX(ctx);
+    gr_tower_struct * T = F->T;
+    slong d, e, i, nvars;
+    int * mark, * used;
+    fmpz_mpoly_ctx_struct * mctx;
+
+    if (F == L->trivial || L->rebasing || L->options[GR_TOWER_OPT_RELATION_FLOW] == 0)
+        return;
+    if (F->export_key == T->version + 1)
+        return;
+    F->export_key = T->version + 1;
+    if (T->length == 0)
+        return;
+
+    _tca_assign_def_ids(F, ctx);
+    gr_tower_flat_ensure(F);
+    mctx = F->mctx;
+    nvars = mctx->minfo->nvars;
+    mark = flint_malloc(sizeof(int) * (T->num_gens + 1));
+    used = flint_malloc(sizeof(int) * FLINT_MAX(nvars, 1));
+
+    for (d = 0; d < T->num_gens && F->mctx == mctx; d++)
+    {
+        const gr_tower_gen_struct * g = GR_TOWER_GEN(T, d);
+        fmpz_mpoly_q_t v;
+        fmpz_mpoly_t c;
+        ulong * needs, def_id = g->def_id;
+        slong num_needs = 0, deg, var;
+        int ok = 1;
+
+        if (g->kind != GR_TOWER_ALGEBRAIC || gr_tower_step_degree(T, g->index) != 1 || def_id == 0)
+            continue;
+
+        /* v = -c0 / c1 for the modulus c1 X + c0 */
+        var = GR_TOWER_FLAT_VAR_D(F, d);
+        fmpz_mpoly_q_init(v, mctx);
+        fmpz_mpoly_init(c, mctx);
+        deg = 0;
+        fmpz_mpoly_get_coeff_vars_ui(c, _gr_tower_flat_ideal_elem(F, g->index), &var, (ulong *) &deg, 1, mctx);
+        fmpz_mpoly_neg(fmpz_mpoly_q_numref(v), c, mctx);
+        deg = 1;
+        fmpz_mpoly_get_coeff_vars_ui(fmpz_mpoly_q_denref(v), _gr_tower_flat_ideal_elem(F, g->index), &var, (ulong *) &deg, 1, mctx);
+        fmpz_mpoly_clear(c, mctx);
+        if (fmpz_mpoly_is_zero(fmpz_mpoly_q_denref(v), mctx))
+            ok = 0;
+        else
+        {
+            fmpz_mpoly_q_canonicalise(v, mctx);
+            ok = (gr_tower_flat_reduce(v, F) == GR_SUCCESS) && F->mctx == mctx;
+        }
+
+        /* the generators v involves */
+        if (ok)
+        {
+            for (e = 0; e < T->num_gens; e++)
+                mark[e] = 0;
+            for (i = 0; i < 2; i++)
+            {
+                slong w;
+                fmpz_mpoly_used_vars(used, i ? fmpz_mpoly_q_denref(v) : fmpz_mpoly_q_numref(v), mctx);
+                for (w = 0; w < nvars; w++)
+                    if (used[w] && F->cap - 1 - w >= 0 && F->cap - 1 - w < T->num_gens)
+                        mark[F->cap - 1 - w] = 1;
+            }
+            if (mark[d])
+                ok = 0;
+        }
+
+        needs = flint_malloc(sizeof(ulong) * (T->num_gens + 1));
+        for (e = 0; e < T->num_gens && ok; e++)
+        {
+            if (mark[e])
+            {
+                if (GR_TOWER_GEN(T, e)->def_id == 0)
+                    ok = 0;
+                needs[num_needs++] = GR_TOWER_GEN(T, e)->def_id;
+            }
+        }
+        if (ok)
+        {
+            slong j;
+            /* (sorted: the key of the record) */
+            for (i = 1; i < num_needs; i++)
+                for (j = i; j > 0 && needs[j - 1] > needs[j]; j--)
+                {
+                    ulong t = needs[j]; needs[j] = needs[j - 1]; needs[j - 1] = t;
+                }
+            for (i = 0; i < L->num_rebases && ok; i++)
+            {
+                const tca_rebase_struct * r = L->rebases + i;
+                if (r->def_id == def_id && r->needs != NULL && r->num_needs == num_needs)
+                {
+                    for (j = 0; j < num_needs && r->needs[j] == needs[j]; j++) ;
+                    if (j == num_needs)
+                        ok = 0;
+                }
+            }
+        }
+
+        if (ok)
+        {
+            /* the value in the variables needs[0], needs[1], ... */
+            tca_rebase_struct * r = _rebase_new(def_id, 0, 0, ctx);
+            slong * c = flint_calloc(FLINT_MAX(nvars, 1), sizeof(slong));
+            slong j;
+
+            for (e = 0; e < T->num_gens; e++)
+            {
+                if (!mark[e])
+                    continue;
+                for (j = 0; needs[j] != GR_TOWER_GEN(T, e)->def_id; j++) ;
+                c[GR_TOWER_FLAT_VAR_D(F, e)] = j;
+            }
+            r->vctx = flint_malloc(sizeof(fmpz_mpoly_ctx_struct));
+            fmpz_mpoly_ctx_init(r->vctx, FLINT_MAX(num_needs, 1), ORD_LEX);
+            fmpz_mpoly_q_init(&r->vdata, r->vctx);
+            fmpz_mpoly_compose_fmpz_mpoly_gen(fmpz_mpoly_q_numref(&r->vdata), fmpz_mpoly_q_numref(v), c, mctx, r->vctx);
+            fmpz_mpoly_compose_fmpz_mpoly_gen(fmpz_mpoly_q_denref(&r->vdata), fmpz_mpoly_q_denref(v), c, mctx, r->vctx);
+            fmpz_mpoly_q_canonicalise(&r->vdata, r->vctx);
+            r->needs = needs;
+            r->num_needs = num_needs;
+            r->have_value = 1;
+            needs = NULL;
+            flint_free(c);
+        }
+
+        flint_free(needs);
+        fmpz_mpoly_q_clear(v, mctx);
+    }
+
+    flint_free(mark);
+    flint_free(used);
 }
 
 /* the value of the record i, computed if needed (0 on failure) */
@@ -738,11 +1007,22 @@ _tca_rebase_check(gr_tower_flat_struct * F, const fmpz_mpoly_q_struct * x, slong
     tca_ctx_struct * L = CA_CTX(ctx);
     gr_tower_struct * T = F->T;
     char * need;
-    slong i, d, t0, t1;
+    ulong * rel;
+    slong i, d, t0, t1, nrel = 0;
     int mix = 0;
     ulong version;
 
-    if (L->num_rebases == 0 || L->rebasing || F == L->trivial)
+    if (L->rebasing || F == L->trivial)
+        return 0;
+    /* (the relations found in F since it was last used, for the other
+       towers; they do not apply to F itself) */
+    {
+        fmpz_mpoly_ctx_struct * mctx = F->mctx;
+        _tca_rebase_export(F, ctx);
+        if (F->mctx != mctx)
+            return 1;
+    }
+    if (L->num_rebases == 0)
         return 0;
     gr_tower_flat_ensure(F);
     if (!_rebase_pending(F, ctx))
@@ -750,6 +1030,10 @@ _tca_rebase_check(gr_tower_flat_struct * F, const fmpz_mpoly_q_struct * x, slong
 
     need = flint_calloc(T->num_gens + 1, 1);
     _rebase_deps(need, x, n, F);
+    rel = flint_malloc(sizeof(ulong) * (T->num_gens + 1));
+    for (d = 0; d < T->num_gens; d++)
+        if (need[d] && GR_TOWER_GEN(T, d)->def_id != 0)
+            rel[nrel++] = GR_TOWER_GEN(T, d)->def_id;
     for (i = 0; i < L->num_rebases && !mix; i++)
     {
         const tca_rebase_struct * r = L->rebases + i;
@@ -758,14 +1042,26 @@ _tca_rebase_check(gr_tower_flat_struct * F, const fmpz_mpoly_q_struct * x, slong
         d = gr_tower_find_def_order(T, r->def_id);
         t0 = gr_tower_find_def_order(T, r->trigger[0]);
         t1 = (r->trigger[1] != 0) ? gr_tower_find_def_order(T, r->trigger[1]) : -1;
-        mix = d >= 0 && need[d] && ((t0 >= 0 && need[t0]) || (t1 >= 0 && need[t1]));
+        if (r->needs != NULL)
+            mix = d >= 0 && need[d] && _rebase_relevant(r, rel, nrel);
+        else
+            mix = d >= 0 && need[d] && ((t0 >= 0 && need[t0]) || (t1 >= 0 && need[t1]));
     }
     flint_free(need);
     if (!mix)
+    {
+        flint_free(rel);
         return 0;
+    }
 
     version = T->version;
-    _tca_rebase_tower(F, ctx);
+    _rebase_tower(F, 0, rel, nrel, ctx);
+    flint_free(rel);
+    /* (every record that applies was tried: those which failed, a cycle
+       among the values say, are not tried again until the tower or the
+       records change) */
+    if (T->version == version && F->rebase_key[0] == L->rebase_serial + 1)
+        F->rebase_pending = 0;
     return T->version != version;
 }
 
@@ -831,8 +1127,23 @@ _tca_common_tower(gr_tower_flat_struct * Fx, slong lx, gr_tower_flat_struct * Fy
                 (gr_tower_degree(V->T) == gr_tower_degree(U->T) && V->T->num_gens >= U->T->num_gens)))
             continue;
 
-        if (_tower_contains_prefix(V, Fx, lx, ctx) && _tower_contains_prefix(V, Fy, ly, ctx))
-            U = V;
+        if (!_tower_contains_prefix(V, Fx, lx, ctx) || !_tower_contains_prefix(V, Fy, ly, ctx))
+            continue;
+
+        /* a tower of another computation is used only if it has the
+           generators of the two prefixes themselves (or expressions
+           recorded for them by a merge), not if it could merely express
+           them: sqrt(2) and sqrt(3) are powers of roots of unity in a
+           tower with zeta_8, zeta_3 and i, and a quartic over
+           Q(sqrt 2, sqrt 3) was computed over the roots of unity that a
+           theta function had left, where a square root of its resolvent
+           was not found */
+        if (V != Fx && V != Fy && (!_tower_has_prefix_exact(V, Fx, lx, ctx) || !_tower_has_prefix_exact(V, Fy, ly, ctx)))
+            continue;
+        if (V != Fx && V != Fy && _tower_prefix_extra(V, Fx, lx, Fy, ly) != 0)
+            continue;
+
+        U = V;
     }
 
     if (U != NULL)
@@ -904,6 +1215,22 @@ _tca_common_tower(gr_tower_flat_struct * Fx, slong lx, gr_tower_flat_struct * Fy
            zero test, which would first convert its operands to the
            nested representation over unreduced generators (not for
            logarithms of distinct primes, which are independent) */
+        /* the relations already known between the definitions of the
+           two prefixes now together (found in other towers), before any
+           search */
+        {
+            ulong * rel = flint_malloc(sizeof(ulong) * (lx + ly + 1));
+            slong nrel = 0;
+            for (k = 0; k < lx + ly; k++)
+            {
+                ulong id = (k < lx) ? _gen_def_id(Fx->T, k) : _gen_def_id(Fy->T, k - lx);
+                if (id != 0)
+                    rel[nrel++] = id;
+            }
+            _rebase_tower(U, 1, rel, nrel, ctx);
+            flint_free(rel);
+        }
+
         if (ntrans0 > 0 && U->T->num_trans > ntrans0 && !_tca_trans_gens_independent(U, ctx))
             _gr_tower_search_relations(U, GR_TOWER_DEFAULT_PREC);
 

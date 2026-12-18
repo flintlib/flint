@@ -336,7 +336,19 @@ _tca_special_gen_multi(tca_t res, const tca_struct * args, slong n,
     fmpz_mpoly_ctx_struct * mctx;
     fmpz_mpoly_q_struct * data;
     slong i, j, found_gid = -1, nd = n;
-    int status;
+    int status, arg_real = 0;
+
+    /* (the argument z of a hypergeometric function, real and written
+       with generators which are not: see _tca_special_real_arg; the cut
+       of pFq, p = q + 1, is z >= 1, and the other functions are entire) */
+    if (kind == GR_TOWER_HYPGEOM)
+    {
+        status = _tca_special_real_arg(&arg_real, args, kind, ctx);
+        if (status != GR_SUCCESS && GR_TOWER_HYPGEOM_P(param) != GR_TOWER_HYPGEOM_Q(param) + 1)
+            status = GR_SUCCESS;
+        if (status != GR_SUCCESS)
+            return status;
+    }
 
     /* (W = args + n: the generator is a root of x^r - W, adjoined as
        such; W joins the arguments in the common tower) */
@@ -439,8 +451,7 @@ _tca_special_gen_multi(tca_t res, const tca_struct * args, slong n,
             fmpz_mpoly_q_init(t, U->mctx);
             gr_tower_flat_convert(d, &a->data, a->mctx, U);
             gr_tower_flat_convert(t, data + i, mctx, U);
-            fmpz_mpoly_q_sub(d, d, t, U->mctx);
-            eq = gr_tower_flat_num_is_zero(d, U);
+            eq = gr_tower_flat_equal(d, t, U, NULL, NULL);
             fmpz_mpoly_q_clear(d, U->mctx);
             fmpz_mpoly_q_clear(t, U->mctx);
             /* (g may be stale after a zero test which restructured U; if
@@ -461,7 +472,13 @@ _tca_special_gen_multi(tca_t res, const tca_struct * args, slong n,
 
     if (found_gid >= 0)
     {
-        _tca_set_gen_d(res, U, gr_tower_gid_order(U->T, found_gid), ctx);
+        slong d = gr_tower_gid_order(U->T, found_gid);
+        if (arg_real && !GR_TOWER_GEN(U->T, d)->arg_real)
+        {
+            GR_TOWER_GEN(U->T, d)->arg_real = 1;
+            GR_TOWER_GEN(U->T, d)->enclosure_prec = 0;
+        }
+        _tca_set_gen_d(res, U, d, ctx);
     }
     else
     {
@@ -512,6 +529,11 @@ _tca_special_gen_multi(tca_t res, const tca_struct * args, slong n,
             gr_tower_gen_struct * ng = GR_TOWER_GEN(U->T, U->T->num_gens - 1);
             slong gid = ng->gid;
             _tca_set_def(ng, U->T, def_id, name, ctx);
+            if (arg_real)
+            {
+                ng->arg_real = 1;
+                ng->enclosure_prec = 0;
+            }
             if (W == NULL)
                 _gr_tower_search_relations(U, GR_TOWER_DEFAULT_PREC);
             _tca_set_gen_d(res, U, gr_tower_gid_order(U->T, gid), ctx);

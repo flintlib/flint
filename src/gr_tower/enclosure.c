@@ -699,6 +699,10 @@ gr_tower_trans_get_acb(acb_t res, gr_tower_t T, slong j, slong prec)
             status = _gr_tower_gen_args_get_acb(u, t, wp, &T->flat);
             if (status != GR_SUCCESS)
                 break;
+            /* (the argument z of a hypergeometric function, asserted
+               real: see the functions of one argument below) */
+            if (t->arg_real && t->kind == GR_TOWER_HYPGEOM && arb_contains_zero(acb_imagref(u)))
+                arb_zero(acb_imagref(u));
             status = _gr_tower_special_eval_multi_flags(res, t->kind, t->def_param, u, n, flags, wp);
             if (status != GR_SUCCESS)
             {
@@ -748,6 +752,12 @@ gr_tower_trans_get_acb(acb_t res, gr_tower_t T, slong j, slong prec)
                     /* an argument whose imaginary part is exactly zero
                        is real (real generators have such enclosures);
                        the value is then real where the function is */
+                    /* (an argument asserted real, written with
+                       generators which are not: its enclosure has an
+                       imaginary part around zero, and across a cut on
+                       the real axis the function has no enclosure) */
+                    if (t->arg_real && arb_contains_zero(acb_imagref(u)))
+                        arb_zero(acb_imagref(u));
                     status = _gr_tower_special_eval(res, t->kind, t->def_param, u, wp);
                     if (status != GR_SUCCESS)
                     {

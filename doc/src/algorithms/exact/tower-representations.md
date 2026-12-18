@@ -68,20 +68,44 @@ coordinates of number field elements can be read without copies through
 the generic interface ([](tca#elements)).
 
 A union is smaller than a flat form and a dense form kept valid side by
-side. The lock-free paths stay safe because a rational or dense operand
-is never rewritten in place: the locked implementations read it through
-a temporary flat view kept in a per-thread scratch pool. Only flat
-operands and owned results change form, under the lock ([](#density),
-[](#threads)).
+side. No operation writes to a source operand, so that an element may
+be read by several threads at once, as with the other types of FLINT.
+The locked implementations read an operand whose form does not suit
+them through a temporary view kept in a per-thread scratch pool
+(`_tca_flat_view`): a flat view of a rational or dense operand, and a
+converted and reduced copy of a flat operand that lags behind its
+tower (written in a superseded polynomial context, or not reduced by
+the current ideal). Only results change form.
+
+The cost of this rule is that an operand lagging behind its tower is
+converted again by each operation that reads it, until it is
+overwritten; assigning the element to itself (`gr_set(x, x)`), or any
+operation with the element as result, brings it up to date. (In an
+earlier version the first operation reading a stale flat operand
+updated it in place under the lock, which was cheaper for an element
+read many times and unsafe for concurrent readers.) Dense forms are
+likewise installed on results only: every operation whose result
+qualifies for a dense form ([](#dense)) stores it in that form, and so
+do the functions creating roots, so that the generator of a number
+field is dense from its creation. Without this, arithmetic with a flat
+generator of a number field as an operand was 13 to 20 times slower
+(3.7 instead of 0.29 microseconds for the four operations of
+$w \leftarrow ((w x + x) - x)/x$ with $x = \sqrt 2$), since each
+operation extracted the dense form of $x$ again.
+
+`tca_get_data` is the one documented exception: it converts the element
+to flat form in place and returns a pointer into it, and must not run
+concurrently with other uses of the same element.
 
 *Example (element forms).* In a fresh `tca` field, $3/7$ is rational.
-The root of unity $\zeta_5 = e^{2\pi i/5}$ is flat as created; after
-$(1 + \zeta_5)^3$, both the result and the operand $\zeta_5$ are dense,
-and `tca_get_fmpq_poly` returns $x^3 + 3x^2 + 3x + 1$ with the modulus
-$x^4 + x^3 + x^2 + x + 1$. The number $\pi + \sqrt 2$ involves two
-generators and stays flat, and the accessor returns `GR_DOMAIN` for it.
-The tag records the history of an element, not only its value: the
-same $\zeta_5$ is flat before the operation and dense after it.
+The root of unity $\zeta_5 = e^{2\pi i/5}$ is dense as created, and so
+is $(1 + \zeta_5)^3$, for which `tca_get_fmpq_poly` returns $x^3 + 3x^2
++ 3x + 1$ with the modulus $x^4 + x^3 + x^2 + x + 1$. The number $\pi +
+\sqrt 2$ involves two generators and is flat, and the accessor returns
+`GR_DOMAIN` for it; the operand $\sqrt 2$ stays dense. The tag records
+how an element was computed, not only its value: an element of
+$\mathbb{Q}(\zeta_5)$ obtained by an operation in a larger tower can be
+flat.
 
 ## Dense forms {#dense}
 
@@ -193,8 +217,8 @@ parts.
    when at least one coefficient in `GR_TOWER_OPT_DENSE_FORM_SPARSITY`
    (8) is nonzero.
 2. *Operations.* The dense form is made at the end of a locked
-   operation, for the operands and the result, and if one operand
-   cannot take it, nothing is converted.
+   operation, for the result only (operands are never written), and if
+   a flat operand could not take it, the result stays flat too.
 
 Without the second part, a running sum of sparse terms in
 $\mathbb{Q}(\zeta_{9973})$ becomes dense as soon as it is dense enough,
@@ -208,14 +232,14 @@ The tests of the rule read only the leading term and the number of terms
 of each operand before any coefficient is extracted.
 
 *Example (the density rule in $\mathbb{Q}(\zeta_{9973})$).* Let $z =
-e^{2\pi i/9973}$, of degree 9972. Each element below is made flat by the
+e^{2\pi i/9973}$, of degree 9972. Each element $x$ below is made by the
 parser in a fresh field (the operations of the parser are inner
-operations, which do not make dense forms), and then multiplied by 3.
-The table gives the length of its polynomial in $z$, the number of
-nonzero coefficients, and the form of the product and of the operand
-afterwards.
+operations, which do not make dense forms; the rule is applied to the
+parsed element), and then multiplied by 3. The table gives the length
+of its polynomial in $z$, the number of nonzero coefficients, and the
+form of $x$ and of the product.
 
-| Element | Length | Nonzero | Form after $3x$ |
+| Element | Length | Nonzero | Form of $x$ and of $3x$ |
 |---|---|---|---|
 | $z^{200} + 1$ | 201 | 2 | dense (length at most 256) |
 | $z^{300} + 1$ | 301 | 2 | flat |
@@ -229,9 +253,10 @@ $z^{-1} = z^{9972} = -(1 + z + \cdots + z^{9971})$ modulo $\Phi_{9973}$,
 so that $\cos(2\pi/9973)$ has 9971 nonzero coefficients in either form.
 
 The rule applies when a dense form is made from a flat one; arithmetic
-between dense elements keeps the dense form whatever the density. If $z$
-itself has been made dense (as an operand of $z + 1$), then $z^{300} +
-1$ computed from it is dense.
+between dense elements keeps the dense form whatever the density. The
+generator $z$ is dense when it is created by `gr_exp` (length 2), so
+that $z^{300} + 1$ computed from it by `gr_pow_ui` and `gr_add_si` is
+dense, unlike the parsed element of the table.
 
 ## Products of number fields {#number-fields}
 
@@ -611,12 +636,76 @@ degree up to $d_k \deg_t B$ in $t$, so that the representation of $1/B$
 can be much larger than $B$ (the inverse of a sparse element of a large
 cyclotomic tower is dense).
 
-The adjugate is therefore computed only within a size limit
-(`GR_TOWER_OPT_RATIONALIZE_LIMIT`). Beyond it, the denominator remains
+Only the column $\operatorname{adj}(M_B) e_0$ is needed: the system
+$M_B y = \delta e_0$ is solved by fraction-free elimination in
+$\mathbb{Z}[t][a_1, \ldots, a_{k-1}]$ (the columns of $M_B$ multiplied
+by the denominators of the reductions), which gives $1/B = \sum_j s_j
+y_j a_k^j / \delta$ with $\delta = \det$ of the scaled matrix.
+
+The norm is therefore computed only within a size limit
+(`GR_TOWER_OPT_RATIONALIZE_LIMIT`), for a degree $d_k \le 64$, and if an
+estimate of the work is below $2^{21}$: $d^2$ entries of about as many
+terms as the norm, at most $\binom{dD + n}{n}$ for a denominator of
+degree $D$ in each of the $n$ other generators it involves, with
+coefficients of about $d$ times the bits of those of the denominator
+(counted in words). The bound corresponds to about a second:
+
+| Problem | $d$ | $n$ | $D$ | bits | estimate | time |
+|---|---|---|---|---|---|---|
+| $\tan(\operatorname{atan} w) = w$, $w = \tan(\cos(2\pi/19)/4) - \sqrt{19}$ | 18 | 1 | 4 | 6 | $4.0 \cdot 10^4$ | 0.03 s |
+| the same with 43 | 42 | 1 | 4 | 7 | $1.4 \cdot 10^6$ | 0.24 s |
+| $a/(a - b) - b/(a - b) = 1$, $a = 7\pi/5$, $b = 2\sin(20\pi/17) - 2\operatorname{atan}(-7/2)$ | 16 | 4 | 1 | 4 | $1.2 \cdot 10^6$ | 0.4 s |
+| the same with 23 | 22 | 4 | 1 | 4 | $9.9 \cdot 10^6$ | 3.8 s |
+| the same with 29 | 28 | 4 | 1 | 4 | $4.9 \cdot 10^7$ | 47 s |
+| $1/((s - e^{-1/5})(s + \operatorname{atan}\frac65))$, $s = \sin(50\pi/33)$, real field | 20 | 2 | 1 | 36 | $1.0 \cdot 10^6$ | 0.5 s |
+| the same with 51 | 32 | 2 | 1 | 54 | $1.6 \cdot 10^7$ | 15 s |
+| the same with 63 | 36 | 2 | 1 | 66 | $3.4 \cdot 10^7$ | 37 s |
+
+(times of the whole problem with the estimate disabled; the first two
+families in the complex field). The degree alone is a poor criterion:
+with $d \le 16$ the first family is undecided from 19 on, and with $d
+\le 64$ the other two do not finish, although the identities are decided
+in milliseconds when the fractions are kept. In the real field the
+coefficient growth comes from the tangent basis: $\sin(50\pi/63)$ is a
+dense polynomial of degree 35 in $\tan(\pi/63)$ with the denominator
+$2^{35}$.
+
+The size of the result is checked as it arises, after each generator
+is cleared: a numerator of more than 20000 terms is not kept. Each norm
+can be cheap and the result too large to compute with. For $x = \sqrt
+2/(\operatorname{atan} 2 - \cos(21\pi/40)\sqrt{29})$ in the complex
+field, the norms take 0.2 s and give a numerator of
+74869 terms, whose square asks for 5 GB of memory; no dense bound
+predicts this, since for denominators of two terms the norms stay small
+whatever the degrees. No problem of the catalog has a rationalized
+numerator of 3000 terms.
+
+A denominator which the norms do not clear (the estimate above, or the
+shape of the reduced powers) can still be inverted in the nested
+representation, by the extended Euclidean algorithm level by level.
+Over a number field this is the fallback and it is cheap. With
+transcendental generators in the denominator, or in the moduli of its
+algebraic generators, it computes the norm in effect, over the rational
+functions, and is the more expensive of the two; it is used only for a
+field of degree $d \le 16$ at the highest algebraic generator of the
+denominator (`GR_TOWER_OPT_RATIONALIZE_TRANS_DEGREE_LIMIT`) and when
+the same estimate, $d^2 \binom{dD + n}{n}$ with this $d$ and the $n$
+transcendental generators, is below $2^{21}$. The degree was the only
+criterion. For $z = -(\cos\frac{3\pi}{20} + 1) + i\,(\log 2 + \log 3 +
+\log 5 + \log 7 + \zeta(3) + e + \pi)$, a sum of twenty terms over
+$\mathbb{Q}(\zeta_8, \zeta_5)$ with $d = 16$ and $n = 7$, the norms do
+not clear the denominator within their limits, and the estimate for the
+nested inversion is $6 \cdot 10^7$; it was attempted nevertheless, and
+$1/\overline z = \overline{1/z}$ and $|z| e^{i \arg z} = z$ did not
+finish. With the fraction kept they take 4 ms and 9 ms.
+
+Beyond these limits, the denominator remains
 an element of $\mathbb{Z}[t][a]$ with numerator and denominator reduced
 separately, which is Calcium's representation. Such fractions are valid
 but not canonical: equality with them goes through the zero test of the
-difference.
+difference. Square roots of such fractions are taken as $\sqrt{N/D} =
+\pm\sqrt{ND}/D$, with the sign from an enclosure, since a root is
+adjoined in the nested representation, which would need $1/D$.
 
 The benefit is not only canonicity. Without rationalization, sums of
 many fractions with algebraic denominators accumulate products that no
@@ -880,18 +969,18 @@ are pinned. Computing the roots of $x^3 - \sqrt 2 x - k$ for $k = 0,
 The context is thread-safe when FLINT is built with pthreads. Every
 operation on it (including the direct `tca_*` functions) holds a
 recursive mutex of the context, since operations may refine or merge the
-towers of the shared registry and update the cached representation of
-elements. Operations on one context are thus serialized, except for the
+towers of the shared registry. Operands are not written
+([](#elements)), so that one element may be an operand in several
+threads at once. Operations on one context are thus serialized, except for the
 arithmetic of rational and dense elements, illustrated below; distinct
 contexts are independent. The lower-level `gr_ctx_init_tower_field`
 context is not thread-safe.
 
 *Example (elements handled without the lock).* In a fresh context, $1/3$
-is in the rational representation, and $\sqrt 2$ is created flat, as a
-generator of its tower. Once it is an operand of an arithmetic operation
-it is converted to the dense form (a polynomial in $\sqrt 2$ over
-$\mathbb{Q}$), and so is the result $(1 + \sqrt 2)^{10} = 3363 +
-2378\sqrt 2$; $\sqrt 2 + \sqrt 3$ and $\sqrt 2 + \pi$ are flat.
+is in the rational representation, and $\sqrt 2$ is created in the
+dense form (a polynomial in $\sqrt 2$ over $\mathbb{Q}$), as is the
+result $(1 + \sqrt 2)^{10} = 3363 + 2378\sqrt 2$; $\sqrt 2 + \sqrt 3$
+and $\sqrt 2 + \pi$ are flat.
 
 Further arithmetic on $1/3$, $\sqrt 2$ and $(1 + \sqrt 2)^{10}$ needs no
 lock: a Horner step in $\mathbb{Q}(\sqrt{-163})$ costs about 0.2 µs,

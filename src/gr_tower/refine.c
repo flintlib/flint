@@ -187,6 +187,98 @@ gr_tower_refine(gr_tower_t T)
     return changed;
 }
 
+/* (the degree of a step up to which the zero test below passes to the
+   norm: the determinant is computed without divisions, in O(d^4)
+   operations) */
+#define NORM_TEST_DEGREE 8
+
+/*
+    The norm of the element x of F_k = F_{k-1}[a]/(m) in F_{k-1}: the
+    determinant of the multiplication by x in the basis 1, a, ...,
+    a^(d-1), by ring operations only.
+*/
+static int
+_nested_norm(gr_ptr N, gr_srcptr x, slong k, gr_tower_t T)
+{
+    gr_ctx_struct * top = gr_tower_field_at(T, k);
+    gr_ctx_struct * below = gr_tower_field_at(T, k - 1);
+    const gr_poly_struct * m, * xp = (const gr_poly_struct *) x;
+    slong d, i, j;
+    int status = GR_SUCCESS;
+
+    if (top->which_ring != GR_CTX_GR_POLY_QUOTIENT)
+        return GR_UNABLE;
+
+    m = gr_poly_quotient_ctx_modulus(top);
+    d = m->length - 1;
+    if (d < 1 || gr_is_one(gr_poly_coeff_srcptr(m, d, below), below) != T_TRUE)
+        return GR_UNABLE;
+
+    if (d == 1 || xp->length <= 1)
+    {
+        /* an element of F_{k-1}: its norm is its d-th power, zero or
+           invertible with it */
+        if (xp->length == 0)
+            return gr_zero(N, below);
+        if (xp->length == 1)
+            return gr_set(N, gr_poly_coeff_srcptr(xp, 0, below), below);
+        return GR_UNABLE;
+    }
+
+    if (d == 2)
+    {
+        /* m = a^2 + b a + c:  N(u + v a) = u^2 - b u v + c v^2 */
+        gr_srcptr b = gr_poly_coeff_srcptr(m, 1, below);
+        gr_srcptr c = gr_poly_coeff_srcptr(m, 0, below);
+        gr_srcptr u = gr_poly_coeff_srcptr(xp, 0, below);
+        gr_srcptr v = gr_poly_coeff_srcptr(xp, 1, below);
+        gr_ptr t;
+
+        GR_TMP_INIT(t, below);
+        status |= gr_sqr(N, u, below);
+        status |= gr_mul(t, u, v, below);
+        status |= gr_mul(t, t, b, below);
+        status |= gr_sub(N, N, t, below);
+        status |= gr_sqr(t, v, below);
+        status |= gr_mul(t, t, c, below);
+        status |= gr_add(N, N, t, below);
+        GR_TMP_CLEAR(t, below);
+    }
+    else
+    {
+        gr_mat_t M;
+        gr_ptr cur, g;
+
+        gr_mat_init(M, d, d, below);
+        GR_TMP_INIT2(cur, g, top);
+
+        status |= gr_gen(g, top);
+        status |= gr_set(cur, x, top);
+        for (j = 0; j < d && status == GR_SUCCESS; j++)
+        {
+            const gr_poly_struct * cp = (const gr_poly_struct *) cur;
+            for (i = 0; i < d; i++)
+            {
+                if (i < cp->length)
+                    status |= gr_set(gr_mat_entry_ptr(M, i, j, below), gr_poly_coeff_srcptr(cp, i, below), below);
+                else
+                    status |= gr_zero(gr_mat_entry_ptr(M, i, j, below), below);
+            }
+            if (j + 1 < d)
+                status |= gr_mul(cur, cur, g, top);
+        }
+        if (status == GR_SUCCESS)
+            status = gr_mat_det_berkowitz(N, M, below);
+
+        GR_TMP_CLEAR2(cur, g, top);
+        gr_mat_clear(M, below);
+    }
+
+    return status;
+}
+
+int _gr_tower_field_is_zero_at(gr_srcptr x, slong k, gr_tower_t T);
+
 /*
     Zero test in the field F_k (dynamic evaluation), without any
     consideration of conjectural transcendence: returns
@@ -225,8 +317,18 @@ _gr_tower_field_is_zero_at(gr_srcptr x, slong k, gr_tower_t T)
                the exact test below, an inversion in the nested field, can
                be far more expensive than many more bits, so the precision
                is pushed well beyond the default first) */
+            slong lim = GR_TOWER_OPTION(T, GR_TOWER_OPT_PREC_LIMIT);
+
+            /* (in a field of a degree beyond that of the cheap inverses,
+               the inversion below can cost far more than an evaluation at
+               a much higher precision: e^-264 plus a zero algebraic part
+               needs 400 bits, but its inversion in a tower of degree 3456
+               over Q(e^-264) does not finish) */
+            if (k > 0 && gr_tower_degree_at(T, k) > GR_TOWER_OPTION(T, GR_TOWER_OPT_INV_LINEAR_DEGREE_LIMIT))
+                lim *= 16;
+
             acb_init(z);
-            for (prec = GR_TOWER_DEFAULT_PREC; prec <= GR_TOWER_OPTION(T, GR_TOWER_OPT_PREC_LIMIT); prec *= 2)
+            for (prec = GR_TOWER_DEFAULT_PREC; prec <= lim; prec *= 2)
             {
                 if (gr_tower_get_acb_at(z, x, k, prec, T) == GR_SUCCESS && !acb_contains_zero(z))
                 {
@@ -275,6 +377,40 @@ _gr_tower_field_is_zero_at(gr_srcptr x, slong k, gr_tower_t T)
             if (all_proven)
             {
                 res = GR_TOWER_FIELD_NONZERO;
+                break;
+            }
+        }
+
+        /* x is invertible exactly when its norm down to F_{k-1} is, and
+           the norm takes ring operations only: the question is passed
+           down, where it usually ends at once (all the steps below being
+           proved, or the norm being separated from zero), instead of
+           computing the inverse of x, which takes the inverse of that
+           norm, and so on down to an inverse over the base field. With
+           z = x + sqrt(26) i for x = (cos(29 pi/37) + 4)/cosh(sqrt(22)),
+           the test of |z| exp(i arg(z)) - z, linear in the square root
+           |z| over Q(e^sqrt(22), ...)(zeta_37, sqrt(2), sqrt(11),
+           sqrt(13)), did not finish in ten minutes in the inverse of a
+           norm in the cyclotomic field. A zero norm means a zero divisor,
+           for which the inversion below finds the factor. */
+        if (gr_tower_step_degree(T, k) <= NORM_TEST_DEGREE)
+        {
+            gr_ctx_struct * below = gr_tower_field_at(T, k - 1);
+            ulong version = T->version;
+            int code = GR_TOWER_UNKNOWN;
+            gr_ptr N;
+
+            GR_TMP_INIT(N, below);
+            if (_nested_norm(N, x, k, T) == GR_SUCCESS)
+                code = _gr_tower_field_is_zero_at(N, k - 1, T);
+            GR_TMP_CLEAR(N, below);
+
+            if (T->version != version)
+                continue;
+
+            if (code == GR_TOWER_NONZERO || code == GR_TOWER_FIELD_NONZERO)
+            {
+                res = code;
                 break;
             }
         }
