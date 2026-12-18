@@ -487,14 +487,15 @@ sdq_node_acb(acb_t t, const sdq_acb_work * W, slong k, acb_t w, acb_t e, arb_ptr
                terms; the rest of each sum is at most twice its first
                term, at most 2 |z|^(J + 1) / (2 J + 2)!.  J is chosen
                so that this is negligible for the exponent. */
-            double z2 = mw * mw, tb = (F->aa + F->ab) * z2 * z2 / 12.0;
+            double lz2 = 2.0 * log2(mw), tb = log2((F->aa + F->ab) / 12.0) + 2.0 * lz2;
             slong J = 1, j;
             mag_t zb, fb;
 
-            while (tb > ldexp(1.0, -(int) FLINT_MIN(p + 4, 1000)) && J < 500)
+            /* (tb is a logarithm: 2^-p can be below the range of a double) */
+            while (tb > -(double) (p + 4) && J < p)
             {
                 J++;
-                tb *= z2 / ((2.0 * J + 1.0) * (2.0 * J + 2.0));
+                tb += lz2 - log2((2.0 * J + 1.0) * (2.0 * J + 2.0));
             }
 
             mag_init(zb);
