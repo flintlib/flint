@@ -555,6 +555,37 @@ as in `arb_hypgeom_gamma_lower`.
 :::
 
 ::: function
+void arb_hypgeom_gamma_lower_inv(arb_t res, const arb_t s, const arb_t p, slong prec)
+void arb_hypgeom_gamma_upper_inv(arb_t res, const arb_t s, const arb_t q, slong prec)
+
+Sets `res` to the inverse of the regularized lower incomplete gamma
+function, the $x \ge 0$ with $P(s,x) = p$, or to the inverse of the
+regularized upper incomplete gamma function, the $x \ge 0$ with
+$Q(s,x) = q$, for $s > 0$ and $0 \le p, q \le 1$. These are the
+quantiles at $p$ and at $1 - q$ of the gamma distribution with shape $s$
+and scale 1. The inverses are 0 at $p = 0$ and at $q = 1$, and $+\infty$
+at $p = 1$ and at $q = 0$; arguments outside the domain give an
+indeterminate result.
+
+::: details
+A starting approximation (from $P(s,x) \approx x^s / \Gamma(s+1)$ when
+the root is tiny, and otherwise from Newton's method, safeguarded by
+bisection, on $\log P$ or $\log Q$ as a function of $\log x$) is refined
+by Newton iterations with doubling precision, and the final enclosure is
+proved by an interval Newton step. Both functions work with whichever of
+$P$ and $Q = 1 - P$ is at most $1/2$ at the root, so that tiny arguments
+such as $q = 10^{-1000}$ lose no accuracy. For inexact arguments, the
+result encloses the roots at the endpoints of the input balls: the root
+increases with $s$ and $p$, and decreases with $q$. The result is
+indeterminate when the method would need too much precision, for example
+when $|\log_2 s|$ exceeds $10\,\mathit{prec} + 10000$, or when $P$ and
+$Q$ cannot be evaluated near the root, as for very large $s$. If they
+can only be evaluated with a limited accuracy there, the result is no
+more accurate than they permit.
+:::
+:::
+
+::: function
 void arb_hypgeom_beta_lower(arb_t res, const arb_t a, const arb_t b, const arb_t z, int regularized, slong prec)
 
 Sets `res` to the incomplete beta function $B(a,b;z) = \int_0^z
@@ -571,6 +602,37 @@ void arb_hypgeom_beta_lower_series(arb_poly_t res, const arb_t a, const arb_t b,
 Sets `res` to $B(a,b;z)$ (or $I(a,b;z)$ if `regularized` is nonzero)
 for constants $a, b$ and the power series $z$, truncated to length
 $n$.
+:::
+
+::: function
+void arb_hypgeom_beta_lower_inv(arb_t res, const arb_t a, const arb_t b, const arb_t p, slong prec)
+
+Sets `res` to the inverse of the regularized incomplete beta function,
+the $x \in [0, 1]$ with $I(a,b;x) = p$, for $a, b > 0$ and
+$0 \le p \le 1$. This is the quantile function of the beta distribution
+with parameters $a$ and $b$. The inverse is 0 at $p = 0$ and 1 at
+$p = 1$; arguments outside the domain give an indeterminate result.
+
+::: details
+The function solves for the smaller of $x$ and $1 - x$, using
+$1 - I(a,b;x) = I(b,a;1-x)$, and works with whichever of $I$ and $1 - I$
+is at most $1/2$ at the root. A starting approximation (from
+$x^a \approx p \, a B(a,b)$ when the root is tiny, and otherwise from
+Newton's method, safeguarded by bisection, on $\log I$ or $\log(1 - I)$
+as a function of $\log(x/(1-x))$) is refined by Newton iterations with
+doubling precision, and the final enclosure is proved by an interval
+Newton step. For inexact arguments, the result encloses the roots at the
+endpoints of the input balls: the root increases with $a$ and $p$, and
+decreases with $b$. The result is indeterminate when the method would
+need too much precision, for example when $\log_2 a$ or $\log_2 b$
+exceeds $10\,\mathit{prec} + 10000$, or when neither $I(a,b;x)$ nor
+$I(b,a;1-x)$ can be evaluated near the root without a large loss of
+accuracy, as for some large shapes. If they can only be evaluated with a
+limited accuracy there, the result is no more accurate than they permit.
+The result is also indeterminate when the method solves for $x$ and
+$\log_2 a$ is below $-(10\,\mathit{prec} + 10000)$, or when it solves
+for $1 - x$ and $\log_2 b$ is.
+:::
 :::
 
 ## Exponential and trigonometric integrals {#expint}
