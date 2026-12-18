@@ -238,7 +238,7 @@ ecpp_is_probabprime(const fmpz_t q)
         ulong w[2];
         int r;
         fmpz_get_ui_array(w, 2, q);
-        r = n_ll_is_prime(w[1], w[0]);
+        r = n_ll_is_prime_sw(w[1], w[0]);
         if (r != -1)
             return r;
         return fmpz_is_probabprime_lucas(q);

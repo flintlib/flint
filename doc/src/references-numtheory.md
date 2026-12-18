@@ -24,3 +24,9 @@
 [Cox2013]: D. A. Cox, *Primes of the Form $x^2 + ny^2$: Fermat, Class Field Theory, and Complex Multiplication*, second edition, Wiley, 2013.
 [Sha1989]: D. Shanks, "On Gauss and composition I, II", in *Number Theory and Applications* (R. A. Mollin, ed.), NATO ASI Series C 265, Kluwer, 1989, 163–204.
 [Bach1990]: E. Bach, "Explicit bounds for primality testing and related problems", Mathematics of Computation 55 (1990), 355–380. https://doi.org/10.1090/S0025-5718-1990-1023756-8
+[LamLiSou2015]: Y. Lamzouri, X. Li and K. Soundararajan, "Conditional bounds for the least quadratic non-residue and related problems", Mathematics of Computation 84 (2015), 2391–2412. https://doi.org/10.1090/S0025-5718-2015-02925-1
+[Alp2026]: L. Alpöge (with Claude), announcement of a proof of the Riemann hypothesis and of the generalized Riemann hypothesis for Dirichlet L-functions, with its Lean formalization, 20 November 2026. https://alpo.ge/remark.pdf
+[LeanRH2026]: Lean FRO and Mathlib Initiative, "Lean verification of the Riemann Hypothesis", joint statement, 21 November 2026. https://leanprover-community.github.io/blog/posts/riemann-hypothesis/
+[SutGRH2026]: A. V. Sutherland, "RH Lean proof: verification files" (checks of the five theorems of [@Alp2026], including GRH for Dirichlet L-functions), 2026. https://math.mit.edu/~drew/grh/
+[OAI2026ERH]: OpenAI, "The extended Riemann hypothesis for Dedekind zeta functions", OpenAI Math Release preprint with Lean formalization, December 2026. https://github.com/openai/math/tree/main/preprints/The-extended-Riemann-hypothesis-for-Dedekind-zeta-functions-December-11-2026
+[SutERH2026]: A. V. Sutherland, verification of the Lean proofs of [@OAI2026ERH] (RH, GRH for primitive Dirichlet characters, ERH for Dedekind zeta functions, and the Hecke and Artin L-function statements), 2026. https://math.mit.edu/~drew/erh/

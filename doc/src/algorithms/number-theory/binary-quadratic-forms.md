@@ -105,9 +105,11 @@ For a prime $p$ such that $D$ is a square modulo $4p$, there is a form
 $(p, b, c)$ of discriminant $D$ with $0 \le b \le p$, obtained from a
 square root of $D$ modulo $p$ (`qfb_prime_form`). These *prime forms*
 correspond to the prime ideals of norm $p$, and the prime forms with $p$
-below a bound of order $\log^2 |D|$ generate the class group under the
-generalised Riemann hypothesis: Bach [@Bach1990] proved that $p \le 6
-\log^2 |D|$ suffices; see also [@BD1992].
+below a bound of order $\log^2 |D|$ generate the class group: Bach
+[@Bach1990] proved that $p \le 6 \log^2 |D|$ suffices under the
+generalised Riemann hypothesis for the L-functions of the characters of
+the class group, which follows from the extended Riemann hypothesis
+(since proved [@OAI2026ERH]; see [](guide/correctness/guarantees#grh)); see also [@BD1992].
 
 ## Orders and the exponent {#order}
 
@@ -137,7 +139,7 @@ every element and a divisor of $h(D)$. Sutherland's Algorithm 8.1
 form is first raised to the exponent $\lambda'$ found so far, so that only
 the missing part of its order has to be found, and $\lambda' \gets
 \lambda' \cdot \operatorname{ord}(f^{\lambda'})$. With prime forms for all
-primes up to Bach's bound, the result is the exponent assuming GRH; with
+primes up to Bach's bound, the result is the exponent; with
 a fixed number of random primes, it is the exponent with high probability.
 When $D$ is not fundamental, a prime form may be imprimitive; it is then
 divided by its content, which changes the discriminant to $D/p^2$.

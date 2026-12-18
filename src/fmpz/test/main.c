@@ -117,6 +117,7 @@
 #include "t-is_even.c"
 #include "t-is_perfect_power.c"
 #include "t-is_prime.c"
+#include "t-is_prime_miller.c"
 #include "t-is_prime_morrison.c"
 #include "t-is_prime_pocklington.c"
 #include "t-is_prime_pseudosquare.c"
@@ -291,6 +292,7 @@ test_struct tests[] =
     TEST_FUNCTION(fmpz_is_even),
     TEST_FUNCTION(fmpz_is_perfect_power),
     TEST_FUNCTION(fmpz_is_prime),
+    TEST_FUNCTION(fmpz_is_prime_miller),
     TEST_FUNCTION(fmpz_is_prime_morrison),
     TEST_FUNCTION(fmpz_is_prime_pocklington),
     TEST_FUNCTION(fmpz_is_prime_pseudosquare),
