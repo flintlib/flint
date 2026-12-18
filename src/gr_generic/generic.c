@@ -1544,6 +1544,97 @@ gr_generic_cmpabs(int * res, gr_srcptr x, gr_srcptr y, gr_ctx_t ctx)
     return status;
 }
 
+/*
+    Signs and comparisons of real and imaginary parts. In an ordered
+    ring the elements are their own real parts; otherwise the parts are
+    computed with gr_re and gr_im and compared with gr_cmp or gr_cmpabs.
+    Types whose elements store or bound the parts separately, or which
+    can decide these questions without computing the parts, overload
+    them.
+*/
+static int
+_gr_generic_part(gr_ptr res, gr_srcptr x, int im, gr_ctx_t ctx)
+{
+    return im ? gr_im(res, x, ctx) : gr_re(res, x, ctx);
+}
+
+static int
+_gr_generic_sgn_part(int * res, gr_srcptr x, int im, gr_ctx_t ctx)
+{
+    gr_ptr t, z;
+    int status;
+
+    *res = 0;
+
+    if (gr_ctx_is_ordered_ring(ctx) == T_TRUE)
+    {
+        if (im)
+            return GR_SUCCESS;
+        GR_TMP_INIT(z, ctx);
+        status = gr_zero(z, ctx);
+        if (status == GR_SUCCESS)
+            status = gr_cmp(res, x, z, ctx);
+        GR_TMP_CLEAR(z, ctx);
+        return status;
+    }
+
+    GR_TMP_INIT2(t, z, ctx);
+    status = _gr_generic_part(t, x, im, ctx);
+    status |= gr_zero(z, ctx);
+    if (status == GR_SUCCESS)
+        status = gr_cmp(res, t, z, ctx);
+    GR_TMP_CLEAR2(t, z, ctx);
+    return status;
+}
+
+static int
+_gr_generic_cmp_part(int * res, gr_srcptr x, gr_srcptr y, int im, int abs, gr_ctx_t ctx)
+{
+    gr_ptr t, u;
+    int status;
+
+    *res = 0;
+
+    if (gr_ctx_is_ordered_ring(ctx) == T_TRUE)
+    {
+        if (im)
+            return GR_SUCCESS;
+        return abs ? gr_cmpabs(res, x, y, ctx) : gr_cmp(res, x, y, ctx);
+    }
+
+    GR_TMP_INIT2(t, u, ctx);
+    status = _gr_generic_part(t, x, im, ctx);
+    status |= _gr_generic_part(u, y, im, ctx);
+    if (status == GR_SUCCESS)
+        status = abs ? gr_cmpabs(res, t, u, ctx) : gr_cmp(res, t, u, ctx);
+    GR_TMP_CLEAR2(t, u, ctx);
+    return status;
+}
+
+int gr_generic_sgn_re(int * res, gr_srcptr x, gr_ctx_t ctx) { return _gr_generic_sgn_part(res, x, 0, ctx); }
+int gr_generic_sgn_im(int * res, gr_srcptr x, gr_ctx_t ctx) { return _gr_generic_sgn_part(res, x, 1, ctx); }
+int gr_generic_cmp_re(int * res, gr_srcptr x, gr_srcptr y, gr_ctx_t ctx) { return _gr_generic_cmp_part(res, x, y, 0, 0, ctx); }
+int gr_generic_cmp_im(int * res, gr_srcptr x, gr_srcptr y, gr_ctx_t ctx) { return _gr_generic_cmp_part(res, x, y, 1, 0, ctx); }
+int gr_generic_cmpabs_re(int * res, gr_srcptr x, gr_srcptr y, gr_ctx_t ctx) { return _gr_generic_cmp_part(res, x, y, 0, 1, ctx); }
+int gr_generic_cmpabs_im(int * res, gr_srcptr x, gr_srcptr y, gr_ctx_t ctx) { return _gr_generic_cmp_part(res, x, y, 1, 1, ctx); }
+
+/* x is real: always in an ordered ring; otherwise Im(x) = 0 */
+truth_t
+gr_generic_is_real(gr_srcptr x, gr_ctx_t ctx)
+{
+    gr_ptr t;
+    truth_t res = T_UNKNOWN;
+
+    if (gr_ctx_is_ordered_ring(ctx) == T_TRUE)
+        return T_TRUE;
+
+    GR_TMP_INIT(t, ctx);
+    if (gr_im(t, x, ctx) == GR_SUCCESS)
+        res = gr_is_zero(t, ctx);
+    GR_TMP_CLEAR(t, ctx);
+    return res;
+}
+
 int
 gr_generic_cmp_other(int * res, gr_srcptr x, gr_srcptr y, gr_ctx_t y_ctx, gr_ctx_t ctx)
 {
@@ -3193,6 +3284,13 @@ const gr_method_tab_input _gr_generic_methods[] =
     {GR_METHOD_CMPABS,                  (gr_funcptr) gr_generic_cmpabs},
     {GR_METHOD_CMP_OTHER,               (gr_funcptr) gr_generic_cmp_other},
     {GR_METHOD_CMPABS_OTHER,            (gr_funcptr) gr_generic_cmpabs_other},
+    {GR_METHOD_CMP_RE,                  (gr_funcptr) gr_generic_cmp_re},
+    {GR_METHOD_CMP_IM,                  (gr_funcptr) gr_generic_cmp_im},
+    {GR_METHOD_CMPABS_RE,               (gr_funcptr) gr_generic_cmpabs_re},
+    {GR_METHOD_CMPABS_IM,               (gr_funcptr) gr_generic_cmpabs_im},
+    {GR_METHOD_SGN_RE,                  (gr_funcptr) gr_generic_sgn_re},
+    {GR_METHOD_SGN_IM,                  (gr_funcptr) gr_generic_sgn_im},
+    {GR_METHOD_IS_REAL,                 (gr_funcptr) gr_generic_is_real},
     {GR_METHOD_MIN,                     (gr_funcptr) gr_generic_min},
     {GR_METHOD_MAX,                     (gr_funcptr) gr_generic_max},
 

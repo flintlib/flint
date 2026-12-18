@@ -1120,6 +1120,54 @@ _gr_qqbar_cmpabs(int * res, const qqbar_t x, const qqbar_t y, const gr_ctx_t ctx
     return GR_SUCCESS;
 }
 
+static int
+_gr_qqbar_sgn_re(int * res, const qqbar_t x, const gr_ctx_t ctx)
+{
+    *res = qqbar_sgn_re(x);
+    return GR_SUCCESS;
+}
+
+static int
+_gr_qqbar_sgn_im(int * res, const qqbar_t x, const gr_ctx_t ctx)
+{
+    *res = qqbar_sgn_im(x);
+    return GR_SUCCESS;
+}
+
+static int
+_gr_qqbar_cmp_re(int * res, const qqbar_t x, const qqbar_t y, const gr_ctx_t ctx)
+{
+    *res = qqbar_cmp_re(x, y);
+    return GR_SUCCESS;
+}
+
+static int
+_gr_qqbar_cmp_im(int * res, const qqbar_t x, const qqbar_t y, const gr_ctx_t ctx)
+{
+    *res = qqbar_cmp_im(x, y);
+    return GR_SUCCESS;
+}
+
+static int
+_gr_qqbar_cmpabs_re(int * res, const qqbar_t x, const qqbar_t y, const gr_ctx_t ctx)
+{
+    *res = qqbar_cmpabs_re(x, y);
+    return GR_SUCCESS;
+}
+
+static int
+_gr_qqbar_cmpabs_im(int * res, const qqbar_t x, const qqbar_t y, const gr_ctx_t ctx)
+{
+    *res = qqbar_cmpabs_im(x, y);
+    return GR_SUCCESS;
+}
+
+static truth_t
+_gr_qqbar_is_real(const qqbar_t x, const gr_ctx_t ctx)
+{
+    return qqbar_is_real(x) ? T_TRUE : T_FALSE;
+}
+
 /* x = p / q for the trigonometric functions of pi x, all of period 2;
    a bignum numerator is reduced mod 2q */
 static int
@@ -1565,6 +1613,13 @@ gr_method_tab_input _qqbar_methods_input[] =
 
     {GR_METHOD_CMP,             (gr_funcptr) _gr_qqbar_cmp},
     {GR_METHOD_CMPABS,          (gr_funcptr) _gr_qqbar_cmpabs},
+    {GR_METHOD_CMP_RE,          (gr_funcptr) _gr_qqbar_cmp_re},
+    {GR_METHOD_CMP_IM,          (gr_funcptr) _gr_qqbar_cmp_im},
+    {GR_METHOD_CMPABS_RE,       (gr_funcptr) _gr_qqbar_cmpabs_re},
+    {GR_METHOD_CMPABS_IM,       (gr_funcptr) _gr_qqbar_cmpabs_im},
+    {GR_METHOD_SGN_RE,          (gr_funcptr) _gr_qqbar_sgn_re},
+    {GR_METHOD_SGN_IM,          (gr_funcptr) _gr_qqbar_sgn_im},
+    {GR_METHOD_IS_REAL,         (gr_funcptr) _gr_qqbar_is_real},
 
     {GR_METHOD_I,               (gr_funcptr) _gr_qqbar_i},
     {GR_METHOD_ABS,             (gr_funcptr) _gr_qqbar_abs},
