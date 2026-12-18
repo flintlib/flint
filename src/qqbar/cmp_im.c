@@ -10,6 +10,7 @@
 */
 
 #include "qqbar.h"
+#include "qqbar/impl.h"
 
 int
 qqbar_cmp_im(const qqbar_t x, const qqbar_t y)
@@ -69,11 +70,14 @@ qqbar_cmp_im(const qqbar_t x, const qqbar_t y)
         /* Force an exact computation (may be slow) */
         if (prec >= 4 * QQBAR_DEFAULT_PREC)
         {
-            qqbar_t t;
-            qqbar_init(t);
-            qqbar_sub(t, x, y);
-            res = qqbar_sgn_im(t);
-            qqbar_clear(t);
+            if (!_qqbar_cmp_detect_dyadic(&res, x, y, acb_imagref(z1), acb_imagref(z2), prec, 1))
+            {
+                qqbar_t t;
+                qqbar_init(t);
+                qqbar_sub(t, x, y);
+                res = qqbar_sgn_im(t);
+                qqbar_clear(t);
+            }
             break;
         }
     }

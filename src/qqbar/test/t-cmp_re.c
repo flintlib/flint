@@ -10,6 +10,7 @@
 */
 
 #include "test_helpers.h"
+#include "fmpq.h"
 #include "qqbar.h"
 
 TEST_FUNCTION_START(qqbar_cmp_re, state)
@@ -149,6 +150,99 @@ TEST_FUNCTION_START(qqbar_cmp_re, state)
         qqbar_clear(i);
         arb_clear(v1);
         arb_clear(v2);
+        fmpz_clear(m1);
+        fmpz_clear(m2);
+    }
+
+    /* A dyadic part is detected at the cutoff of the comparison, or the
+       two numbers are subtracted. */
+    for (iter = 0; iter < 100 * flint_test_multiplier(); iter++)
+    {
+        qqbar_t x, y, a, b, t;
+        fmpq_t q1, q2;
+        fmpz_t m1, m2;
+        slong k1, k2 = 0;
+        int c[4], want;
+
+        qqbar_init(x);
+        qqbar_init(y);
+        qqbar_init(a);
+        qqbar_init(b);
+        qqbar_init(t);
+        fmpq_init(q1);
+        fmpq_init(q2);
+        fmpz_init(m1);
+        fmpz_init(m2);
+
+        do { qqbar_randtest_real(a, state, 2, 10); } while (qqbar_degree(a) == 1);
+        do { qqbar_randtest_real(b, state, 2, 10); } while (qqbar_degree(b) == 1);
+
+        fmpz_randtest_not_zero(m1, state, 1 + n_randint(state, 200));
+        k1 = n_randint(state, 150) + (n_randint(state, 20) == 0 ? 500 : 0);
+        fmpz_set(fmpq_numref(q1), m1);
+        fmpz_one(fmpq_denref(q1));
+        fmpq_div_2exp(q1, q1, k1);
+
+        fmpz_randtest_not_zero(m2, state, 30);
+
+        switch (n_randint(state, 4))
+        {
+            case 0:
+                fmpq_set(q2, q1);
+                break;
+            case 1:
+                fmpz_randtest_not_zero(fmpq_numref(q2), state, 1 + n_randint(state, 200));
+                fmpz_one(fmpq_denref(q2));
+                k2 = n_randint(state, 150) + (n_randint(state, 20) == 0 ? 500 : 0);
+                fmpq_div_2exp(q2, q2, k2);
+                break;
+            case 2:
+                fmpz_set(fmpq_numref(q2), m2);
+                fmpz_set_ui(fmpq_denref(q2), 3);
+                fmpq_canonicalise(q2);
+                break;
+            default:
+                fmpz_set(fmpq_numref(q1), m2);
+                fmpz_set_ui(fmpq_denref(q1), 3);
+                fmpq_canonicalise(q1);
+                fmpq_set(q2, q1);
+                break;
+        }
+
+        qqbar_set_fmpq(t, q1);
+        qqbar_i(x);
+        qqbar_mul(x, x, a);
+        qqbar_add(x, x, t);
+        qqbar_set_fmpq(t, q2);
+        qqbar_i(y);
+        qqbar_mul(y, y, b);
+        qqbar_add(y, y, t);
+
+        want = fmpq_cmp(q1, q2);
+
+        c[0] = qqbar_cmp_re(x, y);
+        c[1] = qqbar_cmp_re(y, x);
+        qqbar_cache_enclosure(x, 2 + n_randint(state, 300));
+        c[2] = qqbar_cmp_re(x, y);
+        c[3] = qqbar_cmp_re(y, x);
+
+        if (c[0] != want || c[1] != -want || c[2] != want || c[3] != -want)
+        {
+            flint_printf("FAIL! dyadic detection\n");
+            flint_printf("x = "); qqbar_print(x); flint_printf("\n\n");
+            flint_printf("y = "); qqbar_print(y); flint_printf("\n\n");
+            flint_printf("%d %d %d %d\n\n", c[0], c[1], c[2], c[3]);
+            flint_printf("%d\n\n", want);
+            flint_abort();
+        }
+
+        qqbar_clear(x);
+        qqbar_clear(y);
+        qqbar_clear(a);
+        qqbar_clear(b);
+        qqbar_clear(t);
+        fmpq_clear(q1);
+        fmpq_clear(q2);
         fmpz_clear(m1);
         fmpz_clear(m2);
     }

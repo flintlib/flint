@@ -10,6 +10,7 @@
 */
 
 #include "qqbar.h"
+#include "qqbar/impl.h"
 
 /*
     Replaces the part p of an enclosure of x (the imaginary part if imag
@@ -18,11 +19,12 @@
     2^b, so with e <= -b - 2 the scaled ball has a radius below 1/4 and
     holds at most one integer; a dyadic value with denominator dividing
     2^e is then that integer. The candidate is checked by an exact
-    subtraction, run only when n has at most prec significant bits: the
-    rounding to prec bits done by the caller keeps no other value exact.
+    subtraction, run only when n has at most prec significant bits, the
+    number of significant bits a caller keeps (the rounding of
+    qqbar_get_acb, the gate of the comparisons).
 */
-static void
-_qqbar_get_acb_detect_dyadic(arb_t p, const qqbar_t x, slong wp, slong prec, int imag)
+void
+_qqbar_enclosure_detect_dyadic(arb_t p, const qqbar_t x, slong wp, slong prec, int imag)
 {
     arb_t t;
     arf_t r;
@@ -104,8 +106,8 @@ qqbar_get_acb(acb_t res, const qqbar_t x, slong prec)
         }
 
         /* Detect exact (dyadic real/imag parts) */
-        _qqbar_get_acb_detect_dyadic(acb_realref(res), x, wp, prec, 0);
-        _qqbar_get_acb_detect_dyadic(acb_imagref(res), x, wp, prec, 1);
+        _qqbar_enclosure_detect_dyadic(acb_realref(res), x, wp, prec, 0);
+        _qqbar_enclosure_detect_dyadic(acb_imagref(res), x, wp, prec, 1);
 
         acb_set_round(res, res, prec);
     }
