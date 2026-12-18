@@ -660,6 +660,8 @@ void fmpz_ui_pow_ui(fmpz_t x, ulong b, ulong e)
 
 Set $f$ to $g^{\mathit{exp}}$, respectively $x$ to $b^e$, with
 $0^0 = 1$.
+Beyond its word-sized fast paths, the unsigned-base form uses a shift for
+power-of-two bases and FLINT's limb powering for other bases.
 :::
 
 ::: function
