@@ -66,5 +66,92 @@ TEST_FUNCTION_START(qqbar_cmp_re, state)
         qqbar_clear(u);
     }
 
+    /* Two exact stored parts are compared without refinement. */
+    for (iter = 0; iter < 100 * flint_test_multiplier(); iter++)
+    {
+        qqbar_t x, y, a, b, d1, d2, i;
+        arb_t v1, v2;
+        fmpz_t m1, m2;
+        slong k1, k2;
+        int c[3], want;
+
+        qqbar_init(x);
+        qqbar_init(y);
+        qqbar_init(a);
+        qqbar_init(b);
+        qqbar_init(d1);
+        qqbar_init(d2);
+        qqbar_init(i);
+        arb_init(v1);
+        arb_init(v2);
+        fmpz_init(m1);
+        fmpz_init(m2);
+
+        do { qqbar_randtest_real(a, state, 2, 10); } while (qqbar_degree(a) == 1);
+        do { qqbar_randtest_real(b, state, 2, 10); } while (qqbar_degree(b) == 1);
+
+        fmpz_randtest_not_zero(m1, state, 30);
+        k1 = n_randint(state, 40);
+        if (n_randint(state, 2))
+        {
+            fmpz_set(m2, m1);
+            k2 = k1;
+        }
+        else
+        {
+            fmpz_randtest_not_zero(m2, state, 30);
+            k2 = n_randint(state, 40);
+        }
+
+        qqbar_set_fmpz(d1, m1);
+        qqbar_mul_2exp_si(d1, d1, -k1);
+        qqbar_set_fmpz(d2, m2);
+        qqbar_mul_2exp_si(d2, d2, -k2);
+        arb_set_fmpz(v1, m1);
+        arb_mul_2exp_si(v1, v1, -k1);
+        arb_set_fmpz(v2, m2);
+        arb_mul_2exp_si(v2, v2, -k2);
+
+        qqbar_i(i);
+        qqbar_mul(x, a, i);
+        qqbar_add(x, x, d1);
+        qqbar_mul(y, b, i);
+        qqbar_add(y, y, d2);
+
+        want = arf_cmp(arb_midref(v1), arb_midref(v2));
+
+        c[0] = qqbar_cmp_re(x, y);
+
+        qqbar_cache_enclosure(x, 2 + n_randint(state, 300));
+        qqbar_cache_enclosure(y, 2 + n_randint(state, 300));
+        c[1] = qqbar_cmp_re(x, y);
+
+        arb_set(acb_realref(QQBAR_ENCLOSURE(x)), v1);
+        arb_set(acb_realref(QQBAR_ENCLOSURE(y)), v2);
+        c[2] = qqbar_cmp_re(x, y);
+
+        if (c[0] != want || c[1] != want || c[2] != want)
+        {
+            flint_printf("FAIL! exact parts\n");
+            flint_printf("x = "); qqbar_print(x); flint_printf("\n\n");
+            flint_printf("y = "); qqbar_print(y); flint_printf("\n\n");
+            flint_printf("%d %d %d\n\n", c[0], c[1], c[2]);
+            flint_printf("%d\n\n", want);
+            flint_abort();
+        }
+
+        qqbar_clear(x);
+        qqbar_clear(y);
+        qqbar_clear(a);
+        qqbar_clear(b);
+        qqbar_clear(d1);
+        qqbar_clear(d2);
+        qqbar_clear(i);
+        arb_clear(v1);
+        arb_clear(v2);
+        fmpz_clear(m1);
+        fmpz_clear(m2);
+    }
+
     TEST_FUNCTION_END(state);
 }

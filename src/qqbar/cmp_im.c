@@ -18,7 +18,11 @@ qqbar_cmp_im(const qqbar_t x, const qqbar_t y)
     acb_t z1, z2;
     int res;
 
-    if (!arb_overlaps(acb_imagref(QQBAR_ENCLOSURE(x)), acb_imagref(QQBAR_ENCLOSURE(y))))
+    /* An exact part of an enclosure is the part of the number, and two
+       equal points never separate by refinement. */
+    if (!arb_overlaps(acb_imagref(QQBAR_ENCLOSURE(x)), acb_imagref(QQBAR_ENCLOSURE(y))) ||
+        (arb_is_exact(acb_imagref(QQBAR_ENCLOSURE(x))) &&
+         arb_is_exact(acb_imagref(QQBAR_ENCLOSURE(y)))))
     {
         return arf_cmp(arb_midref(acb_imagref(QQBAR_ENCLOSURE(x))),
                        arb_midref(acb_imagref(QQBAR_ENCLOSURE(y))));
