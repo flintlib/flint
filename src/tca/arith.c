@@ -930,7 +930,20 @@ _tca_flat_num_is_zero(fmpz_mpoly_q_t x, gr_tower_flat_struct * F, gr_ctx_t ctx)
     truth_t res = _tca_flat_split_is_zero(x, F, ctx);
     if (res != T_UNKNOWN)
         return res;
+    fmpz_mpoly_ctx_struct * xctx = F->mctx;
     res = gr_tower_flat_num_is_zero(x, F);
+    if (res == T_UNKNOWN && F->mctx != xctx)
+    {
+        /* the search may have changed the layout of the tower (a basis
+           generator inserted below the others): x is still in the old
+           context, and must be converted before it is evaluated */
+        fmpz_mpoly_q_t t;
+        fmpz_mpoly_q_init(t, F->mctx);
+        gr_tower_flat_convert(t, x, xctx, F);
+        res = _tca_flat_num_is_zero(t, F, ctx);
+        fmpz_mpoly_q_clear(t, F->mctx);
+        return res;
+    }
     if (res == T_UNKNOWN)
     {
         /* no structure theorem decides it: only more precision than the

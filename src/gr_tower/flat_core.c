@@ -194,6 +194,25 @@ _gr_tower_flat_find_layout(slong * cap, slong ** var_gid, const fmpz_mpoly_ctx_s
     return 0;
 }
 
+/* A fraction whose numerator and denominator have been renamed into
+   another polynomial context separately is canonical there up to sign
+   only: the numerator and the denominator stay coprime, but the term of
+   the denominator that leads in the monomial order of the new context
+   may have a negative coefficient (t - pi with t before pi is pi - t
+   with pi before t). The arithmetic of fmpz_mpoly_q assumes a positive
+   leading coefficient: without this, x - x computed from the two forms
+   of x was 0/(-1), which the zero test did not recognize. */
+static void
+_fix_sign(fmpz_mpoly_q_t x, const fmpz_mpoly_ctx_t mctx)
+{
+    const fmpz_mpoly_struct * den = fmpz_mpoly_q_denref(x);
+    if (den->length > 0 && fmpz_sgn(den->coeffs + 0) < 0)
+    {
+        fmpz_mpoly_neg(fmpz_mpoly_q_numref(x), fmpz_mpoly_q_numref(x), mctx);
+        fmpz_mpoly_neg(fmpz_mpoly_q_denref(x), fmpz_mpoly_q_denref(x), mctx);
+    }
+}
+
 /* Renames variables: c[v] = target variable of the generator at variable v
    of a layout of capacity old_cap; the target is the current context of
    dst, by definition order in dst (which must contain the generators:
@@ -226,6 +245,7 @@ _rename(fmpz_mpoly_q_t res, const fmpz_mpoly_q_t x, const fmpz_mpoly_ctx_t old_m
     fmpz_mpoly_compose_fmpz_mpoly_gen(t, fmpz_mpoly_q_denref(x), c, old_mctx, dst->mctx);
     fmpz_mpoly_swap(fmpz_mpoly_q_denref(res), t, dst->mctx);
     fmpz_mpoly_clear(t, dst->mctx);
+    _fix_sign(res, dst->mctx);
 
     flint_free(c);
 }
@@ -309,6 +329,7 @@ _base_to_flat(fmpz_mpoly_q_t res, gr_srcptr x, gr_tower_flat_t F)
         fmpz_mpoly_compose_fmpz_mpoly_gen(t, fmpz_mpoly_q_denref(q), c, bctx, F->mctx);
         fmpz_mpoly_swap(fmpz_mpoly_q_denref(res), t, F->mctx);
         fmpz_mpoly_clear(t, F->mctx);
+        _fix_sign(res, F->mctx);
         flint_free(c);
         return GR_SUCCESS;
     }
@@ -1868,6 +1889,7 @@ gr_tower_flat_compose(fmpz_mpoly_q_t res, const fmpz_mpoly_q_t x, const fmpz_mpo
             fmpz_mpoly_compose_fmpz_mpoly_gen(t, fmpz_mpoly_q_denref(x), c, x_mctx, F->mctx);
             fmpz_mpoly_swap(fmpz_mpoly_q_denref(res), t, F->mctx);
             fmpz_mpoly_clear(t, F->mctx);
+            _fix_sign(res, F->mctx);
             flint_free(c);
             flint_free(exp);
             flint_free(used);

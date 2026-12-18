@@ -1248,7 +1248,9 @@ _structured_image(fmpz_mpoly_q_t img, fmpz_mpoly_ctx_struct ** img_ctx, gr_tower
                 fmpz_mpoly_q_init(mm + 0, F->mctx);
                 fmpz_mpoly_q_init(mm + 1, F->mctx);
                 fmpz_mpoly_q_one(mm + 0, F->mctx);
-                _mul_gen_pow(mm + 0, F, 0, q / n_pow(l, f));
+                /* (the new generator is not necessarily first: tangent
+                   generators may have been moved in front of it) */
+                _mul_gen_pow(mm + 0, F, gr_tower_gid_order(U, gid_new), q / n_pow(l, f));
                 fmpz_mpoly_q_neg(mm + 0, mm + 0, F->mctx);
                 fmpz_mpoly_q_one(mm + 1, F->mctx);
 

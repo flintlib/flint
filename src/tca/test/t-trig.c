@@ -58,12 +58,81 @@ _adjoin_const(gr_tower_t T, int kind, slong p, ulong q)
     return status;
 }
 
+/*
+    In a real field, a root of an integer adjoined in front by a merge
+    (root_4(2), when sqrt(2) is present) sits behind the tangent
+    generators tan(pi/M), which are kept first: the old root must be
+    expressed through the new generator, not through the first one.
+    With tan(pi/5) present, sqrt(2) was made equal to tan(pi/5)^2, and
+    sqrt((tan(pi/5) + 2) sqrt(30)) - sqrt(tan(pi/5) + 2) sqrt(sqrt(30)),
+    which is zero, was claimed nonzero.
+*/
+static void
+check_root_behind_tangent(gr_ctx_t QQ)
+{
+    gr_ctx_t K;
+    gr_ptr a, b, x, y, t;
+    acb_t z;
+    truth_t r;
+
+    gr_ctx_init_tca(K, QQ, GR_TOWER_MERGE_EXPRESS | TCA_REAL);
+    GR_TMP_INIT5(a, b, x, y, t, K);
+    acb_init(z);
+
+    GR_MUST_SUCCEED(gr_pi(a, K));
+    GR_MUST_SUCCEED(gr_div_ui(a, a, 5, K));
+    GR_MUST_SUCCEED(gr_tan(a, a, K));
+    GR_MUST_SUCCEED(gr_add_ui(a, a, 2, K));        /* tan(pi/5) + 2 */
+    GR_MUST_SUCCEED(gr_set_ui(b, 30, K));
+    GR_MUST_SUCCEED(gr_sqrt(b, b, K));             /* sqrt(30) */
+
+    GR_MUST_SUCCEED(gr_mul(x, a, b, K));
+    GR_MUST_SUCCEED(gr_sqrt(x, x, K));             /* sqrt(a b) */
+    GR_MUST_SUCCEED(gr_sqrt(y, a, K));
+    GR_MUST_SUCCEED(gr_sqrt(t, b, K));
+    GR_MUST_SUCCEED(gr_mul(y, y, t, K));           /* sqrt(a) sqrt(b) */
+    GR_MUST_SUCCEED(gr_sub(x, x, y, K));
+
+    /* the value must not have been changed by the merge */
+    GR_MUST_SUCCEED(tca_get_acb(z, x, 128, K));
+    if (!acb_contains_zero(z))
+    {
+        flint_printf("FAIL: root behind a tangent generator (value)\n");
+        gr_println(x, K);
+        acb_printd(z, 20); flint_printf("\n");
+        flint_abort();
+    }
+
+    r = gr_is_zero(x, K);
+    if (r == T_FALSE)
+    {
+        flint_printf("FAIL: root behind a tangent generator (claimed nonzero)\n");
+        gr_println(x, K);
+        flint_abort();
+    }
+
+    /* sqrt(2) is not tan(pi/5)^2 */
+    GR_MUST_SUCCEED(gr_set_ui(x, 2, K));
+    GR_MUST_SUCCEED(gr_sqrt(x, x, K));
+    GR_MUST_SUCCEED(gr_set_ui(y, 2, K));
+    GR_MUST_SUCCEED(gr_sqrt(y, y, K));
+    GR_MUST_SUCCEED(gr_sqrt(y, y, K));
+    GR_MUST_SUCCEED(gr_sqr(y, y, K));
+    CHECK_TRUTH(gr_equal(x, y, K), T_TRUE, "sqrt(2) = root_4(2)^2 behind a tangent generator");
+
+    acb_clear(z);
+    GR_TMP_CLEAR5(a, b, x, y, t, K);
+    gr_ctx_clear(K);
+}
+
 TEST_FUNCTION_START(tca_trig, state)
 {
     gr_ctx_t QQ;
     slong iter;
 
     gr_ctx_init_fmpq(QQ);
+
+    check_root_behind_tangent(QQ);
 
     /* tower level: Machin's formula 4 atan(1/5) - atan(1/239) = pi/4, and
        atan(1/2) + atan(1/3) = pi/4 */

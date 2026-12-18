@@ -81,12 +81,60 @@ random_positive(gr_ptr res, flint_rand_t state, slong depth, int small, gr_ctx_t
     }
 }
 
+/*
+    A zero test whose relation search changes the layout of the tower (a
+    basis generator inserted below the generators involved) must not
+    evaluate the element in the old layout afterwards: with exp(i) in
+    the element, (atan(tan(260515)) - 260515 + 82924 pi) (exp(i) + 1),
+    which is zero, was claimed nonzero.
+*/
+static void
+check_layout_change(gr_ctx_t QQ)
+{
+    gr_ctx_t K;
+    gr_ptr e, x, t;
+    truth_t r;
+    int unlimited;
+
+    for (unlimited = 0; unlimited <= 1; unlimited++)
+    {
+        gr_ctx_init_tca(K, QQ, GR_TOWER_MERGE_EXPRESS | (unlimited ? TCA_UNLIMITED : 0));
+        GR_TMP_INIT3(e, x, t, K);
+
+        GR_MUST_SUCCEED(gr_i(e, K));
+        GR_MUST_SUCCEED(gr_exp(e, e, K));
+
+        GR_MUST_SUCCEED(gr_set_ui(x, 260515, K));
+        GR_MUST_SUCCEED(gr_tan(x, x, K));
+        GR_MUST_SUCCEED(gr_atan(x, x, K));
+        GR_MUST_SUCCEED(gr_sub_ui(x, x, 260515, K));
+        GR_MUST_SUCCEED(gr_pi(t, K));
+        GR_MUST_SUCCEED(gr_mul_ui(t, t, 82924, K));
+        GR_MUST_SUCCEED(gr_add(x, x, t, K));
+        GR_MUST_SUCCEED(gr_add_ui(t, e, 1, K));
+        GR_MUST_SUCCEED(gr_mul(x, x, t, K));
+
+        r = gr_is_zero(x, K);
+        if (r == T_FALSE || (unlimited && r != T_TRUE))
+        {
+            flint_printf("FAIL: layout change in the zero test (unlimited = %d, result %d)\n", unlimited, (int) r);
+            gr_println(x, K);
+            flint_abort();
+        }
+
+        GR_TMP_CLEAR3(e, x, t, K);
+        gr_ctx_clear(K);
+    }
+}
+
 TEST_FUNCTION_START(tca_richardson, state)
 {
     gr_ctx_t QQ, K;
     slong iter;
 
     gr_ctx_init_fmpq(QQ);
+
+    check_layout_change(QQ);
 
     for (iter = 0; iter < 100 * flint_test_multiplier(); iter++)
     {
