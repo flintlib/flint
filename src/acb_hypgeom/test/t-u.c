@@ -514,5 +514,63 @@ TEST_FUNCTION_START(acb_hypgeom_u, state)
         acb_clear(w2);
     }
 
+    /* Polynomials with parameters beyond the range of a double: close to
+       z^(-a) for large z; for other z no precision helps, and the
+       function must return all the same. */
+    {
+        acb_t a, b, z, v, w;
+        fmpz_t k;
+        slong i, e;
+
+        acb_init(a);
+        acb_init(b);
+        acb_init(z);
+        acb_init(v);
+        acb_init(w);
+        fmpz_init(k);
+
+        /* U(-2^1100, 1/2, 2^2260) = 2^(2260 2^1100) (1 - 2^-60 + ...) */
+        acb_one(v);
+        acb_mul_2exp_si(v, v, -60);
+        acb_sub_ui(v, v, 1, 128);
+        acb_neg(v, v);
+        arb_add_error_2exp_si(acb_realref(v), -100);
+
+        for (i = 0; i < 3; i++)
+        {
+            e = (i < 2) ? 1100 : WORD_MAX / 8;
+
+            acb_one(a);
+            acb_mul_2exp_si(a, a, e);
+            acb_neg(a, a);
+            acb_set_d(b, 0.5);
+            acb_one(z);
+            acb_mul_2exp_si(z, z, (i == 0) ? 2260 : e);
+
+            acb_hypgeom_u(w, a, b, z, 64);
+
+            if (i == 0)
+            {
+                fmpz_set_si(k, -2260);
+                fmpz_mul_2exp(k, k, 1100);
+                acb_mul_2exp_fmpz(w, w, k);
+
+                if (!acb_overlaps(w, v) || acb_rel_accuracy_bits(w) < 50)
+                {
+                    flint_printf("FAIL: polynomial with large parameters\n\n");
+                    flint_printf("w = "); acb_printd(w, 30); flint_printf("\n\n");
+                    flint_abort();
+                }
+            }
+        }
+
+        acb_clear(a);
+        acb_clear(b);
+        acb_clear(z);
+        acb_clear(v);
+        acb_clear(w);
+        fmpz_clear(k);
+    }
+
     TEST_FUNCTION_END(state);
 }

@@ -824,5 +824,58 @@ TEST_FUNCTION_START(acb_hypgeom_2f1, state)
         arf_clear(x);
     }
 
+    /* Polynomials with parameters beyond the range of a double: close to
+       1 for tiny z; for other z no precision helps, and the function
+       must return all the same. */
+    {
+        acb_t a, b, c, z, v, w;
+        slong i, e;
+
+        acb_init(a);
+        acb_init(b);
+        acb_init(c);
+        acb_init(z);
+        acb_init(v);
+        acb_init(w);
+
+        /* 2F1(-2^1100, 2^1100 + 1; 1; -2^-2260) = 1 + 2^-60 + ... */
+        acb_one(v);
+        acb_mul_2exp_si(v, v, -60);
+        acb_add_ui(v, v, 1, 128);
+        arb_add_error_2exp_si(acb_realref(v), -100);
+
+        for (i = 0; i < 3; i++)
+        {
+            e = (i < 2) ? 1100 : WORD_MAX / 8;
+
+            acb_one(a);
+            acb_mul_2exp_si(a, a, e);
+            if (i < 2)
+                acb_add_ui(b, a, 1, ARF_PREC_EXACT);
+            else
+                acb_set_d(b, 0.5);
+            acb_neg(a, a);
+            acb_one(c);
+            acb_set_si(z, -1);
+            acb_mul_2exp_si(z, z, (i == 0) ? -2260 : -2);
+
+            acb_hypgeom_2f1(w, a, b, c, z, 0, 64);
+
+            if (i == 0 && (!acb_overlaps(w, v) || acb_rel_accuracy_bits(w) < 50))
+            {
+                flint_printf("FAIL: polynomial with large parameters\n\n");
+                flint_printf("w = "); acb_printd(w, 30); flint_printf("\n\n");
+                flint_abort();
+            }
+        }
+
+        acb_clear(a);
+        acb_clear(b);
+        acb_clear(c);
+        acb_clear(z);
+        acb_clear(v);
+        acb_clear(w);
+    }
+
     TEST_FUNCTION_END(state);
 }
