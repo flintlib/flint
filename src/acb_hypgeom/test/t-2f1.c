@@ -824,6 +824,52 @@ TEST_FUNCTION_START(acb_hypgeom_2f1, state)
         arf_clear(x);
     }
 
+    /* Polynomials of a degree beyond the range of an slong whose terms
+       decrease from the start: |2F1(-n, 1/2; 1; 1/n) - 1F1(1/2; 1; -1)|
+       is less than 1/n. */
+    {
+        acb_t a, b, c, z, v, w;
+        slong e;
+
+        acb_init(a);
+        acb_init(b);
+        acb_init(c);
+        acb_init(z);
+        acb_init(v);
+        acb_init(w);
+
+        for (e = FLINT_BITS - 4; e < FLINT_BITS + 4; e++)
+        {
+            acb_set_si(a, -1);
+            acb_mul_2exp_si(a, a, e);
+            acb_set_d(b, 0.5);
+            acb_one(c);
+
+            acb_set_si(z, -1);
+            acb_hypgeom_m(v, b, c, z, 0, 64);
+            arb_add_error_2exp_si(acb_realref(v), -e);
+
+            acb_one(z);
+            acb_mul_2exp_si(z, z, -e);
+            acb_hypgeom_2f1(w, a, b, c, z, 0, 64);
+
+            if (!acb_overlaps(w, v) || acb_rel_accuracy_bits(w) < 50)
+            {
+                flint_printf("FAIL: polynomial of degree 2^%wd\n\n", e);
+                flint_printf("w = "); acb_printd(w, 30); flint_printf("\n\n");
+                flint_printf("v = "); acb_printd(v, 30); flint_printf("\n\n");
+                flint_abort();
+            }
+        }
+
+        acb_clear(a);
+        acb_clear(b);
+        acb_clear(c);
+        acb_clear(z);
+        acb_clear(v);
+        acb_clear(w);
+    }
+
     /* Polynomials with parameters beyond the range of a double: close to
        1 for tiny z; for other z no precision helps, and the function
        must return all the same. */

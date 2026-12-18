@@ -146,7 +146,8 @@ _acb_hypgeom_pfq_choose_n_bound(mag_t C, int * have_bound, acb_srcptr a, slong p
         /* If the series is terminating, stop at this n. */
         if (acb_is_int(a + k) && are[k] <= 0.0)
         {
-            n_terminating = FLINT_MIN(n_terminating, (slong) (-are[k] + 1));
+            n_terminating = FLINT_MIN(n_terminating,
+                (slong) FLINT_MIN(-are[k] + 1, (double) (WORD_MAX / 2)));
             n_terminating = FLINT_MAX(n_terminating, 1);
         }
         else if (are[k] <= 0.01 && D_ABS(aim[k]) < 0.01)
@@ -463,7 +464,8 @@ acb_hypgeom_pfq_series_choose_n(const acb_poly_struct * a, slong p,
         /* If the series is terminating, stop at this n. */
         if (acb_is_int(t) && are[k] <= 0.0 && acb_poly_length(a + k) <= 1)
         {
-            n_terminating = FLINT_MIN(n_terminating, (slong) (-are[k] + 1));
+            n_terminating = FLINT_MIN(n_terminating,
+                (slong) FLINT_MIN(-are[k] + 1, (double) (WORD_MAX / 2)));
             n_terminating = FLINT_MAX(n_terminating, 1);
         }
         else if (acb_is_int(t) && are[k] <= 0.0 && -are[k] < 1e15)
