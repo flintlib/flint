@@ -13,6 +13,7 @@
 
 #include "t-acos.c"
 #include "t-add.c"
+#include "t-arg.c"
 #include "t-asin.c"
 #include "t-atan.c"
 #include "t-conj.c"
@@ -48,6 +49,7 @@ test_struct tests[] =
 {
     TEST_FUNCTION(ca_acos),
     TEST_FUNCTION(ca_add),
+    TEST_FUNCTION(ca_arg),
     TEST_FUNCTION(ca_asin),
     TEST_FUNCTION(ca_atan),
     TEST_FUNCTION(ca_conj),
