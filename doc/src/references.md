@@ -50,6 +50,7 @@ title: References
 [Chen2003]: Zhuo Chen and John Greene : Some Comments on Baillie--PSW Pseudoprimes, The Fibonacci Quarterly 41:4 (2003) 334--344
 [Cho1999]: T. Chow. "What is a closed-form number?". The American Mathematical Monthly Volume 106, 1999 - Issue 5. https://doi.org/10.1080/00029890.1999.12005066
 [Coh1996]: Cohen, Henri : A course in computational algebraic number theory, Springer, 1996
+[CohMiyOno1998]: H. Cohen, A. Miyaji and T. Ono, "Efficient elliptic curve exponentiation using mixed coordinates", Advances in Cryptology (ASIACRYPT 1998), LNCS 1514, 51-65
 [Coh2000]: H. Cohen. *Advanced topics in computational number theory*. Springer, 2000. https://doi.org/10.1007/978-1-4419-8489-0
 [Col1971]: Collins, George E. : The Calculation of Multivariate Polynomial Resultants, SYMSAC '71, ACM 1971 212--222
 [Cra1999]: R. E. Crandall, "New representations for the Madelung constant", Experimental Mathematics 8 (1999), 367-379
@@ -234,6 +235,7 @@ title: References
 [Pol1975]: J. M. Pollard, "A Monte Carlo method for factorization", BIT 15 (1975), 331–334
 [PSW1980]: C. Pomerance, J. L. Selfridge and S. S. Wagstaff, Jr., "The pseudoprimes to 25·10^9", Mathematics of Computation 35 (1980), 1003–1026
 [Rab1980]: M. O. Rabin, "Probabilistic algorithm for testing primality", Journal of Number Theory 12 (1980), 128–138
+[RubSil2010]: K. Rubin and A. Silverberg, "Choosing the correct elliptic curve in the CM method", Mathematics of Computation 79 (2010), 545–561
 [Sch1985]: R. Schoof, "Elliptic curves over finite fields and the computation of square roots mod p", Mathematics of Computation 44 (1985), 483–494
 [Sch1995]: R. Schoof, "Counting points on elliptic curves over finite fields", Journal de Théorie des Nombres de Bordeaux 7 (1995), 219–254
 [ShaSor1993]: J. Shallit and J. Sorenson, "A binary algorithm for the Jacobi symbol", ACM SIGSAM Bulletin 27 (1993), 4–11

@@ -343,6 +343,17 @@ ring.
 :::
 
 ::: function
+int gr_ctx_cardinality_fmpz(fmpz_t res, gr_ctx_t ctx)
+
+Sets `res` to the number of elements of the structure. Returns
+`GR_DOMAIN` if it is known to be infinite, and `GR_UNABLE` if that is not
+known or if the count cannot be computed. The default implementation
+answers for finite fields and residue rings (where it is
+`gr_ctx_fq_order`); structures built on them, such as the group of points
+of an elliptic curve ([](gr_ec)), implement it themselves.
+:::
+
+::: function
 truth_t gr_ctx_is_exact(gr_ctx_t ctx)
 truth_t gr_ctx_is_canonical(gr_ctx_t ctx)
 
@@ -1635,6 +1646,17 @@ consistency of the type variants (`_ui`, `_si`, `_fmpz`, `_fmpq`,
 roots, ordering, GCD, LCM and factorisation when the ring is a unique
 factorisation domain, vector operations, dot products and classical
 matrix multiplication. Throws an exception on the first failure.
+:::
+
+::: function
+void gr_test_additive_group(gr_ctx_t R, slong iters, int test_flags)
+
+Tests `R` as an additive group, for a structure that is not a ring (the
+points of an elliptic curve, for example): conversions and printing,
+`gr_zero`, `gr_neg`, associativity, commutativity and aliasing of
+`gr_add`, `gr_sub` against `gr_neg` and `gr_add`, and the action of
+$\Z$ through `gr_mul_two`, `gr_mul_ui`, `gr_mul_si`, `gr_mul_fmpz` and
+`gr_mul_2exp_si`. Throws an exception on the first failure.
 :::
 
 ::: function

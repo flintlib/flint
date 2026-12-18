@@ -16,6 +16,7 @@
 #include "fmpz.h"
 #include "fmpz_vec.h"
 #include "thread_support.h"
+#include "qfb.h"
 #include "ecpp/impl.h"
 
 /*
@@ -545,7 +546,7 @@ ecpp_down_step(ecpp_down_struct * res, const fmpz_t N, int effort,
 
                 {
                     TIMER_START;
-                    cok = ecpp_solve_norm_equation(t, v, N, D, s);
+                    cok = qfb_cornacchia(t, v, N, D, s);
                     TIMER_STOP(corn, ncorn);
                 }
                 if (!cok)
