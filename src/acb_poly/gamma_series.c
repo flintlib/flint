@@ -1,5 +1,7 @@
 /*
     Copyright (C) 2013 Fredrik Johansson
+    Copyright (C) 2026 Fredrik Johansson
+    Developed using Claude Opus 5.5 (jet dispatch)
 
     This file is part of FLINT.
 
@@ -13,6 +15,7 @@
 #include "arb_poly.h"
 #include "acb_poly.h"
 #include "acb_poly/impl.h"
+#include "acb_hypgeom.h"
 #include "acb_hypgeom/impl.h"
 
 static void
@@ -228,73 +231,85 @@ _acb_poly_gamma_series(acb_ptr res, acb_srcptr h, slong hlen, slong len, slong p
     acb_init(f);
     acb_init(f + 1);
 
-    /* use Stirling series */
-    acb_hypgeom_gamma_stirling_choose_param(&reflect, &r, &n, h, 1, 0, wp);
-
-    /* gamma(h) = (rf(1-h, r) * pi) / (gamma(1-h+r) sin(pi h)), h = h0 + t*/
-    if (reflect)
+    if (!(acb_contains_int(h) && !arb_is_positive(acb_realref(h))) && _acb_hypgeom_lgamma_jet_use(len, prec))
     {
-        /* u = 1/gamma(r+1-h) */
-        acb_sub_ui(f, h, r + 1, wp);
-        acb_neg(f, f);
-        _acb_poly_gamma_stirling_eval(t, f, n, len, wp);
-        _acb_vec_neg(t, t, len);
+        /* gamma(h + eps) = gamma(h) exp(sum_(j>=1) [eps^j] log Gamma(h + eps) eps^j) */
+        acb_zero(t);
+        acb_hypgeom_lgamma_jet(t + 1, h, 1, len - 1, wp);
         _acb_poly_exp_series(u, t, len, len, wp);
-        for (i = 1; i < len; i += 2)
-            acb_neg(u + i, u + i);
-
-        /* v = 1/sin(pi x) */
-        acb_set(f, h);
-        acb_one(f + 1);
-        _acb_poly_sin_pi_series(t, f, 2, len, wp);
-        _acb_poly_inv_series(v, t, len, len, wp);
-
-        _acb_poly_mullow(t, u, len, v, len, len, wp);
-
-        /* rf(1-h,r) * pi */
-        if (r == 0)
-        {
-            rflen = 1;
-            acb_const_pi(u, wp);
-        }
-        else
-        {
-            acb_sub_ui(f, h, 1, wp);
-            acb_neg(f, f);
-            acb_set_si(f + 1, -1);
-            rflen = FLINT_MIN(len, r + 1);
-            _acb_poly_rising_ui_series(u, f, FLINT_MIN(2, len), r, rflen, wp);
-            acb_const_pi(v, wp);
-            _acb_vec_scalar_mul(u, u, rflen, v, wp);
-        }
-
-        /* multiply by rising factorial */
-        _acb_poly_mullow(v, t, len, u, rflen, len, wp);
+        acb_gamma(f, h, wp);
+        _acb_vec_scalar_mul(v, u, len, f, wp);
     }
     else
     {
-        /* gamma(h) = gamma(h+r) / rf(h,r) */
-        if (r == 0)
+        /* use Stirling series */
+        acb_hypgeom_gamma_stirling_choose_param(&reflect, &r, &n, h, 1, 0, wp);
+
+        /* gamma(h) = (rf(1-h, r) * pi) / (gamma(1-h+r) sin(pi h)), h = h0 + t*/
+        if (reflect)
         {
-            acb_add_ui(f, h, r, wp);
+            /* u = 1/gamma(r+1-h) */
+            acb_sub_ui(f, h, r + 1, wp);
+            acb_neg(f, f);
             _acb_poly_gamma_stirling_eval(t, f, n, len, wp);
-            _acb_poly_exp_series(v, t, len, len, wp);
+            _acb_vec_neg(t, t, len);
+            _acb_poly_exp_series(u, t, len, len, wp);
+            for (i = 1; i < len; i += 2)
+                acb_neg(u + i, u + i);
+
+            /* v = 1/sin(pi x) */
+            acb_set(f, h);
+            acb_one(f + 1);
+            _acb_poly_sin_pi_series(t, f, 2, len, wp);
+            _acb_poly_inv_series(v, t, len, len, wp);
+
+            _acb_poly_mullow(t, u, len, v, len, len, wp);
+
+            /* rf(1-h,r) * pi */
+            if (r == 0)
+            {
+                rflen = 1;
+                acb_const_pi(u, wp);
+            }
+            else
+            {
+                acb_sub_ui(f, h, 1, wp);
+                acb_neg(f, f);
+                acb_set_si(f + 1, -1);
+                rflen = FLINT_MIN(len, r + 1);
+                _acb_poly_rising_ui_series(u, f, FLINT_MIN(2, len), r, rflen, wp);
+                acb_const_pi(v, wp);
+                _acb_vec_scalar_mul(u, u, rflen, v, wp);
+            }
+
+            /* multiply by rising factorial */
+            _acb_poly_mullow(v, t, len, u, rflen, len, wp);
         }
         else
         {
-            /* TODO: div_series may be better (once it has a good basecase),
-                     if the rising factorial is short */
-            acb_set(f, h);
-            acb_one(f + 1);
-            rflen = FLINT_MIN(len, r + 1);
-            _acb_poly_rising_ui_series(u, f, FLINT_MIN(2, len), r, rflen, wp);
-            _acb_poly_inv_series(t, u, rflen, len, wp);
+            /* gamma(h) = gamma(h+r) / rf(h,r) */
+            if (r == 0)
+            {
+                acb_add_ui(f, h, r, wp);
+                _acb_poly_gamma_stirling_eval(t, f, n, len, wp);
+                _acb_poly_exp_series(v, t, len, len, wp);
+            }
+            else
+            {
+                /* TODO: div_series may be better (once it has a good basecase),
+                         if the rising factorial is short */
+                acb_set(f, h);
+                acb_one(f + 1);
+                rflen = FLINT_MIN(len, r + 1);
+                _acb_poly_rising_ui_series(u, f, FLINT_MIN(2, len), r, rflen, wp);
+                _acb_poly_inv_series(t, u, rflen, len, wp);
 
-            acb_add_ui(f, h, r, wp);
-            _acb_poly_gamma_stirling_eval(v, f, n, len, wp);
-            _acb_poly_exp_series(u, v, len, len, wp);
+                acb_add_ui(f, h, r, wp);
+                _acb_poly_gamma_stirling_eval(v, f, n, len, wp);
+                _acb_poly_exp_series(u, v, len, len, wp);
 
-            _acb_poly_mullow(v, u, len, t, len, len, wp);
+                _acb_poly_mullow(v, u, len, t, len, len, wp);
+            }
         }
     }
 

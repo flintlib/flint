@@ -401,13 +401,33 @@ operand into blocks of coefficients whose midpoints fit in a common
 range of about $3\,\mathit{prec}$ bits, multiplies the blocks of
 midpoints exactly with `_fmpz_poly_mulmid`, and bounds the propagated
 error by products of nonnegative polynomials computed in double or
-integer arithmetic. The default `_arb_poly_mullow` uses the classical
-version if $n \le 7$ or either length is at most 7, or if $n$ or twice
-the shorter length is at most a cutoff (110 for $\mathit{prec} \le 128$,
-otherwise $10^4 / (\ln \mathit{prec})^3$ clamped to $[8, 60]$, raised
-by 25% for squaring at 256 bits and again at 4096 bits), and the block
-version otherwise. See [](arb_poly/mul).
+integer arithmetic. The default `_arb_poly_mullow` calls
+`_arb_poly_mulmid` with $\mathit{nlo} = 0$, which chooses between the
+two with `_arb_poly_mulmid_use_block`: for $\mathit{prec} \le 128$ the
+classical version is used if $n$ or twice the shorter length is at most
+110, and above, a cost model in the number of coefficient products, the
+lengths, the sizes and accuracies of the coefficients and the scaling
+of the operands decides ([](algorithms/ball-arithmetic/polynomial-multiplication#selection)).
+See [](arb_poly/mul).
 :::
+:::
+
+::: function
+int _arb_poly_mulmid_use_block(arb_srcptr poly1, slong len1, arb_srcptr poly2, slong len2, slong nlo, slong nhi, slong prec)
+
+For $\mathit{prec} > 128$, returns whether `_arb_poly_mulmid` uses the
+block algorithm rather than the classical algorithm for the
+coefficients $\mathit{nlo}, \ldots, \mathit{nhi} - 1$ of the product:
+with $T$ the number of coefficient products of the classical algorithm
+in the window, $L = \mathit{len1} + \mathit{len2}$ (lengths reduced to
+$\mathit{nhi}$) and $\ell \le h$ the largest midpoint sizes of the
+operands, capped at $\mathit{prec}$ and at the relative accuracy of
+the less accurate operand plus 64 bits, floored at 64, when $(T h)^2
+\ell \ge (96 K)^2$, where $K$ is $L (B_1 + B_2)$ for well-scaled
+operands with midpoint sizes $B_1, B_2$ and the corresponding sum over
+pairs of blocks otherwise (with the classical cost divided by $1 +
+\log_2(n_b)/2$ for $n_b$ blocks). Products with $T^2 \mathit{prec} <
+(96 L)^2$ are classified without reading the coefficients.
 :::
 
 ::: function

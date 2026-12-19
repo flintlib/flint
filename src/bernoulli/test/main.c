@@ -12,6 +12,7 @@
 /* Include functions *********************************************************/
 
 #include "t-bound_2exp_si.c"
+#include "t-cache_limit.c"
 #include "t-fmpq_ui.c"
 #include "t-fmpq_ui_multi_mod.c"
 #include "t-fmpq_vec.c"
@@ -23,6 +24,7 @@
 test_struct tests[] =
 {
     TEST_FUNCTION(bernoulli_bound_2exp_si),
+    TEST_FUNCTION(bernoulli_cache_limit),
     TEST_FUNCTION(bernoulli_fmpq_ui),
     TEST_FUNCTION(bernoulli_fmpq_ui_multi_mod),
     TEST_FUNCTION(bernoulli_fmpq_vec),

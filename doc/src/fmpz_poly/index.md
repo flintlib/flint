@@ -926,6 +926,25 @@ takes the lengths in either order and does not allow `res` to overlap
 the inputs.
 :::
 
+::: function
+void _fmpz_poly_mulmid_split(fmpz * res, const fmpz * poly1, slong len1, const fmpz * poly2, slong len2, slong nlo, slong nhi)
+void fmpz_poly_mulmid_split(fmpz_poly_t res, const fmpz_poly_t poly1, const fmpz_poly_t poly2, slong nlo, slong nhi)
+
+Sets `res` to the coefficients $\mathit{nlo}, \ldots, \mathit{nhi} - 1$
+of the product, computed by splitting the large coefficients of one
+operand into chunks and multiplying each chunk by Kronecker
+substitution against the other operand, whose transform is computed
+once ([](algorithms/polynomials/multiplication-integers#split)). This
+is faster than one Kronecker product when the coefficient sizes of the
+operands differ greatly and the large coefficients span several
+chunks; `_fmpz_poly_mulmid` selects it automatically. The underscore
+version takes the lengths in either order, requires positive
+lengths and $0 \le \mathit{nlo} < \mathit{nhi} \le \mathit{len1} +
+\mathit{len2} - 1$, and does not allow `res` to overlap the inputs. The
+non-underscore version clamps the window to the product and allows
+aliasing.
+:::
+
 ## Precached multiplication {#precache}
 
 When many polynomials are multiplied by the same polynomial with large

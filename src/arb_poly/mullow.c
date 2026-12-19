@@ -9,7 +9,6 @@
     (at your option) any later version.  See <https://www.gnu.org/licenses/>.
 */
 
-#include <math.h>
 #include "arb_poly.h"
 
 void
@@ -18,40 +17,9 @@ _arb_poly_mullow(arb_ptr res,
     arb_srcptr poly2, slong len2, slong n, slong prec)
 {
     if (n == 1)
-    {
         arb_mul(res, poly1, poly2, prec);
-    }
-    else if (n <= 7 || len1 <= 7 || len2 <= 7)
-    {
-        _arb_poly_mullow_classical(res, poly1, len1, poly2, len2, n, prec);
-    }
     else
-    {
-        slong cutoff;
-        double p;
-
-        if (prec <= 2 * FLINT_BITS)
-        {
-            cutoff = 110;
-        }
-        else
-        {
-            p = log(prec);
-
-            cutoff = 10000.0 / (p * p * p);
-            cutoff = FLINT_MIN(cutoff, 60);
-            if (poly1 == poly2 && prec >= 256)
-                cutoff *= 1.25;
-            if (poly1 == poly2 && prec >= 4096)
-                cutoff *= 1.25;
-            cutoff = FLINT_MAX(cutoff, 8);
-        }
-
-        if (2 * FLINT_MIN(len1, len2) <= cutoff || n <= cutoff)
-            _arb_poly_mullow_classical(res, poly1, len1, poly2, len2, n, prec);
-        else
-            _arb_poly_mullow_block(res, poly1, len1, poly2, len2, n, prec);
-    }
+        _arb_poly_mulmid(res, poly1, len1, poly2, len2, 0, n, prec);
 }
 
 void
