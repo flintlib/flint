@@ -18,7 +18,7 @@
 #include "t-bessel_j.c"
 #include "t-bessel_k_integration.c"
 #include "t-bessel_y.c"
-#include "t-beta_lower_inv.c"
+#include "t-beta_inv.c"
 #include "t-central_bin_ui.c"
 #include "t-ci.c"
 #include "t-coulomb_series.c"
@@ -63,7 +63,7 @@ test_struct tests[] =
     TEST_FUNCTION(arb_hypgeom_bessel_j),
     TEST_FUNCTION(arb_hypgeom_bessel_k_integration),
     TEST_FUNCTION(arb_hypgeom_bessel_y),
-    TEST_FUNCTION(arb_hypgeom_beta_lower_inv),
+    TEST_FUNCTION(arb_hypgeom_beta_inv),
     TEST_FUNCTION(arb_hypgeom_central_bin_ui),
     TEST_FUNCTION(arb_hypgeom_ci),
     TEST_FUNCTION(arb_hypgeom_coulomb_series),

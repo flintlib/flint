@@ -74,6 +74,36 @@ _beta_inv_point(arb_t y, const arb_t x, int which)
     arb_clear(w);
 }
 
+static void
+_beta_inv_solve(arb_t res, const arb_t a, const arb_t b, const arb_t t,
+    int upper, slong prec)
+{
+    if (upper)
+        arb_hypgeom_beta_upper_inv(res, a, b, t, prec);
+    else
+        arb_hypgeom_beta_lower_inv(res, a, b, t, prec);
+}
+
+/* I(a, b; x), or 1 - I(a, b; x) = I(b, a; 1 - x) */
+static void
+_beta_inv_func(arb_t res, const arb_t a, const arb_t b, const arb_t x,
+    int upper, slong prec)
+{
+    if (upper)
+    {
+        arb_t y;
+        arb_init(y);
+        arb_sub_ui(y, x, 1, prec);
+        arb_neg(y, y);
+        arb_hypgeom_beta_lower(res, b, a, y, 1, prec);
+        arb_clear(y);
+    }
+    else
+    {
+        arb_hypgeom_beta_lower(res, a, b, x, 1, prec);
+    }
+}
+
 /* Checks the results at 64 and 333 bits for exact a and b, and for a and b
    swapped, 1 - I(a, b; x) = I(b, a; 1 - x): they are finite, accurate, and
    consistent with I and with each other. */
@@ -128,6 +158,22 @@ _beta_inv_check(const arb_t a, const arb_t b, const arb_t p)
             flint_printf("y = "); arb_printn(y, 100, 0); flint_printf("\n\n");
             flint_abort();
         }
+
+        /* 1 - I(a, b; x) = 1 - p */
+        arb_hypgeom_beta_upper_inv(y, a, b, q, prec);
+
+        if (!arb_overlaps(x, y) || (arb_is_exact(q)
+            && (!arb_is_finite(y) || arb_rel_accuracy_bits(y) < prec - 5)))
+        {
+            flint_printf("FAIL: fixed case, upper\n\n");
+            flint_printf("prec = %wd\n\n", prec);
+            flint_printf("a = "); arb_printn(a, 100, 0); flint_printf("\n\n");
+            flint_printf("b = "); arb_printn(b, 100, 0); flint_printf("\n\n");
+            flint_printf("p = "); arb_printn(p, 100, 0); flint_printf("\n\n");
+            flint_printf("x = "); arb_printn(x, 100, 0); flint_printf("\n\n");
+            flint_printf("y = "); arb_printn(y, 100, 0); flint_printf("\n\n");
+            flint_abort();
+        }
     }
 
     arb_clear(q);
@@ -174,17 +220,17 @@ _beta_inv_cases[] =
     { 1, 20, 3, 0, 1, -100000, 0 },
 };
 
-TEST_FUNCTION_START(arb_hypgeom_beta_lower_inv, state)
+TEST_FUNCTION_START(arb_hypgeom_beta_inv, state)
 {
     slong iter;
 
-    /* Round trips, accuracy, symmetry, and consistency with the endpoints of
-       the input balls. */
+    /* Round trips, accuracy, symmetry, I + (1 - I) = 1, and consistency with
+       the endpoints of the input balls. */
     for (iter = 0; iter < 1000 * 0.1 * flint_test_multiplier(); iter++)
     {
         arb_t a, b, p, x, y, z, a2, b2, p2;
         slong prec, prec2;
-        int which;
+        int upper, which;
 
         arb_init(a);
         arb_init(b);
@@ -198,19 +244,20 @@ TEST_FUNCTION_START(arb_hypgeom_beta_lower_inv, state)
 
         prec = 2 + n_randint(state, 300);
         prec2 = 2 + n_randint(state, 300);
+        upper = n_randint(state, 2);
 
         _beta_inv_randtest_shape(a, state, prec);
         _beta_inv_randtest_shape(b, state, prec);
         _beta_inv_randtest_prob(p, state, prec);
         arb_randtest(x, state, prec, 10);
 
-        arb_hypgeom_beta_lower_inv(x, a, b, p, prec);
-        arb_hypgeom_beta_lower(y, a, b, x, 1, prec + 10);
+        _beta_inv_solve(x, a, b, p, upper, prec);
+        _beta_inv_func(y, a, b, x, upper, prec + 10);
 
         if (arb_is_finite(x) && !arb_overlaps(p, y))
         {
             flint_printf("FAIL: overlap\n\n");
-            flint_printf("prec = %wd\n\n", prec);
+            flint_printf("upper = %d, prec = %wd\n\n", upper, prec);
             flint_printf("a = "); arb_printn(a, 100, 0); flint_printf("\n\n");
             flint_printf("b = "); arb_printn(b, 100, 0); flint_printf("\n\n");
             flint_printf("p = "); arb_printn(p, 100, 0); flint_printf("\n\n");
@@ -224,7 +271,7 @@ TEST_FUNCTION_START(arb_hypgeom_beta_lower_inv, state)
             arb_rel_accuracy_bits(x) < prec - 2)
         {
             flint_printf("FAIL: accuracy\n\n");
-            flint_printf("prec = %wd\n\n", prec);
+            flint_printf("upper = %d, prec = %wd\n\n", upper, prec);
             flint_printf("a = "); arb_printn(a, 100, 0); flint_printf("\n\n");
             flint_printf("b = "); arb_printn(b, 100, 0); flint_printf("\n\n");
             flint_printf("p = "); arb_printn(p, 100, 0); flint_printf("\n\n");
@@ -233,20 +280,22 @@ TEST_FUNCTION_START(arb_hypgeom_beta_lower_inv, state)
         }
 
         /* The smallest and the largest root for points of the input balls, as
-           the root increases with a and p and decreases with b. */
+           the root increases with a, decreases with b, and increases with p
+           for I and decreases with it for 1 - I. */
         _beta_inv_point(a2, a, -1);
         _beta_inv_point(b2, b, 1);
-        _beta_inv_point(p2, p, -1);
-        arb_hypgeom_beta_lower_inv(y, a2, b2, p2, prec2);
+        _beta_inv_point(p2, p, upper ? 1 : -1);
+        _beta_inv_solve(y, a2, b2, p2, upper, prec2);
         _beta_inv_point(a2, a, 1);
         _beta_inv_point(b2, b, -1);
-        _beta_inv_point(p2, p, 1);
-        arb_hypgeom_beta_lower_inv(z, a2, b2, p2, prec2);
+        _beta_inv_point(p2, p, upper ? -1 : 1);
+        _beta_inv_solve(z, a2, b2, p2, upper, prec2);
 
         if (!arb_overlaps(x, y) || !arb_overlaps(x, z))
         {
             flint_printf("FAIL: overlap 2\n\n");
-            flint_printf("prec = %wd, prec2 = %wd\n\n", prec, prec2);
+            flint_printf("upper = %d, prec = %wd, prec2 = %wd\n\n",
+                upper, prec, prec2);
             flint_printf("a = "); arb_printn(a, 100, 0); flint_printf("\n\n");
             flint_printf("b = "); arb_printn(b, 100, 0); flint_printf("\n\n");
             flint_printf("p = "); arb_printn(p, 100, 0); flint_printf("\n\n");
@@ -263,7 +312,8 @@ TEST_FUNCTION_START(arb_hypgeom_beta_lower_inv, state)
                 FLINT_MIN(prec, arb_rel_accuracy_bits(z)) - 10)
         {
             flint_printf("FAIL: accuracy 2\n\n");
-            flint_printf("prec = %wd, prec2 = %wd\n\n", prec, prec2);
+            flint_printf("upper = %d, prec = %wd, prec2 = %wd\n\n",
+                upper, prec, prec2);
             flint_printf("a = "); arb_printn(a, 100, 0); flint_printf("\n\n");
             flint_printf("b = "); arb_printn(b, 100, 0); flint_printf("\n\n");
             flint_printf("p = "); arb_printn(p, 100, 0); flint_printf("\n\n");
@@ -277,23 +327,24 @@ TEST_FUNCTION_START(arb_hypgeom_beta_lower_inv, state)
         if (which == 0)
         {
             arb_set(z, a);
-            arb_hypgeom_beta_lower_inv(z, z, b, p, prec);
+            _beta_inv_solve(z, z, b, p, upper, prec);
         }
         else if (which == 1)
         {
             arb_set(z, b);
-            arb_hypgeom_beta_lower_inv(z, a, z, p, prec);
+            _beta_inv_solve(z, a, z, p, upper, prec);
         }
         else
         {
             arb_set(z, p);
-            arb_hypgeom_beta_lower_inv(z, a, b, z, prec);
+            _beta_inv_solve(z, a, b, z, upper, prec);
         }
 
         if (!arb_equal(x, z))
         {
             flint_printf("FAIL: aliasing\n\n");
-            flint_printf("which = %d, prec = %wd\n\n", which, prec);
+            flint_printf("upper = %d, which = %d, prec = %wd\n\n",
+                upper, which, prec);
             flint_printf("a = "); arb_printn(a, 100, 0); flint_printf("\n\n");
             flint_printf("b = "); arb_printn(b, 100, 0); flint_printf("\n\n");
             flint_printf("p = "); arb_printn(p, 100, 0); flint_printf("\n\n");
@@ -305,14 +356,31 @@ TEST_FUNCTION_START(arb_hypgeom_beta_lower_inv, state)
         /* 1 - I(a, b; x) = I(b, a; 1 - x) */
         arb_sub_ui(p2, p, 1, ARF_PREC_EXACT);
         arb_neg(p2, p2);
-        arb_hypgeom_beta_lower_inv(y, b, a, p2, prec2);
+        _beta_inv_solve(y, b, a, p2, upper, prec2);
         arb_sub_ui(y, y, 1, prec2);
         arb_neg(y, y);
 
         if (!arb_overlaps(x, y))
         {
             flint_printf("FAIL: symmetry\n\n");
-            flint_printf("prec = %wd, prec2 = %wd\n\n", prec, prec2);
+            flint_printf("upper = %d, prec = %wd, prec2 = %wd\n\n",
+                upper, prec, prec2);
+            flint_printf("a = "); arb_printn(a, 100, 0); flint_printf("\n\n");
+            flint_printf("b = "); arb_printn(b, 100, 0); flint_printf("\n\n");
+            flint_printf("p = "); arb_printn(p, 100, 0); flint_printf("\n\n");
+            flint_printf("x = "); arb_printn(x, 100, 0); flint_printf("\n\n");
+            flint_printf("y = "); arb_printn(y, 100, 0); flint_printf("\n\n");
+            flint_abort();
+        }
+
+        /* I + (1 - I) = 1 */
+        _beta_inv_solve(y, a, b, p2, !upper, prec2);
+
+        if (!arb_overlaps(x, y))
+        {
+            flint_printf("FAIL: I + (1 - I) = 1\n\n");
+            flint_printf("upper = %d, prec = %wd, prec2 = %wd\n\n",
+                upper, prec, prec2);
             flint_printf("a = "); arb_printn(a, 100, 0); flint_printf("\n\n");
             flint_printf("b = "); arb_printn(b, 100, 0); flint_printf("\n\n");
             flint_printf("p = "); arb_printn(p, 100, 0); flint_printf("\n\n");
@@ -559,6 +627,16 @@ TEST_FUNCTION_START(arb_hypgeom_beta_lower_inv, state)
         arb_hypgeom_beta_lower_inv(x, a, b, p, 64);
         if (!arb_is_one(x))
             TEST_FUNCTION_FAIL("p = 1\n");
+
+        arb_zero(p);
+        arb_hypgeom_beta_upper_inv(x, a, b, p, 64);
+        if (!arb_is_one(x))
+            TEST_FUNCTION_FAIL("q = 0\n");
+
+        arb_one(p);
+        arb_hypgeom_beta_upper_inv(x, a, b, p, 64);
+        if (!arb_is_zero(x))
+            TEST_FUNCTION_FAIL("q = 1\n");
 
         /* The same values for inexact a and b. */
         mag_set_ui_2exp_si(arb_radref(a), 1, -30);

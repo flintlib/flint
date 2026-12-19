@@ -606,16 +606,19 @@ $n$.
 
 ::: function
 void arb_hypgeom_beta_lower_inv(arb_t res, const arb_t a, const arb_t b, const arb_t p, slong prec)
+void arb_hypgeom_beta_upper_inv(arb_t res, const arb_t a, const arb_t b, const arb_t q, slong prec)
 
 Sets `res` to the inverse of the regularized incomplete beta function,
-the $x \in [0, 1]$ with $I(a,b;x) = p$, for $a, b > 0$ and
-$0 \le p \le 1$. This is the quantile function of the beta distribution
-with parameters $a$ and $b$. The inverse is 0 at $p = 0$ and 1 at
-$p = 1$; arguments outside the domain give an indeterminate result.
+the $x \in [0, 1]$ with $I(a,b;x) = p$, or to the $x \in [0, 1]$ with
+$1 - I(a,b;x) = q$, for $a, b > 0$ and $0 \le p, q \le 1$. These are
+the quantiles at $p$ and at $1 - q$ of the beta distribution with
+parameters $a$ and $b$. The inverses are 0 at $p = 0$ and at $q = 1$,
+and 1 at $p = 1$ and at $q = 0$; arguments outside the domain give an
+indeterminate result.
 
 ::: details
-The function solves for the smaller of $x$ and $1 - x$, using
-$1 - I(a,b;x) = I(b,a;1-x)$, and works with whichever of $I$ and $1 - I$
+Both functions solve for the smaller of $x$ and $1 - x$, using
+$1 - I(a,b;x) = I(b,a;1-x)$, and work with whichever of $I$ and $1 - I$
 is at most $1/2$ at the root. A starting approximation (from
 $x^a \approx p \, a B(a,b)$ when the root is tiny, and otherwise from
 Newton's method, safeguarded by bisection, on $\log I$ or $\log(1 - I)$
@@ -623,7 +626,7 @@ as a function of $\log(x/(1-x))$) is refined by Newton iterations with
 doubling precision, and the final enclosure is proved by an interval
 Newton step. For inexact arguments, the result encloses the roots at the
 endpoints of the input balls: the root increases with $a$ and $p$, and
-decreases with $b$. The result is indeterminate when the method would
+decreases with $b$ and $q$. The result is indeterminate when the method would
 need too much precision, for example when $\log_2 a$ or $\log_2 b$
 exceeds $10\,\mathit{prec} + 10000$, or when neither $I(a,b;x)$ nor
 $I(b,a;1-x)$ can be evaluated near the root without a large loss of

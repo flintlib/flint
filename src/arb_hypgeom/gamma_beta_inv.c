@@ -847,7 +847,7 @@ gamma_beta_inv(arb_t res, const arb_t a, arb_srcptr b, const arb_t t,
     else
     {
         /* The root increases with a and decreases with b. It increases with
-           t for P and I, and decreases with t for Q. */
+           t for P and I, and decreases with t for Q and 1 - I. */
         gamma_beta_inv_exact(xlo, alo, (b == NULL) ? NULL : bhi,
             upper ? thi : tlo, upper, wp, prec);
         gamma_beta_inv_exact(xhi, ahi, (b == NULL) ? NULL : blo,
@@ -894,4 +894,11 @@ arb_hypgeom_beta_lower_inv(arb_t res, const arb_t a, const arb_t b,
     const arb_t p, slong prec)
 {
     gamma_beta_inv(res, a, b, p, 0, prec);
+}
+
+void
+arb_hypgeom_beta_upper_inv(arb_t res, const arb_t a, const arb_t b,
+    const arb_t q, slong prec)
+{
+    gamma_beta_inv(res, a, b, q, 1, prec);
 }

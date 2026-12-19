@@ -173,6 +173,7 @@ void arb_hypgeom_beta_lower_series(arb_poly_t res, const arb_t a, const arb_t b,
 void _arb_hypgeom_beta_lower_series(arb_ptr res, const arb_t a, const arb_t b, arb_srcptr z, slong zlen, int regularized, slong len, slong prec);
 
 void arb_hypgeom_beta_lower_inv(arb_t res, const arb_t a, const arb_t b, const arb_t p, slong prec);
+void arb_hypgeom_beta_upper_inv(arb_t res, const arb_t a, const arb_t b, const arb_t q, slong prec);
 
 void arb_hypgeom_chebyshev_t(arb_t res, const arb_t nu, const arb_t z, slong prec);
 void arb_hypgeom_chebyshev_u(arb_t res, const arb_t nu, const arb_t z, slong prec);
