@@ -46,6 +46,8 @@
 #include "t-fresnel.c"
 #include "t-fresnel_series.c"
 #include "t-gamma_incomplete_integration.c"
+#include "t-gamma_bsgs.c"
+#include "t-gamma_ball_inexact.c"
 #include "t-gamma_lower.c"
 #include "t-gamma_lower_series.c"
 #include "t-gamma_stirling_sum.c"
@@ -63,6 +65,7 @@
 #include "t-legendre_p.c"
 #include "t-legendre_q.c"
 #include "t-lgamma.c"
+#include "t-lgamma_jet.c"
 #include "t-li_series.c"
 #include "t-log_rising_ui.c"
 #include "t-log_rising_ui_jet.c"
@@ -77,6 +80,7 @@
 #include "t-pfq_sum_invz.c"
 #include "t-pfq_sum_rs.c"
 #include "t-rising_ui.c"
+#include "t-rising_ui_bsgs.c"
 #include "t-rising_ui_jet.c"
 #include "t-sd_bound.c"
 #include "t-sd_frames.c"
@@ -127,6 +131,8 @@ test_struct tests[] =
     TEST_FUNCTION(acb_hypgeom_fresnel),
     TEST_FUNCTION(acb_hypgeom_fresnel_series),
     TEST_FUNCTION(acb_hypgeom_gamma_incomplete_integration),
+    TEST_FUNCTION(acb_hypgeom_gamma_bsgs),
+    TEST_FUNCTION(acb_hypgeom_gamma_ball_inexact),
     TEST_FUNCTION(acb_hypgeom_gamma_lower),
     TEST_FUNCTION(acb_hypgeom_gamma_lower_series),
     TEST_FUNCTION(acb_hypgeom_gamma_stirling_sum),
@@ -144,6 +150,7 @@ test_struct tests[] =
     TEST_FUNCTION(acb_hypgeom_legendre_p),
     TEST_FUNCTION(acb_hypgeom_legendre_q),
     TEST_FUNCTION(acb_hypgeom_lgamma),
+    TEST_FUNCTION(acb_hypgeom_lgamma_jet),
     TEST_FUNCTION(acb_hypgeom_li_series),
     TEST_FUNCTION(acb_hypgeom_log_rising_ui),
     TEST_FUNCTION(acb_hypgeom_log_rising_ui_jet),
@@ -158,6 +165,7 @@ test_struct tests[] =
     TEST_FUNCTION(acb_hypgeom_pfq_sum_invz),
     TEST_FUNCTION(acb_hypgeom_pfq_sum_rs),
     TEST_FUNCTION(acb_hypgeom_rising_ui),
+    TEST_FUNCTION(acb_hypgeom_rising_ui_bsgs),
     TEST_FUNCTION(acb_hypgeom_rising_ui_jet),
     TEST_FUNCTION(acb_hypgeom_sd_bound),
     TEST_FUNCTION(acb_hypgeom_sd_frames),

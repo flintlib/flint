@@ -42,7 +42,8 @@ bounds in [](algorithms/special-functions/gamma) and in
 
 1. **Exact small fractions.** If $x$ is exact, $|x| < 2^{\mathit{prec}}$
    and $4x$ is an integer (above 1000 bits also if $x$ has at most
-   $\mathit{prec}/50$ fractional bits), $x$ is converted to a rational
+   $\mathit{prec}/50$ fractional bits, or $\mathit{prec}/400$ where step
+   3 applies), $x$ is converted to a rational
    number and passed to `arb_hypgeom_gamma_fmpq`. Infinite and NaN
    midpoints, and the poles, are handled at this point too.
 2. **Taylor series.** `arb_hypgeom_gamma_taylor` is tried next. It
@@ -52,16 +53,31 @@ bounds in [](algorithms/special-functions/gamma) and in
    (\mathit{prec}-40)/8$. In this range it is the fastest method by
    far: the work is one polynomial evaluation with tabulated
    coefficients and at most a short rising factorial.
-3. **Stirling series.** Otherwise `arb_hypgeom_gamma_stirling` applies
+3. **Baby-step giant-step, small $|x|$.** From 250000 bits of effective
+   precision $p = \min(\mathit{prec}, \mathit{acc} + 20)$ and for $|x| <
+   p/64$, `arb_hypgeom_gamma_bsgs` evaluates the incomplete gamma split
+   by baby-step giant-step and needs no Bernoulli numbers
+   ([](algorithms/special-functions/gamma#bsgs)).
+4. **Baby-step giant-step, huge $x$.** From $10^8$ bits of effective
+   precision and for $20p \le x \le 2^{\sqrt p}$,
+   `arb_hypgeom_gamma_saddle_bgs` evaluates the saddle-point series
+   ([](algorithms/special-functions/gamma#saddle)).
+5. **Stirling series.** Otherwise `arb_hypgeom_gamma_stirling` applies
    the reflection formula for $x < -5$, shifts the argument up to $x +
    r \approx \beta\,\mathit{prec}$ with $\beta \approx 0.2$, and sums
    the Stirling series.
 
 For inexact $x$, the Taylor method evaluates at the midpoint and adds
-a bound for the propagated error, while the Stirling method lowers the
-working precision to the accuracy of the input plus 20 bits; very wide
-balls are bounded directly using the monotonicity of $\Gamma$ on each
-side of its minimum at $x \approx 1.4616$.
+a bound for the propagated error. Where it does not apply, the
+functions evaluate the exact midpoint at the accuracy of the input
+plus 20 bits and add the propagated error $|\Gamma(m)|(e^{rS} - 1)$
+(or $rS$ for $\log\Gamma$) with $S$ a bound for $|\psi|$ on the ball;
+wide balls are bounded directly using the monotonicity of $\Gamma$ on
+each side of its minimum at $x \approx 1.4616$, and arguments below
+$-5$ use the reflection formula in ball arithmetic with a tightly
+computed $\Gamma(1 - x)$ (see
+[](algorithms/special-functions/gamma#inexact)). The result is thus
+close to the tightest enclosure that the input radius allows.
 
 `arb_hypgeom_gamma_fmpq` uses the following methods for $x = p/q$:
 
@@ -75,12 +91,24 @@ side of its minimum at $x \approx 1.4616$.
 - for other denominators above about $7000 + 300 \log_2 q$ bits, a
   hypergeometric series for $\Gamma(a)$ summed by binary splitting,
   which costs $O(M(n) \log^2 n)$ at $n$ bits;
+- from $2 \cdot 10^5$ bits, for $x$ at least $20$ to $50$ times the
+  precision and a numerator of at most $\mathit{prec}/2400$ bits, the
+  saddle-point series summed by binary splitting
+  (`arb_hypgeom_gamma_fmpq_saddle`, see
+  [](algorithms/special-functions/gamma#saddle)), whose cost does not
+  grow with $x$ apart from the size of the numerator;
 - otherwise the Taylor or Stirling series at the rational argument
   rounded to a ball.
 
-`arb_hypgeom_lgamma` uses the same exact and Taylor methods followed by
-a logarithm, and otherwise a Stirling series for $\log\Gamma$, so that
-no exponential of a huge number is formed.
+`arb_hypgeom_lgamma` passes the same exact arguments to
+`arb_hypgeom_lgamma_fmpq`, uses the Taylor method followed by a
+logarithm where it applies, the two baby-step giant-step methods under
+the same conditions as `arb_hypgeom_gamma` (with logarithms of the
+pieces), and otherwise a Stirling series for $\log\Gamma$, so that no
+exponential of a huge number is formed. `arb_hypgeom_lgamma_fmpq`
+computes $\log\Gamma(x)$ of large rational $x$ from the saddle-point
+series and the logarithm of the factor in front of it
+([](algorithms/special-functions/gamma#saddle)).
 
 ## Example {#example}
 
@@ -135,7 +163,7 @@ Gamma(1/3)      = [2.6789385347077476336556929409746776 +/- 4.42e-35]
 Gamma(3.25+-e)  = [2.549256967 +/- 5.45e-10]
 1/Gamma(-3)     = 0
 Gamma(-3)       = nan
-lgamma(10^30)   = [68077552789821370520539743640497.306390 +/- 4.05e-7]
+lgamma(10^30)   = [68077552789821370520539743640497.306390 +/- 2.90e-7]
 ```
 
 For the ball $3.25 \pm 10^{-10}$, the radius of the result is of the

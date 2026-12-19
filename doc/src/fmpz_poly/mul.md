@@ -26,30 +26,51 @@ operand (after discarding coefficients that do not contribute to the
 window), `_fmpz_poly_mulmid` proceeds as follows.
 
 1. A constant operand is handled as a scalar multiplication.
-2. For middle windows (touching neither end of the product) with $n
+2. With `fft_small`, operands whose coefficient sizes differ greatly
+   use `_fmpz_poly_mulmid_split`
+   ([](algorithms/polynomials/multiplication-integers#split)), which
+   cuts the large coefficients ($b_L$ bits) into chunks of $c =
+   \max(2000, 10 b_S)$ bits, where $b_S$ is the smaller coefficient
+   size. Writing $\ell_{\min} \ge 8$ and $\ell_{\max}$ for the
+   shorter and longer length and $w$ for the window length divided by
+   the product length, it is used when
+   - $\ell_{\min} \ge 80$, or $\ell_{\max} \le 2 \ell_{\min}$ and
+     $b_S > 320$ (where the methods below are of Kronecker type), and
+     $b_L \ge 4c$, except for windows that miss an end of the product
+     with $\ell_{\min} < 80$ and $b_S > 1000$;
+   - otherwise (where the methods below are classical or packed-limb),
+     $b_L \ge c$ and $\ell_{\min} (b_S + 128) w$ is at least 10000 if
+     the operand with the small coefficients is the longer one, 12000
+     if it is the shorter one, and 24000 for balanced lengths.
+
+   Windows with $w < 1/2$ also need $b_L \ge 60\,000$, $b_S \le 500$
+   and $\ell_{\min} \ge 12$, and windows with $w < 1/4$ are excluded.
+   These conditions were fitted to timings of about 2000 shapes on two
+   machines.
+3. For middle windows (touching neither end of the product) with $n
    \ge 16$ and $s \approx 2000$–$4400$ bits or $s \ge 120\,000$ bits,
    a Schönhage–Strassen cyclic convolution of at most three quarters of
    the truncated length is used if one exists, since its wrap-around
    then falls outside the window.
-3. With `fft_small`, products with $n$ from about 80 to 130 on (the
+4. With `fft_small`, products with $n$ from about 80 to 130 on (the
    cutoff depends on $s$ and the window) are computed by the
    multimodular small-prime FFT `_fmpz_poly_mul_mid_default_mpn_ctx`,
    which works directly on the coefficients when $s$ plus the bits of
    $n$ is below about 397, and declines otherwise.
-4. Short products with coefficients of at most 62 bits whose result
+5. Short products with coefficients of at most 62 bits whose result
    fits in one or two words are accumulated directly in machine words.
-5. Very short operands use the classical algorithm, and operands whose
+6. Very short operands use the classical algorithm, and operands whose
    coefficient sizes differ by a factor of at least 8 use the classical
    algorithm or the packed-limb functions `_fmpz_poly_mulmid_mpn_bits`,
    which only pay for the actual sizes.
-6. For $s < 3000$ bits: the classical algorithm up to a few terms
+7. For $s < 3000$ bits: the classical algorithm up to a few terms
    (between 2 and 15, depending on $s$ and the window), then the
    packed-limb classical and Karatsuba algorithms up to 20–80 terms.
-7. For $s \ge 3000$ bits: Karatsuba with Toom–Cook base cases
+8. For $s \ge 3000$ bits: Karatsuba with Toom–Cook base cases
    (`_fmpz_poly_mulmid_toom_karatsuba`) up to 4–18 terms; for truncated
    products with $s \ge 16\,000$ bits, classical multiplication in the
    transform space of `fft_small` up to 21–87 terms.
-8. Otherwise [Kronecker substitution](algorithms/polynomials/kronecker)
+9. Otherwise [Kronecker substitution](algorithms/polynomials/kronecker)
    (`_fmpz_poly_mulmid_KS`), whose single integer product is computed
    by `flint_mpn_mul` and therefore by `fft_small` when it is large;
    Schönhage–Strassen (`_fmpz_poly_mulmid_SS`) is used instead for

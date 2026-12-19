@@ -86,6 +86,7 @@ conventions with examples.
 void acb_hypgeom_rising_ui_forward(acb_t res, const acb_t x, ulong n, slong prec)
 void acb_hypgeom_rising_ui_bs(acb_t res, const acb_t x, ulong n, slong prec)
 void acb_hypgeom_rising_ui_rs(acb_t res, const acb_t x, ulong n, ulong m, slong prec)
+void acb_hypgeom_rising_ui_bsgs(acb_t res, const acb_t x, ulong n, slong prec)
 void acb_hypgeom_rising_ui_rec(acb_t res, const acb_t x, ulong n, slong prec)
 void acb_hypgeom_rising_ui(acb_t res, const acb_t x, ulong n, slong prec)
 void acb_hypgeom_rising(acb_t res, const acb_t x, const acb_t n, slong prec)
@@ -95,17 +96,27 @@ Sets `res` to the rising factorial $(x)_n = x(x+1)\cdots(x+n-1)$;
 $\Gamma(x+n)/\Gamma(x)$.
 
 ::: details
-The `forward`, `bs` and `rs` versions use the forward recurrence,
-binary splitting and rectangular splitting (with block size $m$, or 0
-to choose it), as for the real functions `arb_hypgeom_rising_ui_forward`
-and its relatives. `acb_hypgeom_rising_ui_rec` calls the real version
-for real $x$, and otherwise uses the forward recurrence for $n \le 5$
-up to 512 bits, binary splitting for $n \ge 20$ if $x$ has fewer than
-$\mathit{prec}/8$ bits, and rectangular splitting otherwise; it never
-calls the gamma function. `acb_hypgeom_rising_ui` and
-`acb_hypgeom_rising` use it for integers $0 \le n < \max(\mathit{prec},
-100)$ and the gamma function otherwise. These are the functions behind
-`acb_rising_ui` and `acb_rising`. See
+The `forward`, `bs`, `rs` and `bsgs` versions use the forward
+recurrence, binary splitting, rectangular splitting (with block size
+$m$, or 0 to choose it) and the baby-step giant-step algorithm, as for
+the real functions `arb_hypgeom_rising_ui_forward` and its relatives;
+the baby-step giant-step version uses Gaussian integer giant-step
+values and polynomial products. `acb_hypgeom_rising_ui_rec` calls the
+real version for real $x$, and otherwise uses the forward recurrence
+for $n \le 5$ up to 512 bits, binary splitting for $n \ge 20$ if $x$
+has fewer than $\mathit{prec}/8$ bits, the baby-step giant-step
+algorithm for $n \ge 4000$ and $\mathit{prec} \ge 3000$, and
+rectangular splitting otherwise; it never calls the gamma function.
+Rectangular splitting and the forward recurrence lose accuracy for
+large $n$ when $|\operatorname{Im} x|$ is not small (the wrapping
+effect of complex ball multiplication); binary splitting and the
+baby-step giant-step algorithm do not. `acb_hypgeom_rising_ui` uses it
+for integers $0 \le n < \max(\mathit{prec}, 100)$, and at high
+precision for somewhat larger $n$ when $|x|$ is not too large;
+otherwise it uses the gamma function. `acb_hypgeom_rising` uses
+`acb_hypgeom_rising_ui_rec` for integers $0 \le n <
+\max(\mathit{prec}, 100)$ and the gamma function otherwise. These are
+the functions behind `acb_rising_ui` and `acb_rising`. See
 [](algorithms/special-functions/gamma#rising).
 :::
 :::
@@ -114,6 +125,7 @@ calls the gamma function. `acb_hypgeom_rising_ui` and
 void acb_hypgeom_rising_ui_jet_powsum(acb_ptr res, const acb_t x, ulong n, slong len, slong prec)
 void acb_hypgeom_rising_ui_jet_bs(acb_ptr res, const acb_t x, ulong n, slong len, slong prec)
 void acb_hypgeom_rising_ui_jet_rs(acb_ptr res, const acb_t x, ulong n, ulong m, slong len, slong prec)
+void acb_hypgeom_rising_ui_jet_bsgs(acb_ptr res, const acb_t x, ulong n, slong len, slong prec)
 void acb_hypgeom_rising_ui_jet(acb_ptr res, const acb_t x, ulong n, slong len, slong prec)
 
 Sets the vector `res` of length `len` to the coefficients of the
@@ -121,10 +133,14 @@ polynomial $(x + t)_n \in \mathbb{C}[t]$, truncated if $\mathit{len} < n+1$ and
 padded with zeros if $\mathit{len} > n+1$.
 
 ::: details
-The algorithms and the automatic choice are those of the real versions
+The algorithms are those of the real versions
 `arb_hypgeom_rising_ui_jet_powsum`, `arb_hypgeom_rising_ui_jet_bs`,
-`arb_hypgeom_rising_ui_jet_rs` and `arb_hypgeom_rising_ui_jet`. The
-output must not overlap $x$.
+`arb_hypgeom_rising_ui_jet_rs` and `arb_hypgeom_rising_ui_jet_bsgs`
+(the latter with the complex giant steps of
+`acb_hypgeom_rising_ui_bsgs`). `acb_hypgeom_rising_ui_jet` chooses as
+the real version, except that the baby-step giant-step algorithm is
+used for $\mathit{len} \le 8$ from $n \ge 4000$ and $\mathit{prec} \ge
+3000$. The output must not overlap $x$.
 :::
 :::
 
@@ -172,7 +188,10 @@ indeterminate if $x$ contains a pole.
 ::: details
 Real input is passed to `arb_hypgeom_gamma`. Otherwise the function
 uses the tabulated Taylor series of `acb_hypgeom_gamma_taylor` near the
-real axis at low and moderate precision and the Stirling series of
+real axis at low and moderate precision, the baby-step giant-step
+algorithm of `acb_hypgeom_gamma_bsgs` at high precision if
+$|\operatorname{Re} x|$ and $|\operatorname{Im} x|$ are small compared
+to the precision, and the Stirling series of
 `acb_hypgeom_gamma_stirling` elsewhere. See [](acb_hypgeom/gamma).
 `acb_gamma` calls this function.
 :::
@@ -205,13 +224,56 @@ axis at moderate precision, the function computes $\log(1/\Gamma(u))$
 with the Taylor series for $u$ with real part in $[1/2, 3/2]$ (where
 the branch is determined by tabulated bounds for the imaginary part),
 and corrects the shift and the reflection with
-`acb_hypgeom_log_rising_ui` and `acb_log_sin_pi`. Elsewhere it uses
-the Stirling series, which gives $\log\Gamma$ directly, with argument
+`acb_hypgeom_log_rising_ui` and `acb_log_sin_pi`. At high precision,
+where `acb_hypgeom_gamma` uses `acb_hypgeom_gamma_bsgs`, it takes the
+logarithm of that value with the branch determined at low precision
+([](algorithms/special-functions/gamma#bsgs)). Elsewhere it uses the
+Stirling series, which gives $\log\Gamma$ directly, with argument
 reduction by the log-rising factorial and, for negative real parts,
 the reflection formula $\log\Gamma(z) = \log\pi - \log\sin(\pi z) -
 \log\Gamma(1-z)$ with the branch of `acb_log_sin_pi`. See
 [](algorithms/special-functions/gamma#lgamma). `acb_lgamma` calls this
 function.
+:::
+:::
+
+::: function
+void acb_hypgeom_lgamma_jet(acb_ptr res, const acb_t x, slong j0, slong len, slong prec)
+
+Sets the vector `res` of length `len` to the Taylor coefficients
+$[\varepsilon^j] \log\Gamma(x + \varepsilon)$ for $j = j_0, \ldots,
+j_0 + \mathit{len} - 1$, that is the log-gamma function (with the
+branch of `acb_hypgeom_lgamma`) for $j = 0$ and $\psi^{(j-1)}(x)/j!$
+for $j \ge 1$. Requires $j_0 \ge 0$.
+
+::: details
+Real input is passed to `arb_hypgeom_lgamma_jet` for $j \ge 1$; the
+constant term is computed by `acb_hypgeom_lgamma`. The coefficients
+with $j \ge 1$ use the Stirling series for the derivatives of
+$\log\Gamma$ with argument reduction and, for real part below $-5$,
+the reflection formula, as in `arb_hypgeom_lgamma_jet` (see
+[](algorithms/special-functions/gamma#stirling-derivatives)). The
+power series gamma functions of `acb_poly` use these jets at non-real
+points for short series. Inexact $x$ whose radius is not small
+compared to both the distance to the nearest pole and
+$2^{-\mathit{prec}}$ times it is evaluated at the midpoint with a bound
+for the propagated error (see
+[](algorithms/special-functions/gamma#inexact)).
+:::
+:::
+
+::: function
+void acb_hypgeom_polygamma_ui(acb_t res, ulong m, const acb_t x, slong prec)
+
+Sets `res` to the polygamma function $\psi^{(m)}(x)$, the $m$-th
+derivative of the digamma function.
+
+::: details
+For $m = 0$ this calls `acb_digamma`, for real $x$
+`arb_hypgeom_polygamma_ui`, and otherwise computes $(m+1)!$ times a
+single coefficient of `acb_hypgeom_lgamma_jet`. `acb_polygamma` uses
+this function for integer $0 \le s \le \max(5, \mathit{prec}/16)$,
+where it is faster than the Hurwitz zeta function.
 :::
 :::
 
@@ -224,7 +286,9 @@ in the Stirling series truncated before the term of index $N$, using
 Horner's scheme or the improved algorithm with splitting parameter $K$
 (0 to choose it), as `arb_hypgeom_gamma_stirling_sum_horner` and
 `arb_hypgeom_gamma_stirling_sum_improved` do for real $z$. No bound for
-the truncation error is added.
+the truncation error is added. The improved algorithm is implemented
+for the $j$-th derivative of the sum, which `acb_hypgeom_lgamma_jet`
+and `acb_digamma` use.
 :::
 
 ::: function
@@ -235,6 +299,26 @@ nonzero, computed with the Stirling series after argument reduction by
 a rising factorial and, for real part below $-5$, the reflection
 formula. See `arb_hypgeom_gamma_stirling` and
 [](algorithms/special-functions/gamma#stirling).
+:::
+
+::: function
+void acb_hypgeom_gamma_bsgs(acb_t res, const acb_t x, slong prec)
+
+Sets `res` to $\Gamma(x)$ computed by the baby-step giant-step
+algorithm of `arb_hypgeom_gamma_bsgs`, extended to complex $x$; falls
+back to `acb_hypgeom_gamma` where it does not apply ($|\operatorname{Re}
+x|$ or $|\operatorname{Im} x| \ge 2^{24}$, or a wide ball).
+
+::: details
+With $x = z + k$, $\operatorname{Re}(z) \in [1, 2)$, the incomplete
+gamma split of $\Gamma(z)$ is evaluated at the midpoint with the exact
+block polynomials of the real case and complex giant-step values, and
+the radius of $x$ is propagated with a bound for $|\Gamma'|$ on the
+ball (see [](algorithms/special-functions/gamma#bsgs)).
+`acb_hypgeom_gamma`, `acb_hypgeom_rgamma` and `acb_hypgeom_lgamma` use
+this algorithm at high precision for $|\operatorname{Re} x|$ and
+$|\operatorname{Im} x|$ small compared to the precision.
+:::
 :::
 
 ::: function

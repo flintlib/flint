@@ -74,6 +74,39 @@ _fmpz_poly_num_real_roots_sturm_bound(slong len, slong bits)
     return (b >= (double) (WORD_MAX / 2)) ? WORD_MAX / 2 : (slong) b;
 }
 
+/* Middle products with lopsided coefficient sizes (mulmid_split.c) ********/
+
+/* chunk size of _fmpz_poly_mulmid_split for small-operand coefficients of
+   sbits bits: about 10 sbits, at least 2000 bits (the time is within about
+   15% of the optimum from 2000 to 40000 bits on the shapes measured) */
+FLINT_FORCE_INLINE slong
+_fmpz_poly_mulmid_split_chunk_bits(slong sbits)
+{
+    return FLINT_MAX(2000, 10 * (sbits + 1));
+}
+
+FLINT_FORCE_INLINE slong
+_fmpz_poly_mulmid_split_chunk_limbs(slong sbits)
+{
+    return (_fmpz_poly_mulmid_split_chunk_bits(sbits) + FLINT_BITS - 1) / FLINT_BITS;
+}
+
+/* coefficients [nlo, nhi) of S * L, splitting the coefficients of L into
+   chunks of chunk_limbs limbs; sbits and lbits as returned by
+   _fmpz_vec_max_bits (negative if there is a negative coefficient);
+   requires lenS, lenL >= 1, 0 <= nlo < nhi <= lenS + lenL - 1 and no
+   overlap of res with the inputs */
+void _fmpz_poly_mulmid_split_bits(fmpz * res,
+    const fmpz * S, slong lenS, slong sbits,
+    const fmpz * L, slong lenL, slong lbits,
+    slong nlo, slong nhi, slong chunk_limbs);
+
+/* whether _fmpz_poly_mulmid should use _fmpz_poly_mulmid_split for
+   truncated operands of lengths lenS, lenL with coefficients of at most
+   sbits <= lbits bits and the window [nlo, nhi) */
+int _fmpz_poly_mulmid_split_use(slong lenS, slong lenL, slong sbits,
+    slong lbits, slong nlo, slong nhi);
+
 /* Internal helpers for the mpn-based multiplication routines ****************/
 
 /* Sets {r, n len} to the coefficients of x as n-limb two's complement

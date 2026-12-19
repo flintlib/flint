@@ -23,6 +23,7 @@ extern "C" {
 void acb_hypgeom_rising_ui_forward(acb_t res, const acb_t x, ulong n, slong prec);
 void acb_hypgeom_rising_ui_rs(acb_t res, const acb_t x, ulong n, ulong m, slong prec);
 void acb_hypgeom_rising_ui_bs(acb_t res, const acb_t x, ulong n, slong prec);
+void acb_hypgeom_rising_ui_bsgs(acb_t res, const acb_t x, ulong n, slong prec);
 void acb_hypgeom_rising_ui_rec(acb_t res, const acb_t x, ulong n, slong prec);
 void acb_hypgeom_rising_ui(acb_t y, const acb_t x, ulong n, slong prec);
 void acb_hypgeom_rising(acb_t y, const acb_t x, const acb_t n, slong prec);
@@ -30,6 +31,7 @@ void acb_hypgeom_rising(acb_t y, const acb_t x, const acb_t n, slong prec);
 void acb_hypgeom_rising_ui_jet_powsum(acb_ptr res, const acb_t x, ulong n, slong len, slong prec);
 void acb_hypgeom_rising_ui_jet_rs(acb_ptr res, const acb_t x, ulong n, ulong m, slong len, slong prec);
 void acb_hypgeom_rising_ui_jet_bs(acb_ptr res, const acb_t x, ulong n, slong len, slong prec);
+void acb_hypgeom_rising_ui_jet_bsgs(acb_ptr res, const acb_t x, ulong n, slong len, slong prec);
 void acb_hypgeom_rising_ui_jet(acb_ptr res, const acb_t x, ulong n, slong len, slong prec);
 
 void acb_hypgeom_log_rising_ui_jet(acb_ptr res, const acb_t z, ulong r, slong len, slong prec);
@@ -40,9 +42,12 @@ void acb_hypgeom_gamma_stirling_sum_improved(acb_t s, const acb_t z, slong N, sl
 void acb_hypgeom_gamma_stirling(acb_t res, const acb_t x, int reciprocal, slong prec);
 int acb_hypgeom_gamma_taylor(acb_t res, const acb_t x, int reciprocal, slong prec);
 void acb_hypgeom_gamma(acb_t y, const acb_t x, slong prec);
+void acb_hypgeom_gamma_bsgs(acb_t res, const acb_t x, slong prec);
 void acb_hypgeom_rgamma(acb_t y, const acb_t x, slong prec);
 
 void acb_hypgeom_lgamma(acb_t y, const acb_t x, slong prec);
+void acb_hypgeom_lgamma_jet(acb_ptr res, const acb_t x, slong j0, slong len, slong prec);
+void acb_hypgeom_polygamma_ui(acb_t res, ulong m, const acb_t x, slong prec);
 
 void acb_hypgeom_pfq_bound_factor(mag_t C,
     acb_srcptr a, slong p, acb_srcptr b, slong q, const acb_t z, ulong n);

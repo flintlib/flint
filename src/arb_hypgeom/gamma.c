@@ -276,7 +276,7 @@ arb_hypgeom_gamma_exact(arb_t res, const arb_t x, int reciprocal, slong prec)
 
             /* fast gamma(n), gamma(n/2) or gamma(n/4), ... */
             if (arf_cmpabs_2exp_si(mid, prec) < 0 &&
-                (arf_is_int_2exp_si(mid, -2) || (prec > 1000 && arf_is_int_2exp_si(mid, -prec / 50))))
+                (arf_is_int_2exp_si(mid, -2) || (prec > 1000 && arf_is_int_2exp_si(mid, -_arb_hypgeom_gamma_exact_frac_bits(mid, prec)))))
             {
                 fmpq_t a;
                 fmpq_init(a);
@@ -415,6 +415,15 @@ arb_hypgeom_gamma(arb_t y, const arb_t x, slong prec)
     if (arb_hypgeom_gamma_taylor(y, x, 0, prec))
         return;
 
+    if (_arb_hypgeom_gamma_ball(y, x, 0, prec))
+        return;
+
+    if (_arb_hypgeom_gamma_bsgs_dispatch(y, x, 0, prec))
+        return;
+
+    if (_arb_hypgeom_gamma_saddle_bgs_dispatch(y, x, 0, prec))
+        return;
+
     arb_hypgeom_gamma_stirling(y, x, 0, prec);
 }
 
@@ -425,6 +434,15 @@ arb_hypgeom_rgamma(arb_t y, const arb_t x, slong prec)
         return;
 
     if (arb_hypgeom_gamma_taylor(y, x, 1, prec))
+        return;
+
+    if (_arb_hypgeom_gamma_ball(y, x, 1, prec))
+        return;
+
+    if (_arb_hypgeom_gamma_bsgs_dispatch(y, x, 1, prec))
+        return;
+
+    if (_arb_hypgeom_gamma_saddle_bgs_dispatch(y, x, 1, prec))
         return;
 
     arb_hypgeom_gamma_stirling(y, x, 1, prec);

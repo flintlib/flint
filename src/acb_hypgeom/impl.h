@@ -13,6 +13,7 @@
 #define ACB_HYPGEOM_IMPL_H
 
 #include "acb_types.h"
+#include "fmpz_types.h"
 
 int _mag_gt_norm_ui(const mag_t a, const mag_t b, const mag_t c, ulong n);
 
@@ -25,6 +26,46 @@ int acb_hypgeom_u_asymp_determine_region(const mag_t r, const mag_t zlo, const a
 void acb_hypgeom_mag_chi(mag_t chi, ulong n);
 void _acb_hypgeom_legendre_q_single(acb_t res, const acb_t n, const acb_t m, const acb_t z, slong prec);
 void _acb_hypgeom_legendre_q_double(acb_t res, const acb_t n, const acb_t m, const acb_t z, slong prec);
+
+/* Stirling series for derivatives and jets of log Gamma */
+void _acb_hypgeom_gamma_stirling_sum_improved_j(acb_t s, const acb_t z, slong j, slong N, slong K, slong prec);
+void _acb_hypgeom_gamma_stirling_sum_horner_j(acb_t s, const acb_t z, slong j, slong N, slong prec);
+void _acb_hypgeom_gamma_stirling_sum_j(acb_t s, const acb_t z, slong j, slong N, slong prec);
+void _acb_hypgeom_gamma_stirling_jet_inner(acb_ptr res, const acb_t z, slong j0, slong len, slong N, slong prec);
+void _acb_hypgeom_gamma_stirling_choose_param_jet(int * reflect, slong * r, slong * n, const acb_t z, int use_reflect, slong j0, slong len, slong prec);
+void _acb_hypgeom_log_rising_ui_jet(acb_ptr res, const acb_t x, ulong r, slong j0, slong len, slong prec);
+int _acb_hypgeom_lgamma_jet_use(slong len, slong prec);
+void _acb_hypgeom_lgamma_jet_stirling(acb_ptr res, const acb_t x, slong j0, slong len, slong prec);
+
+/* the zero of psi on (0, inf) */
+#define ACB_HYPGEOM_PSI_ZERO_STR "1.4616321449683623412626595423257213284681962040064463512959884085987864403538018102430749927337255927"
+
+/* inexact input: midpoint and propagated error (gamma_ball.c) */
+int _acb_hypgeom_gamma_ball(acb_t res, const acb_t x, int kind, slong prec);
+int _acb_hypgeom_polygamma_ball(acb_t res, ulong n, const acb_t x, slong prec);
+int _acb_hypgeom_lgamma_jet_ball(acb_ptr res, const acb_t x, slong j0, slong len, slong prec);
+
+/* upper bound for sup |psi^(m)| over a ball (psi_bound.c) */
+void _acb_hypgeom_psi_bound(mag_t res, const acb_t z, ulong m);
+slong _acb_hypgeom_zero_extra_prec(const acb_t z, const arb_t c, slong prec);
+int _acb_hypgeom_ball_is_narrow(const acb_t x, slong prec);
+
+/* below this precision, narrow balls are passed to the Stirling series
+   (ball arithmetic is accurate enough there, and cheaper) */
+#define ACB_HYPGEOM_GAMMA_BALL_NARROW_PREC 512
+int _arb_hypgeom_ball_is_narrow(const arb_t x, slong prec);
+void _acb_hypgeom_psi_diff_bound(mag_t res, const acb_t z, ulong n);
+void _acb_hypgeom_lgamma_diff_bound(mag_t up, mag_t dn, mag_t im, const acb_t z);
+
+/* baby-step giant-step gamma function (gamma_bsgs.c) */
+void _acb_hypgeom_gamma_bsgs_mid(acb_t res, const acb_t z, slong prec);
+int _acb_hypgeom_gamma_bsgs(acb_t res, const acb_t x, int kind, slong prec);
+int _acb_hypgeom_gamma_bsgs_dispatch(acb_t res, const acb_t x, int kind, slong prec);
+
+/* baby-step giant-step rising factorials (rising_ui_bsgs.c) */
+void _acb_hypgeom_bsgs_mul_fixed(acb_ptr res, const fmpzi_struct * A, slong lenA, acb_srcptr B, slong lenB, slong len, slong prec);
+void _acb_hypgeom_bsgs_prod_tree(acb_ptr res, acb_srcptr V, slong a, slong b, slong len, slong prec);
+void _acb_hypgeom_bsgs_values(acb_ptr V, fmpzi_struct * vals, slong g, const acb_t a, slong w, slong wp);
 
 void acb_poly_reciprocal_majorant(arb_poly_t res, const acb_poly_t poly, slong prec);
 

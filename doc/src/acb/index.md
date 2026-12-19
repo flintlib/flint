@@ -976,6 +976,20 @@ determined.
 void acb_digamma(acb_t y, const acb_t x, slong prec)
 
 Sets `y` to the digamma function $\psi(x) = \Gamma'(x)/\Gamma(x)$.
+
+::: details
+Real input is passed to `arb_digamma`. Otherwise the function uses the
+Stirling series for $\psi$ (Horner's rule up to 300 bits, otherwise the
+algorithm of `acb_hypgeom_gamma_stirling_sum_improved` for the first
+derivative) after argument reduction by the sum $\sum_{k<r} 1/(x+k)$,
+computed from a jet of the rising factorial (with the baby-step
+giant-step algorithm at high precision), and for real part below $-5$
+the reflection formula (see
+[](algorithms/special-functions/gamma#stirling-derivatives)). Inexact $x$ whose radius is not small compared to both the distance
+to the nearest pole and $2^{-\mathit{prec}}$ times it is evaluated at the
+midpoint with a bound for the propagated error (see
+[](algorithms/special-functions/gamma#inexact)).
+:::
 :::
 
 ::: function
@@ -985,9 +999,12 @@ Sets `res` to the generalised polygamma function $\psi(s, z)$.
 
 ::: details
 For a nonnegative integer $s$ this is the $s$-th derivative of the
-digamma function: $s = 0$ calls `acb_digamma` and integers $s \ge 1$ the
-Hurwitz zeta function (for small $s$, reading the coefficients of
-`acb_poly_digamma_series` can be faster). Other $s$ use the
+digamma function. For $s \le \max(5, \mathit{prec}/16)$,
+`acb_hypgeom_polygamma_ui` is used (the Stirling series for the
+derivatives of $\log\Gamma$, or for real $z$ `arb_hypgeom_polygamma_ui`,
+which also uses the factorial series for exact $z$ of moderate height
+at high precision). Larger integers $s$ use the Hurwitz zeta function.
+Other $s$ use the
 generalisation of Espinosa and Moll [@EM2004],
 $$
 \psi(s, z) = \frac{\zeta'(s+1, z) + (\gamma + \psi(-s)) \zeta(s+1,

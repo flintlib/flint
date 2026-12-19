@@ -192,6 +192,52 @@ instead of three transforms per coefficient product, and it beats Karatsuba for 
 products with coefficients of tens of thousands of bits up to a few
 dozen terms.
 
+## Splitting large coefficients {#split}
+
+When the coefficients of one operand are much larger than those of the
+other, say $b_L \gg b_S$ bits for operands $L$ and $S$, Kronecker
+substitution pads every coefficient of both operands to a field of
+about $b_L$ bits, and the product becomes one integer multiplication of
+$(\ell_S + \ell_L) b_L$ bits. The number of bits is not the problem,
+since the output itself has about $(\ell_S + \ell_L) b_L$ bits, but the
+size of the single integer product is: per limb, integer multiplication
+with `fft_small` costs about twice as much at a few hundred million
+bits as at ten million, because the transforms no longer fit in the
+caches.
+
+`_fmpz_poly_mulmid_split` writes each coefficient of $L$ as $\sum_c
+L_{b,c} 2^{cB}$ with chunks of $B \approx \max(2000, 10 b_S)$ bits (a
+whole number of limbs), so that $SL = \sum_c 2^{cB} S L_c$, and computes
+each $S L_c$ by Kronecker substitution with fields of $B + b_S + \lceil
+\log_2 \min(\ell_S, \ell_L) \rceil$ bits, rounded to whole limbs.
+The total number of limbs is a factor $1 + b_S/B \approx 1.1$ larger
+than for one Kronecker product, but each product is of moderate size,
+$S$ is packed and transformed once for all chunks
+(`_fft_small_mpn_mul_precomp`), and the products are independent, so
+that they can run in parallel. Signs are removed by offsets: with $D =
+2^{b_S}$ and $E = 2^{64 n_L - 1}$ (where $n_L$ is the number of limbs of
+the large coefficients), the operands $S + D$ and $L + E$ have
+nonnegative coefficients, the fields of every chunk product are exact
+and unsigned, and the chunk products are added into the output at limb
+offsets $cB/64$ without any bit shifts or borrows. The offsets are then
+removed using
+
+$$((S + D)(L + E))_k = (SL)_k + D \sum_{a + b = k} L_b + E \sum_{a + b
+= k} S_a + D E N_k,$$
+
+where $N_k$ is the number of pairs $(a, b)$ with $a + b = k$; the window
+sums come from prefix sums, in linear time.
+
+The gain depends on how the dispatcher would multiply otherwise. Against
+Kronecker substitution, Schönhage–Strassen or the multimodular FFT, it
+is 1.2 to 2.5 times for large coefficients spanning many chunks, growing
+with $b_L / B$. Against the classical and packed-limb algorithms, which
+the dispatcher uses for short operands with very different coefficient
+sizes and whose cost grows like $\ell_{\min} (b_S + 64) b_L$ per output
+coefficient, it can be several times faster once $\ell_{\min} b_S$ is
+in the thousands. The chunk products are full products, so narrow
+windows of the product gain less.
+
 ## Selection {#selection}
 
 The choice in `_fmpz_poly_mulmid` was tuned on x86-64 with `fft_small`
@@ -205,9 +251,12 @@ the shorter operand:
 | larger | `fft_small` multimodular if $\beta \lesssim 400$, else KS | KS; SS for huge products or many threads |
 
 Middle products with $n \ge 16$ and $\beta$ around 2000–4400 or above
-120000 bits use SS when a short cyclic convolution exists, and operands
-whose coefficient sizes differ by a factor of at least 8 use the
-direct algorithms, which pay only for the actual sizes. The exact
+120000 bits use SS when a short cyclic convolution exists. Operands
+whose coefficient sizes differ by a factor of more than 10 use the
+chunked products of [](#split) when the large coefficients span
+several chunks and the operands are not too short, and otherwise the
+direct algorithms when the sizes differ by a factor of at least 8,
+which pay only for the actual sizes. The exact
 conditions are listed in [](fmpz_poly/mul#selection). Builds without
 `fft_small` use only KS and SS for large inputs, choosing by the
 number of limbs per coefficient.
@@ -222,11 +271,12 @@ number of limbs per coefficient.
   `_fmpz_poly_mulmid_mpn`, `_fmpz_poly_mulmid_toom_scalar`,
   `_fmpz_poly_mulmid_toom_karatsuba`, `_fmpz_poly_mulmid_KS`,
   `_fmpz_poly_mul_mid_default_mpn_ctx` (in `fft_small`),
-  `_fmpz_poly_mulmid_SS` and `_fmpz_poly_mulmid_classical_fft_small`.
+  `_fmpz_poly_mulmid_SS`, `_fmpz_poly_mulmid_classical_fft_small` and
+  `_fmpz_poly_mulmid_split`.
 - `fmpz_poly_mul_SS_precache_init` keeps the transform of a fixed
   operand for repeated products.
 - Products in `fmpq_poly`, `fmpz_poly_q`, `fmpz_mod_poly`, `padic_poly`
   and `nf_elem` call `_fmpz_poly_mul` or `_fmpz_poly_mullow`, and
   `arb_poly` multiplies blocks of exact midpoints with them.
 
-::: functions _fmpz_poly_mulmid _fmpz_poly_mulmid_classical _fmpz_poly_mulmid_mpn _fmpz_poly_mulmid_toom_karatsuba _fmpz_poly_mulmid_KS _fmpz_poly_mulmid_SS _fmpz_poly_mulmid_classical_fft_small :::
+::: functions _fmpz_poly_mulmid _fmpz_poly_mulmid_classical _fmpz_poly_mulmid_mpn _fmpz_poly_mulmid_toom_karatsuba _fmpz_poly_mulmid_KS _fmpz_poly_mulmid_SS _fmpz_poly_mulmid_classical_fft_small _fmpz_poly_mulmid_split :::

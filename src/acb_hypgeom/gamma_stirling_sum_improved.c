@@ -1,5 +1,7 @@
 /*
     Copyright (C) 2021 Fredrik Johansson
+    Copyright (C) 2026 Fredrik Johansson
+    Developed using Claude Opus 5.5 (derivatives)
 
     This file is part of FLINT.
 
@@ -9,10 +11,14 @@
     (at your option) any later version.  See <https://www.gnu.org/licenses/>.
 */
 
+#include <math.h>
+#include "fmpq.h"
 #include "acb.h"
 #include "arb_hypgeom.h"
 #include "acb_hypgeom.h"
 #include "bernoulli.h"
+#include "arb_hypgeom/impl.h"
+#include "acb_hypgeom/impl.h"
 
 /* todo: move to acb module */
 static void
@@ -24,14 +30,19 @@ acb_fma_ui(acb_t res, const acb_t x, ulong y, const acb_t z, slong prec)
     arb_fma_arf(acb_imagref(res), acb_imagref(x), t, acb_imagref(z), prec);
 }
 
+/*
+    The j-th derivative of the Stirling sum for complex z, by the algorithm
+    of _arb_hypgeom_gamma_stirling_sum_improved_j (see there for the
+    accuracy goal).
+*/
 void
-acb_hypgeom_gamma_stirling_sum_improved(acb_t s, const acb_t z, slong N, slong K, slong prec)
+_acb_hypgeom_gamma_stirling_sum_improved_j(acb_t s, const acb_t z, slong j, slong N, slong K, slong prec)
 {
-    acb_t b, t, zinv, w, u, S2, S3, S4;
+    acb_t t, zinv, w, u, S2, S3, S4;
     mag_t zinv_mag, err;
-    slong n, term_mag, term_prec;
+    slong n, term_prec, acc;
     slong * term_mags;
-    slong i, j, k, M;
+    slong i, l, k, M, g;
     slong * Mk;
     acb_ptr upow, ukpow;
     slong kodd, kpow_exp, wp;
@@ -46,8 +57,19 @@ acb_hypgeom_gamma_stirling_sum_improved(acb_t s, const acb_t z, slong N, slong K
 
     if (N == 2)
     {
-        acb_mul_ui(s, z, 12, prec);
-        acb_inv(s, s, prec);
+        /* (-1)^j j! / (12 z^(j+1)) */
+        fmpz_t jf;
+        fmpz_init(jf);
+        acb_init(t);
+        acb_inv(t, z, prec);
+        acb_pow_ui(s, t, j + 1, prec);
+        fmpz_fac_ui(jf, j);
+        acb_mul_fmpz(s, s, jf, prec);
+        acb_div_ui(s, s, 12, prec);
+        if (j & 1)
+            acb_neg(s, s);
+        acb_clear(t);
+        fmpz_clear(jf);
         return;
     }
 
@@ -64,7 +86,6 @@ acb_hypgeom_gamma_stirling_sum_improved(acb_t s, const acb_t z, slong N, slong K
         }
     }
 
-    acb_init(b);
     acb_init(t);
     acb_init(zinv);
     acb_init(w);
@@ -80,7 +101,7 @@ acb_hypgeom_gamma_stirling_sum_improved(acb_t s, const acb_t z, slong N, slong K
 
     acb_get_mag(zinv_mag, zinv);
 
-    term_mags = flint_malloc(sizeof(ulong) * (N + 1));
+    term_mags = flint_malloc(sizeof(slong) * (N + 1));
 
     /* Avoid possible overflow. (This case is not interesting to handle well,
        but we need to handle it.) */
@@ -91,13 +112,25 @@ acb_hypgeom_gamma_stirling_sum_improved(acb_t s, const acb_t z, slong N, slong K
     if (mag_cmp_2exp_si(zinv_mag, -100000) < 0)
         mag_set_ui_2exp_si(zinv_mag, 1, -100000);
 
-    _arb_hypgeom_gamma_stirling_term_bounds(term_mags, zinv_mag, N + 1);
+    _arb_hypgeom_gamma_stirling_term_bounds_j(term_mags, zinv_mag, N + 1, j);
 
     /* We will assume below that term_mags is nonincreasing */
     for (n = N - 2; n >= 1; n--)
     {
         if (term_mags[n] < term_mags[n + 1])
             term_mags[n] = term_mags[n + 1];
+    }
+
+    /* log2 of the absolute accuracy goal relative to 2^-prec:
+       log2((j-2)! / |z|^(j-1)) for j >= 2 (estimated) */
+    if (j >= 2)
+    {
+        double lz = -mag_get_d_log2_approx(zinv_mag);
+        acc = (slong) (lgamma((double) j - 1.0) * 1.4426950408889634 - (j - 1) * lz);
+    }
+    else
+    {
+        acc = 0;
     }
 
     Mk = NULL;
@@ -117,12 +150,12 @@ acb_hypgeom_gamma_stirling_sum_improved(acb_t s, const acb_t z, slong N, slong K
 
             while (Mk[k] > 2)
             {
-                slong err, Mnew;
+                slong e, Mnew;
 
                 Mnew = Mk[k] - 1;
-                err = term_mags[Mnew] - log2_k * (2 * Mnew) + FLINT_BIT_COUNT(N - Mnew);
+                e = term_mags[Mnew] - log2_k * (2 * Mnew) + FLINT_BIT_COUNT(N - Mnew);
 
-                if (err < -prec)
+                if (e < acc - prec)
                     Mk[k] = Mnew;
                 else
                     break;
@@ -147,15 +180,15 @@ acb_hypgeom_gamma_stirling_sum_improved(acb_t s, const acb_t z, slong N, slong K
 
         for (k = 1; k < K; k++)
         {
-            mag_t t;
-            mag_init(t);
-            mag_set_ui_lower(t, k);
-            mag_inv(t, t);
-            mag_pow_ui(t, t, 2 * Mk[k]);
-            mag_mul_ui(t, t, N - Mk[k]);
-            mag_mul_2exp_si(t, t, term_mags[Mk[k]]);
-            mag_add(err, err, t);
-            mag_clear(t);
+            mag_t tt;
+            mag_init(tt);
+            mag_set_ui_lower(tt, k);
+            mag_inv(tt, tt);
+            mag_pow_ui(tt, tt, 2 * Mk[k]);
+            mag_mul_ui(tt, tt, N - Mk[k]);
+            mag_mul_2exp_si(tt, tt, term_mags[Mk[k]]);
+            mag_add(err, err, tt);
+            mag_clear(tt);
         }
     }
     else
@@ -167,7 +200,7 @@ acb_hypgeom_gamma_stirling_sum_improved(acb_t s, const acb_t z, slong N, slong K
     m = FLINT_MAX(m, 1);
 
     /* S3 precision */
-    wp = prec + term_mags[M];
+    wp = prec + term_mags[M] - acc;
     wp = FLINT_MIN(wp, prec);
     wp = FLINT_MAX(wp, 10);
 
@@ -201,13 +234,13 @@ acb_hypgeom_gamma_stirling_sum_improved(acb_t s, const acb_t z, slong N, slong K
             else if (k == kodd)
             {
                 acb_set(ukpow + 0, upow + 0);
-                for (j = 1; j <= FLINT_MIN(Mk[k] - M - 1, m); j++)
+                for (l = 1; l <= FLINT_MIN(Mk[k] - M - 1, m); l++)
                 {
-                    if (j == 1)
+                    if (l == 1)
                         fmpz_set_ui(kpow, k * k);
                     else
                         fmpz_mul_ui(kpow, kpow, k * k);
-                    acb_div_fmpz(ukpow + j, upow + j, kpow, wp);
+                    acb_div_fmpz(ukpow + l, upow + l, kpow, wp);
                 }
 
                 /* set kpow = k^(2M) */
@@ -216,9 +249,9 @@ acb_hypgeom_gamma_stirling_sum_improved(acb_t s, const acb_t z, slong N, slong K
             }
             else
             {
-                /* compute x / k^(2j) given x / (k/2)^(2j) */
-                for (j = 1; j <= FLINT_MIN(Mk[k] - M - 1, m); j++)
-                    acb_mul_2exp_si(ukpow + j, ukpow + j, -2 * j);
+                /* compute x / k^(2l) given x / (k/2)^(2l) */
+                for (l = 1; l <= FLINT_MIN(Mk[k] - M - 1, m); l++)
+                    acb_mul_2exp_si(ukpow + l, ukpow + l, -2 * l);
                 kpow_exp += 2 * M;
             }
 
@@ -228,12 +261,10 @@ acb_hypgeom_gamma_stirling_sum_improved(acb_t s, const acb_t z, slong N, slong K
             {
                 i = n - M;
 
-                term_prec = prec + term_mags[n];
-                term_prec = FLINT_MIN(wp, prec);
-                term_prec = FLINT_MAX(term_prec, 10);
+                term_prec = FLINT_MAX(wp, 10);
 
                 /* note: set_round makes small difference here */
-                acb_fma_ui(S4, S4, (2 * n) * (2 * n - 1), ukpow + i % m, term_prec);
+                acb_fma_ui(S4, S4, (2 * n + j) * (2 * n + j - 1), ukpow + i % m, term_prec);
 
                 if (i != 0 && i % m == 0)
                 {
@@ -255,13 +286,21 @@ acb_hypgeom_gamma_stirling_sum_improved(acb_t s, const acb_t z, slong N, slong K
         }
     }
 
-    /* multiply by -2 (2M-2)! u^M z */
-    fmpz_fac_ui(kpow, 2 * M - 2);
+    /* multiply by -2 (2M+j-2)! u^M z^(1-j) */
+    fmpz_fac_ui(kpow, 2 * M + j - 2);
     acb_mul_fmpz(S3, S3, kpow, wp);
     acb_pow_ui(u, u, M, wp);
     acb_mul(S3, S3, u, wp);
-    acb_set_round(t, z, wp);
-    acb_mul(S3, S3, t, wp);
+    if (j == 0)
+    {
+        acb_set_round(t, z, wp);
+        acb_mul(S3, S3, t, wp);
+    }
+    else if (j >= 2)
+    {
+        acb_pow_ui(t, zinv, j - 1, wp);
+        acb_mul(S3, S3, t, wp);
+    }
     acb_mul_2exp_si(S3, S3, 1);
     acb_neg(S3, S3);
 
@@ -277,125 +316,77 @@ acb_hypgeom_gamma_stirling_sum_improved(acb_t s, const acb_t z, slong N, slong K
     upow = _acb_vec_init(m + 1);
     _acb_vec_set_powers(upow, w, m + 1, prec);
 
-    BERNOULLI_ENSURE_CACHED(2 * M - 2);
-
     {
-        fmpz_t d, e, f, g, h;
-        fmpz q[4];
+        fmpz nu[4], de[4], q[4];
+        fmpz_t D, f;
+        bernoulli_cached_rev_t bern;
 
-        fmpz_init(d);
-        fmpz_init(e);
+        /* B_(2n) for n = M - 1, ..., 1: from the cache up to its size
+           limit, generated in descending order above */
+        bernoulli_cached_rev_init(bern, 2 * M - 2);
+
+        for (l = 0; l < 4; l++)
+        {
+            fmpz_init(nu + l);
+            fmpz_init(de + l);
+            fmpz_init(q + l);
+        }
+        fmpz_init(D);
         fmpz_init(f);
-        fmpz_init(g);
-        fmpz_init(h);
-
-        fmpz_init(q);
-        fmpz_init(q + 1);
-        fmpz_init(q + 2);
-        fmpz_init(q + 3);
 
         for (n = M - 1; n >= 1; n--)
         {
             i = n - 1;
 
+            /* combine g consecutive terms with exact rational coefficients
+               within a block of the rectangular splitting */
             if (i >= 4 && i % m >= 3 && prec >= 512 && prec <= 4096)
-            {
-                term_mag = term_mags[n - 3];
-                term_prec = prec + term_mag;
-                term_prec = FLINT_MIN(term_prec, prec);
-                term_prec = FLINT_MAX(term_prec, 10);
-
-                fmpz_mul_ui(d, fmpq_denref(bernoulli_cache + 2 * (n - 0)), 2 * (n - 0) * (2 * (n - 0) - 1));
-                fmpz_mul_ui(e, fmpq_denref(bernoulli_cache + 2 * (n - 1)), 2 * (n - 1) * (2 * (n - 1) - 1));
-                fmpz_mul_ui(g, fmpq_denref(bernoulli_cache + 2 * (n - 2)), 2 * (n - 2) * (2 * (n - 2) - 1));
-                fmpz_mul_ui(h, fmpq_denref(bernoulli_cache + 2 * (n - 3)), 2 * (n - 3) * (2 * (n - 3) - 1));
-
-                /* q3 = egh   q2 = dgh   q1 = deh   q0 = deg   d = degh */
-                fmpz_mul(q + 3, e, g);
-                fmpz_mul(q + 0, q + 3, d);
-                fmpz_mul(q + 3, q + 3, h);
-                fmpz_mul(q + 2, d, h);
-                fmpz_mul(q + 1, q + 2, e);
-                fmpz_mul(q + 2, q + 2, g);
-                fmpz_mul(d, q + 3, d);
-
-                fmpz_mul(q + 3, q + 3, fmpq_numref(bernoulli_cache + 2 * (n - 0)));
-                fmpz_mul(q + 2, q + 2, fmpq_numref(bernoulli_cache + 2 * (n - 1)));
-                fmpz_mul(q + 1, q + 1, fmpq_numref(bernoulli_cache + 2 * (n - 2)));
-                fmpz_mul(q + 0, q + 0, fmpq_numref(bernoulli_cache + 2 * (n - 3)));
-
-                acb_dot_fmpz(t, NULL, 0, upow + i % m - 3, 1, q, 1, 4, term_prec);
-                acb_div_fmpz(t, t, d, term_prec);
-                acb_add(S2, S2, t, term_prec);
-
-                n -= 3;
-                i -= 3;
-            }
+                g = 4;
             else if (i >= 3 && i % m >= 2)
-            {
-                term_mag = term_mags[n - 2];
-                term_prec = prec + term_mag;
-                term_prec = FLINT_MIN(term_prec, prec);
-                term_prec = FLINT_MAX(term_prec, 10);
-
-                fmpz_mul_ui(d, fmpq_denref(bernoulli_cache + 2 * (n - 0)), 2 * (n - 0) * (2 * (n - 0) - 1));
-                fmpz_mul_ui(e, fmpq_denref(bernoulli_cache + 2 * (n - 1)), 2 * (n - 1) * (2 * (n - 1) - 1));
-                fmpz_mul_ui(g, fmpq_denref(bernoulli_cache + 2 * (n - 2)), 2 * (n - 2) * (2 * (n - 2) - 1));
-
-                fmpz_mul(q + 2, e, g);
-                fmpz_mul(q + 2, q + 2, fmpq_numref(bernoulli_cache + 2 * (n - 0)));
-                fmpz_mul(q + 1, d, g);
-                fmpz_mul(q + 1, q + 1, fmpq_numref(bernoulli_cache + 2 * (n - 1)));
-                fmpz_mul(q + 0, d, e);
-                fmpz_mul(d, q + 0, g);
-                fmpz_mul(q + 0, q + 0, fmpq_numref(bernoulli_cache + 2 * (n - 2)));
-
-                acb_dot_fmpz(t, NULL, 0, upow + i % m - 2, 1, q, 1, 3, term_prec);
-                acb_div_fmpz(t, t, d, term_prec);
-                acb_add(S2, S2, t, term_prec);
-
-                n -= 2;
-                i -= 2;
-            }
+                g = 3;
             else if (i >= 1 && i % m >= 1)
+                g = 2;
+            else
+                g = 1;
+
+            term_prec = prec + term_mags[n - g + 1] - acc;
+            term_prec = FLINT_MIN(term_prec, prec);
+            term_prec = FLINT_MAX(term_prec, 10);
+
+            /* term n - l has coefficient nu[l] / de[l] */
+            for (l = 0; l < g; l++)
+                _arb_hypgeom_gamma_stirling_coeff_j(nu + l, de + l, bernoulli_cached_rev_get(bern, 2 * (n - l)), n - l, j);
+
+            if (g == 1)
             {
-                term_mag = term_mags[n - 1];
-                term_prec = prec + term_mag;
-                term_prec = FLINT_MIN(term_prec, prec);
-                term_prec = FLINT_MAX(term_prec, 10);
-
-                fmpz_mul_ui(d, fmpq_denref(bernoulli_cache + 2 * (n - 0)), 2 * (n - 0) * (2 * (n - 0) - 1));
-                fmpz_mul_ui(e, fmpq_denref(bernoulli_cache + 2 * (n - 1)), 2 * (n - 1) * (2 * (n - 1) - 1));
-
-                fmpz_mul(f, fmpq_numref(bernoulli_cache + 2 * (n - 0)), e);
                 acb_set_round(u, upow + i % m, term_prec);
-                acb_mul_fmpz(t, u, f, term_prec);                             /* todo: output-sensitive mul */
-                fmpz_mul(f, fmpq_numref(bernoulli_cache + 2 * (n - 1)), d);
-                acb_set_round(u, upow + i % m - 1, term_prec);
-                acb_mul_fmpz(u, u, f, term_prec);                             /* todo: output-sensitive mul */
-                acb_add(t, t, u, term_prec);
-
-                fmpz_mul(d, d, e);
-                acb_div_fmpz(t, t, d, term_prec);
-                acb_add(S2, S2, t, term_prec);
-
-                n--;
-                i--;
+                acb_mul_fmpz(t, u, nu, term_prec);   /* todo: output-sensitive mul */
+                acb_div_fmpz(t, t, de, term_prec);
             }
             else
             {
-                term_mag = term_mags[n];
-                term_prec = prec + term_mag;
-                term_prec = FLINT_MIN(term_prec, prec);
-                term_prec = FLINT_MAX(term_prec, 10);
+                /* q[g-1-l] = nu[l] prod_{l' != l} de[l'], D = prod de[l'],
+                   q indexed by increasing power of w */
+                for (l = 0; l < g; l++)
+                {
+                    slong l2;
+                    fmpz_set(q + g - 1 - l, nu + l);
+                    for (l2 = 0; l2 < g; l2++)
+                        if (l2 != l)
+                            fmpz_mul(q + g - 1 - l, q + g - 1 - l, de + l2);
+                }
+                fmpz_mul(D, de + 0, de + 1);
+                for (l = 2; l < g; l++)
+                    fmpz_mul(D, D, de + l);
 
-                acb_set_round(u, upow + i % m, term_prec);
-                acb_mul_fmpz(t, u, fmpq_numref(bernoulli_cache + 2 * n), term_prec);   /* todo: output-sensitive mul */
-                fmpz_mul_ui(d, fmpq_denref(bernoulli_cache + 2 * n), 2 * n * (2 * n - 1));
-                acb_div_fmpz(t, t, d, term_prec);
-
-                acb_add(S2, S2, t, term_prec);
+                acb_dot_fmpz(t, NULL, 0, upow + i % m - (g - 1), 1, q, 1, g, term_prec);
+                acb_div_fmpz(t, t, D, term_prec);
             }
+
+            acb_add(S2, S2, t, term_prec);
+
+            n -= g - 1;
+            i -= g - 1;
 
             if (i != 0 && i % m == 0)
             {
@@ -404,29 +395,41 @@ acb_hypgeom_gamma_stirling_sum_improved(acb_t s, const acb_t z, slong N, slong K
             }
         }
 
-        fmpz_clear(q);
-        fmpz_clear(q + 1);
-        fmpz_clear(q + 2);
-        fmpz_clear(q + 3);
-
-        fmpz_clear(d);
-        fmpz_clear(e);
+        for (l = 0; l < 4; l++)
+        {
+            fmpz_clear(nu + l);
+            fmpz_clear(de + l);
+            fmpz_clear(q + l);
+        }
+        fmpz_clear(D);
         fmpz_clear(f);
-        fmpz_clear(g);
-        fmpz_clear(h);
+
+        bernoulli_cached_rev_clear(bern);
     }
 
     _acb_vec_clear(upow, m + 1);
 
-    acb_mul(S2, S2, zinv, prec);
+    /* S2 = sum c_{n,j} w^(n-1); multiply by z^(-(j+1)) */
+    if (j == 0)
+    {
+        acb_mul(S2, S2, zinv, prec);
+    }
+    else
+    {
+        acb_pow_ui(t, zinv, j + 1, prec);
+        acb_mul(S2, S2, t, prec);
+    }
+
     acb_add(s, S2, S3, prec);
+
+    if (j & 1)
+        acb_neg(s, s);
 
     flint_free(term_mags);
 
     if (Mk != NULL)
         flint_free(Mk);
 
-    acb_clear(b);
     acb_clear(t);
     acb_clear(zinv);
     acb_clear(w);
@@ -436,4 +439,10 @@ acb_hypgeom_gamma_stirling_sum_improved(acb_t s, const acb_t z, slong N, slong K
     acb_clear(S4);
     mag_clear(zinv_mag);
     mag_clear(err);
+}
+
+void
+acb_hypgeom_gamma_stirling_sum_improved(acb_t s, const acb_t z, slong N, slong K, slong prec)
+{
+    _acb_hypgeom_gamma_stirling_sum_improved_j(s, z, 0, N, K, prec);
 }
