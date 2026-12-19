@@ -410,7 +410,11 @@ representation or as a flat element in the given (current or
 superseded) context of the tower's flat machinery.
 
 Returns `GR_DOMAIN` for $\exp(0)$, $\log(0)$ and $\log(1)$, and
-`GR_UNABLE` if it cannot be decided whether `u` is such a value. No
+`GR_UNABLE` if it cannot be decided whether `u` is such a value. For a
+flat `u` this is decided by enclosures of $u - c$ up to its precision
+limit, and then by the zero test of the numerator of $u - c$ alone:
+the fraction is not converted to the nested representation, which
+would invert its denominator in the nested field. No
 other relation is searched for at this point: the generator is adjoined
 with the status `GR_TOWER_STATUS_SCHANUEL`, and relations are discovered
 by zero tests.
@@ -844,14 +848,17 @@ int gr_tower_sqrt(gr_ptr res, gr_srcptr x, gr_tower_t T)
 
 Sets `res` to the principal square root of `x` if it lies in $F_k$
 ($F_n$). Returns `GR_DOMAIN` if `x` is not a square in $F_k$, and
-`GR_UNABLE` if a step below $k$ has degree other than 2.
+`GR_UNABLE` if a step at or below $k$ has degree other than 2 (which
+is tested first) or when `GR_TOWER_OPT_SQRT_BUDGET` is exhausted.
 
 The test is recursive. With $F_k = F_{k-1}(a)$, $a^2 = r$ after
 completing the square, $x = u + v a$ is a square iff $u^2 - r v^2$ is a
 square $s$ in $F_{k-1}$ and $(u \pm s)/2$ is a square $p^2$ there, and
 then $\sqrt{x} = p + v a / (2p)$. This recurses to the base field,
 where rational numbers and rational functions are tested directly. No
-lattice reduction is involved.
+lattice reduction is involved. Elements whose value at a place of
+degree one of the steps is not a square are discarded before their
+norms are computed ([](algorithms/exact/tower-roots#radicals)).
 :::
 
 Above the degree `GR_TOWER_OPT_EXPRESS_DEGREE_LIMIT` (an option),
@@ -1151,6 +1158,8 @@ slong gr_tower_flat_alg_level(const fmpz_mpoly_q_t x, gr_tower_flat_t F)
 slong gr_tower_flat_def_order(const fmpz_mpoly_q_t x, gr_tower_flat_t F)
 int gr_tower_flat_compose(fmpz_mpoly_q_t res, const fmpz_mpoly_q_t x, const fmpz_mpoly_ctx_t x_mctx, fmpz_mpoly_q_struct ** imgs, gr_tower_flat_t F)
 truth_t gr_tower_flat_num_is_zero(fmpz_mpoly_q_t x, gr_tower_flat_t F)
+truth_t gr_tower_flat_num_is_zero_tried(fmpz_mpoly_q_t x, gr_tower_flat_t F, slong tried, slong * reached)
+slong gr_tower_flat_prec_limit(const fmpz_mpoly_q_t x, gr_tower_flat_t F)
 int gr_tower_flat_rationalize(fmpz_mpoly_q_t x, gr_tower_flat_t F)
 int gr_tower_flat_has_alg_var(const fmpz_mpoly_t p, gr_tower_flat_t F)
 slong gr_tower_flat_max_step(const fmpz_mpoly_t p, gr_tower_flat_t F)
@@ -1167,7 +1176,11 @@ Operations on flat elements. In order:
 * substitution of elements of `F`'s tower for the variables of another
   context;
 * the complete zero test of the numerator (numerics, then the nested
-  test, which may refine the tower).
+  test, which may refine the tower); the second form does not compute
+  the enclosures up to the precision `tried`, which the caller knows to
+  contain zero, and reports the precision reached;
+* the precision up to which enclosures of `x` are tried before an
+  exact method ([](algorithms/exact/zero-testing#prec-limit)).
 
 Of the last three functions, `gr_tower_flat_rationalize` makes the
 denominator of `x` free of algebraic generators (`GR_UNABLE` beyond the
@@ -1256,6 +1269,7 @@ GR_TOWER_OPT_MODULAR_TRIES
 GR_TOWER_OPT_MODULAR_TERMS_LIMIT
 GR_TOWER_OPT_NO_ROOTS_TRIES
 GR_TOWER_OPT_RATIONALIZE_LIMIT
+GR_TOWER_OPT_RATIONALIZE_TRANS_DEGREE_LIMIT
 GR_TOWER_OPT_RELATION_COST_LIMIT
 GR_TOWER_OPT_SQRT_BUDGET
 GR_TOWER_OPT_GAUSS_SUM_LIMIT
@@ -1289,6 +1303,10 @@ GR_TOWER_OPT_MINPOLY_DEGREE_LIMIT
 GR_TOWER_OPT_INV_DENSE_ALG
 GR_TOWER_OPT_POWER_CHECK_DEGREE_LIMIT
 GR_TOWER_OPT_FACTORED_DENOMINATORS
+GR_TOWER_OPT_RELATION_FLOW
+GR_TOWER_OPT_LOG_FACTOR
+GR_TOWER_OPT_RADICAL_FACTOR
+GR_TOWER_OPT_EXP_SPLIT
 GR_TOWER_OPT_UNLIMITED
 GR_TOWER_OPT_NUM_OPTIONS
 
@@ -1310,9 +1328,16 @@ parentheses; precisions are in bits.
 
 **Precision limits.**
 
-* `GR_TOWER_OPT_PREC_LIMIT` (256): precision up to which a cheap
-  numerical separation from zero is attempted before an exact test
-  (zero tests, comparisons, signs).
+* `GR_TOWER_OPT_PREC_LIMIT` (256): the scale of the precision up to
+  which a cheap numerical separation from zero is attempted before an
+  exact test (zero tests, comparisons, signs, branch cuts). The limit
+  used for an element is `gr_tower_flat_prec_limit`: 64 bits plus the
+  cancellation which its coefficients and generators make plausible,
+  between half this option and 64 times it (128 to 16384 bits)
+  ([](algorithms/exact/zero-testing#prec-limit)). 16 times the option
+  before an inversion in a field of degree above
+  `GR_TOWER_OPT_INV_LINEAR_DEGREE_LIMIT`, where the inversion costs far
+  more than the evaluation.
 * `GR_TOWER_OPT_CERTIFY_PREC_LIMIT` (4096): precision limit of the
   certifications (roots, signs and real parts of generators, the
   selection among candidates by their enclosures) and of the relation
@@ -1402,7 +1427,17 @@ parentheses; precisions are in bits.
 **Arithmetic and representation.**
 
 * `GR_TOWER_OPT_RATIONALIZE_LIMIT` (2000): size of the denominators
-  rationalized.
+  rationalized. A norm is moreover computed only for a degree up to 64
+  and below an estimate of its work
+  ([](algorithms/exact/tower-representations#canonical)).
+* `GR_TOWER_OPT_RATIONALIZE_TRANS_DEGREE_LIMIT` (16): in `tca` fields,
+  a denominator involving transcendental generators which the norms do
+  not clear is inverted in the nested field only when the degree of the
+  field of its algebraic generators is at most this (the extended
+  Euclidean algorithm over the rational functions swells beyond), and
+  when the estimate of the work of a norm of that degree in the
+  transcendental generators involved is within the bound used for norms
+  ([](algorithms/exact/tower-representations#canonical)).
 * `GR_TOWER_OPT_DENSE_LIMIT` (100000): size of the Kronecker arrays of
   dense products.
 * `GR_TOWER_OPT_INV_DENSE_DEGREE_LIMIT` (512),
@@ -1447,6 +1482,52 @@ parentheses; precisions are in bits.
   $\mathbb{Q}(\sqrt{2}, \sqrt{3}, \sqrt{5})$ and 30 times slower with
   $\sqrt{7}$ added, and fields of degree 20 later merged with
   transcendental generators make zero tests by inversion very slow.
+* `GR_TOWER_OPT_RELATION_FLOW` (1): a generator that gets a linear
+  modulus in a tower of a `tca` field (a relation found there) is
+  recorded in the context as an identity between definitions, and
+  becomes linear in the other towers containing the same definitions
+  when they are next used
+  ([](algorithms/exact/field-towers#merge-devices)); with 0, each tower
+  finds its relations itself.
+* `GR_TOWER_OPT_LOG_FACTOR` (`GR_TOWER_FACTOR_PARTIAL`): how far the
+  numerator and the denominator of a rational or Gaussian rational
+  number are factored when its logarithm is taken in a `tca` field
+  ([](algorithms/exact/field-towers#logarithms)).
+
+  - `GR_TOWER_FACTOR_NONE` (0): not at all. $\log(a/b)$ is $\log a -
+    \log b$ with one generator each, and the relations between such
+    logarithms ($\log 6 = \log 2 + \log 3$) are left to the relation
+    search.
+  - `GR_TOWER_FACTOR_SMOOTH` (1): over the logarithms of the primes
+    when the trial division (`GR_TOWER_OPT_SMOOTH_LIMIT` primes, and a
+    cofactor which fits in a word) is complete, and otherwise not at
+    all.
+  - `GR_TOWER_FACTOR_PARTIAL` (2): the primes found, and one generator
+    for the cofactor.
+  - `GR_TOWER_FACTOR_FULL` (3): completely (`fmpz_factor` on the
+    cofactor, whatever it costs).
+
+  A Gaussian integer which is not factored and its conjugate share a
+  generator in every mode: $\log \overline w = \log N(w) - \log w$, with
+  the logarithm of the norm a real generator.
+* `GR_TOWER_OPT_RADICAL_FACTOR` (`GR_TOWER_FACTOR_PARTIAL`): the same
+  four choices for the integer under a root of a rational number
+  ([](algorithms/exact/field-towers#radicals)): $\sqrt{12}$ is a
+  generator with `GR_TOWER_FACTOR_NONE` and $2\sqrt 3$ otherwise.
+  (`GR_TOWER_OPT_COMPOSITE_RADICALS` is a different choice: the
+  radicand is factored, and its squarefree part is one generator.)
+* `GR_TOWER_OPT_EXP_SPLIT` (0): with 1, the exponential of a sum of
+  terms (a polynomial in the generators over an integer) is the product
+  of the exponentials of the terms, $e^{\sqrt 2 + \sqrt 3} = e^{\sqrt 2}
+  e^{\sqrt 3}$, and the logarithm of a monomial in exponential
+  generators is the sum of their arguments up to a multiple of $2\pi
+  i$ read from an enclosure. With 0, $e^{\sqrt 2 + \sqrt 3}$ is one
+  generator, and its relation with $e^{\sqrt 2}$ and $e^{\sqrt 3}$ is
+  found by the relation search when they meet.
+
+  No value of these three options is best for every computation;
+  [](algorithms/exact/field-towers#atomization) has the measurements
+  behind the defaults.
 * `GR_TOWER_OPT_FACTORED_DENOMINATORS` (0): with 1, the arithmetic of
   `tca` field elements in towers without algebraic generators (rational
   functions of $\pi$, $e$, logarithms, ...) keeps the denominators as
@@ -1503,6 +1584,11 @@ parentheses; precisions are in bits.
   in complex `tca` fields take the real forms (through $\tan(x/2)$, and
   the tangent normal form at rational multiples of $\pi$), as in real
   fields, instead of exponentials.
+  With `GR_TOWER_TRIG_EXPONENTIAL_REAL` (experimental), the
+  trigonometric functions and their inverses in real `tca` fields take
+  the forms of the complex field, through exponentials and logarithms
+  ([](algorithms/exact/tower-real-fields#exp-real)); elements then
+  print with non-real generators.
 
 **Special functions.**
 
@@ -1525,7 +1611,9 @@ parentheses; precisions are in bits.
 **Zero test.**
 
 * `GR_TOWER_OPT_RELATION_COST_LIMIT` (200000): multiplicative
-  relations costlier to verify are not verified.
+  relations costlier to verify are not verified; the cost is estimated
+  from the sizes of the factors and coefficients, and the verification
+  stops when the product formed exceeds this many terms.
 * `GR_TOWER_OPT_SPLIT_DEGREE_LIMIT` (4096),
   `GR_TOWER_OPT_MINPOLY_DEGREE_LIMIT` (512): in `tca` fields, the zero
   test of an algebraic number $f + g$ decides $f = -g$ in towers of

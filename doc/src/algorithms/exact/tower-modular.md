@@ -406,8 +406,10 @@ exponential), which keeps the multiplicative relations between them of
 small degree.
 
 Conjugation maps $F(u)$ to $F(\bar u)$ ($W_k(u)$ to $W_{-k}(\bar u)$) off
-the branch cuts, and the values at real points are real generators,
-which the real fields accept.
+the branch cuts, and the values at real points where the function is
+real are real generators, which the real fields accept. The values of
+$W_k$, $K$ and $E$ on their cuts are conjugated by the formulas of
+[](algorithms/exact/tower-real-fields#conj).
 
 ## Limitations {#limitations}
 

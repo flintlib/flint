@@ -165,8 +165,27 @@ typedef struct
     ulong proof_version;          /* 64 (1 + the moduli version) + the effort round at the last modular proof attempt (0 = none) */
     int real;                     /* the generator is asserted real (tan(u), atan(u) for the real u the
                                      caller promised): its enclosures get an exactly zero imaginary part */
+    int arg_real;                 /* the argument of a special function is asserted real (by a caller who
+                                     proved it for an argument written with generators which are not real):
+                                     its enclosures are taken with an exactly zero imaginary part, so that
+                                     the value on a branch cut of the real axis is that of the real point */
+    int conj_kind;                /* how complex conjugation acts on the generator, when it is known and the image
+                                     is a monomial in the generator (GR_TOWER_CONJ_*): a fact about the number,
+                                     kept when the generator is copied */
 }
 gr_tower_gen_struct;
+
+/* conj(g) = g for a real generator whose enclosures do not show it (the
+   exponential or a special function of a real number written with
+   generators which are not real), 1/g (exp(u) with conj(u) = -u, a root of
+   a number of absolute value 1), -g (the logarithm of a number of absolute
+   value 1, the square root of a negative real number); OTHER when none of
+   these holds */
+#define GR_TOWER_CONJ_UNKNOWN 0
+#define GR_TOWER_CONJ_FIXED 1
+#define GR_TOWER_CONJ_INV 2
+#define GR_TOWER_CONJ_NEG 3
+#define GR_TOWER_CONJ_OTHER 4
 
 /*
     Flat machinery of a tower: multivariate rational functions (fmpz_mpoly_q)
@@ -208,6 +227,7 @@ typedef struct
     ulong primitive_tried[2];     /* tca fields: version + 1 and length of the tower when a primitive element was last sought (0: never) */
     ulong rebase_key[2];          /* tca fields: the number of rebase records + 1 and the version of the tower when rebase_pending was set */
     int rebase_pending;           /* tca fields: rebase records apply to the tower (applied when its elements meet) */
+    ulong export_key;             /* tca fields: version + 1 of the tower when its linear generators were last exported as records (0: never) */
 }
 gr_tower_flat_struct;
 
@@ -288,6 +308,7 @@ enum
     GR_TOWER_OPT_MODULAR_TERMS_LIMIT,       /* terms of a modulus beyond which modular proofs are not attempted */
     GR_TOWER_OPT_NO_ROOTS_TRIES,            /* places tried for modular proofs of no roots */
     GR_TOWER_OPT_RATIONALIZE_LIMIT,         /* norm degree for rationalizing denominators */
+    GR_TOWER_OPT_RATIONALIZE_TRANS_DEGREE_LIMIT, /* tca fields: denominators with transcendental generators inverted in the nested field up to this degree */
     GR_TOWER_OPT_RELATION_COST_LIMIT,       /* multiplicative relations costlier to verify are not verified */
     GR_TOWER_OPT_SQRT_BUDGET,               /* recursive square root searches per call */
     GR_TOWER_OPT_GAUSS_SUM_LIMIT,           /* square roots as Gauss sums up to this order */
@@ -322,17 +343,23 @@ enum
     GR_TOWER_OPT_POWER_CHECK_DEGREE_LIMIT,  /* tca fields: roots found in the field when the radicand is likely a power, up to this degree (0: never) */
     GR_TOWER_OPT_EXPRESS_ROUNDS,            /* precisions tried by the lattice-based expression searches (0: up to the precision limit) */
     GR_TOWER_OPT_FACTORED_DENOMINATORS,     /* tca fields: fmpz_mpoly_q_factored arithmetic in towers without algebraic generators (0: never, the default; 1: always) */
+    GR_TOWER_OPT_RELATION_FLOW,             /* tca fields: relations found in one tower are applied in the other towers with the same generators (0: never) */
+    GR_TOWER_OPT_LOG_FACTOR,                /* tca fields: logarithms of (Gaussian) rationals over the logarithms of primes: GR_TOWER_FACTOR_* */
+    GR_TOWER_OPT_RADICAL_FACTOR,            /* tca fields: radicals of rationals as products of radicals of primes: GR_TOWER_FACTOR_* */
+    GR_TOWER_OPT_EXP_SPLIT,                 /* tca fields: 1: the exponential of a sum of terms is the product of the exponentials of the terms */
     GR_TOWER_OPT_UNLIMITED,                 /* 1: the effort limits grow until an operation succeeds (tca fields: TCA_UNLIMITED) */
     GR_TOWER_OPT_NUM_OPTIONS
 };
 
 #define GR_TOWER_TRIG_EXPONENTIAL 0
 #define GR_TOWER_TRIG_TANGENT 1
+#define GR_TOWER_TRIG_EXPONENTIAL_REAL 2    /* experimental: exponential forms also in the real fields */
 
 /* element printing in tca fields (GR_TOWER_OPT_PRINT_FLAGS; tca.h) */
 #define GR_TOWER_PRINT_NUMERIC 1      /* a numerical value */
 #define GR_TOWER_PRINT_SYMBOLIC 2     /* the expression in the generators */
 #define GR_TOWER_PRINT_DEFS 4         /* the definitions of the generators involved */
+#define GR_TOWER_PRINT_REDUCED 8      /* an element computed before its tower was simplified is reduced first */
 #define GR_TOWER_PRINT_DIGITS_DEFAULT 6
 
 FLINT_DLL extern const slong gr_tower_default_options[GR_TOWER_OPT_NUM_OPTIONS];
@@ -692,6 +719,8 @@ int gr_tower_express_limit(gr_ptr res, const gr_poly_t q, const acb_t z, slong p
    reduction; it recurses through quadratic steps). */
 int gr_tower_sqrt_at(gr_ptr res, gr_srcptr x, slong k, gr_tower_t T);
 int gr_tower_sqrt(gr_ptr res, gr_srcptr x, gr_tower_t T);
+/* (the sign decided against zroot, an enclosure of the principal root) */
+int gr_tower_sqrt_enclosure(gr_ptr res, gr_srcptr x, const acb_t zroot, gr_tower_t T);
 
 /* Expresses the algebraic number x in the tower (base field QQ).
    Returns GR_DOMAIN if x provably does not belong to the field. */
@@ -775,6 +804,15 @@ int gr_tower_map_apply_poly(gr_poly_t res, const gr_poly_t f, gr_tower_map_t map
     always substituted. Transcendental generators of B are identified with
     generators of U having the same definition id, and adjoined otherwise.
 */
+/* How far the integers in logarithms and radicals of rational numbers
+   are factored (GR_TOWER_OPT_LOG_FACTOR, GR_TOWER_OPT_RADICAL_FACTOR;
+   the trial division is by the first GR_TOWER_OPT_SMOOTH_LIMIT primes,
+   and a cofactor which fits in a word is factored). */
+#define GR_TOWER_FACTOR_NONE 0      /* not at all: one generator for the numerator and one for the denominator */
+#define GR_TOWER_FACTOR_SMOOTH 1    /* only when the trial division leaves no cofactor; otherwise not at all */
+#define GR_TOWER_FACTOR_PARTIAL 2   /* the factors found, and one generator for the cofactor (the default) */
+#define GR_TOWER_FACTOR_FULL 3      /* completely, whatever the factorization of the cofactor costs */
+
 #define GR_TOWER_MERGE_EXPRESS 1
 #define GR_TOWER_MERGE_REAL_FIRST 8   /* a real algebraic generator expressible only through nonreal ones is inserted before them instead (real views) */
 /* (the flags of the tca fields, tca.h, share this space:
@@ -836,6 +874,10 @@ slong gr_tower_flat_alg_level(const fmpz_mpoly_q_t x, gr_tower_flat_t F);
    variable not occurring in x). The result is reduced in F. */
 int gr_tower_flat_compose(fmpz_mpoly_q_t res, const fmpz_mpoly_q_t x, const fmpz_mpoly_ctx_t x_mctx, fmpz_mpoly_q_struct ** imgs, gr_tower_flat_t F);
 truth_t gr_tower_flat_num_is_zero(fmpz_mpoly_q_t x, gr_tower_flat_t F);
+truth_t gr_tower_flat_num_is_zero_tried(fmpz_mpoly_q_t x, gr_tower_flat_t F, slong tried, slong * reached);
+/* a = b, by the fractions and their enclosures before the zero test of a - b (za, have_za: a cache of the enclosure of a, or NULL) */
+truth_t gr_tower_flat_equal(const fmpz_mpoly_q_t a, const fmpz_mpoly_q_t b, gr_tower_flat_t F, acb_t za, int * have_za);
+slong gr_tower_flat_prec_limit(const fmpz_mpoly_q_t x, gr_tower_flat_t F);
 
 /* Highest definition order of a generator occurring in x (-1 if none). */
 slong gr_tower_flat_def_order(const fmpz_mpoly_q_t x, gr_tower_flat_t F);

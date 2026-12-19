@@ -201,6 +201,24 @@ only at the values of the generators:
   (for instance $i$ over $\mathbb{Q}(\zeta_{111}, 3^{1/37})$, since
   every prime $\equiv 1 \bmod 4$ splits $x^2 + 1$).
 
+*Norms before inverses.* An element $x$ of a step of degree $d \le 8$
+over $F_{k-1}$ with a monic modulus is a unit when its norm
+$N_{F_k/F_{k-1}}(x)$ is one: $u^2 - c v^2$ for $x = u + v a$, $a^2 =
+c$, and otherwise the determinant of the matrix of the multiplication
+by $x$, computed without divisions by Berkowitz's algorithm. The norm
+is tested recursively at level $k - 1$, and when it is a unit there,
+$x$ is invertible and the inverse of $x$ is not computed. When the norm
+is zero or undecided the inversion follows as before, and refines the
+step. For $z = (\cos\frac{29\pi}{37} + 4)/\cosh\sqrt{22} + i\sqrt{26}$,
+the test of $|z| e^{i \arg z} = z$ leads to a numerator in a tower
+with three quadratic steps over $\mathbb{Q}(\zeta_{37})$ and three
+transcendental generators: the chain of nested inversions did not
+finish in ten minutes, and the norms decide the units in a fraction of
+a second. (The identity was then left undecided, as the elimination of
+$e^{i \arg z}$ needs an inverse refused by the work estimate of
+[](algorithms/exact/tower-representations#canonical); it now holds by
+construction, [](algorithms/exact/field-towers#logarithms).)
+
 ## Irreducibility certificates {#certificates}
 
 A proof that $m_k$ is irreducible over $F_{k-1}$ is not needed for
@@ -379,6 +397,17 @@ The same places prove that a polynomial has no root in a tower
 (`gr_tower_poly_no_roots_modular`): a root in the tower would map to a
 root of the reduction. This lets merges and root finding skip lattice
 searches that would fail ([](algorithms/exact/tower-roots#strategies)).
+
+Places of degree one also filter the exact search for square roots
+through quadratic steps ([](algorithms/exact/tower-roots#radicals)):
+an element of $F_j$ which is a square in $F_j$ has a square value in
+$\mathbb{F}_\ell$ at every such place of the steps $1, \ldots, j$
+at which it is integral, since its square root is integral there and
+its value lies in the residue field of the restricted place. This
+statement is about the ring $F_j$ and holds whether or not the steps
+are proven: the local ring at a chain of simple roots is regular, hence
+a domain which is integrally closed, and a square $s^2$ of the ring has
+the value $\varphi(s)^2$.
 
 ### Trager norms {#trager}
 

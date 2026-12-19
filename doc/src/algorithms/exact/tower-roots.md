@@ -33,10 +33,63 @@ lattice search. Repeated roots of the same element are identified, and
 roots of likely powers are found by factoring (see
 `GR_TOWER_OPT_POWER_CHECK_DEGREE_LIMIT`).
 
+The search through quadratic steps branches. An element $x$ of
+$F_{j-1}$ is a square in $F_j = F_{j-1}(\sqrt r)$ when $x$ or $x/r$ is
+a square in $F_{j-1}$, and $x = u + v\sqrt r$ with $v \ne 0$ is one
+when $u^2 - r v^2$ is a square $s$ and $(u + s)/2$ or $(u - s)/2$ is.
+An alternative which fails does so in the base field, after the norms
+down to it have been computed, so that a search over $m$ quadratic
+steps costs up to $2^m$ chains of norms, of elements whose coefficients
+are rational functions of the transcendental generators. The
+alternatives are therefore first evaluated at up to eight places of
+degree one of the quadratic steps
+([](algorithms/exact/dynamic-evaluation#places)), with random values
+for the transcendental generators: an element whose value at one of
+them is not a square in $\mathbb{F}_\ell$ is not a square, and an
+element which is not a square passes all eight with probability
+$2^{-8}$. What remains is the chain of norms of the true alternative.
+In a field holding $|z|$, $|w|$, $|z + w|$ and $|z - w|$ for $z =
+\operatorname{atan}(-2 + i/2)$ and $w = \Gamma(1/2 + 4i)$ (quadratic
+steps over $\mathbb{Q}(i)$ and a field of rational functions of the
+transcendental generators), the square root $|z/w| = |z|/|w|$ was not
+found in 40 s, and is found in 30 ms.
+
 A positive rational content is taken out of an $n$-th root ($\sqrt{4\pi}
 = 2\sqrt\pi$), and the root of a monomial in roots of unity and roots of
 integers is a monomial in such roots of higher orders ($\sqrt{4\sqrt 2}
 = 2 \cdot 2^{1/4}$).
+
+*Square roots modulo squares of monomials.* For $x = (\mu_N/\mu_D)
+(N_0/D_0)$, with $\mu_N$ and $\mu_D$ the monomial contents of the
+numerator and of the denominator in the real generators, $\mu_N/\mu_D =
+m^2 M$ with $M$ a product of distinct generators, and
+
+$$
+\sqrt x = \pm\, m \sqrt{M N_0 / D_0},
+$$
+
+the sign from enclosures (when they do not decide, the root of $x$ is
+taken as it is). When the numerator is a single term $c \mu_N$, the
+radicand is made a polynomial as well: $\sqrt{c M/D_0} = \pm \sqrt{c M
+D_0}/D_0$. So $\sqrt{\pi^3} = \pi\sqrt\pi$, $\sqrt{1/\pi} =
+\sqrt\pi/\pi$, $\sqrt{(\pi + 1)/\pi^4} = \sqrt{\pi + 1}/\pi^2$ and
+$\sqrt{-4\pi^2/(e^2 + 3)} = 2\pi\sqrt{-e^2 - 3}/(e^2 + 3)$: the square
+roots of a field whose radicands differ by such factors are multiples
+of one generator, rather than generators whose relation a zero test has
+to find by dynamic evaluation.
+
+Only monomials in real generators are moved (those whose enclosures
+have exactly zero imaginary parts, or which are known to be fixed by
+conjugation). A real radicand written with $t = e^{i\theta}$, such as
+$-(\cos\frac34 + 2) = -(t^2 + 4t + 1)/(2t)$, is a symmetric Laurent
+polynomial in $t$, and its square root is conjugated by a map of
+exponents ([](algorithms/exact/tower-real-fields#conj)), which the
+radicand $-t(t^2 + 4t + 1)/2$ would not have.
+
+The $n$-th root of an element which is zero without being written as
+zero (the square of $|s| e^{i \arg s} - s$) is zero: when the enclosure
+of the radicand contains zero, the radicand is tested, since no
+principal root can be isolated.
 
 A root which is not found in the tower of its argument is adjoined to it
 as a new step, proven when Capelli's theorem can be certified at a place

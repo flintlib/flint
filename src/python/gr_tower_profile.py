@@ -105,6 +105,9 @@ Gauss sums, norms of cyclotomic units), ra (real algebraic geometry:
 Mignotte root separation), fs (translation surfaces: the sage-flatsurf
 17-gon), prog.mat_* (matrix exponentials, logarithms, roots and powers
 through the Jordan form), prog.veech* (Veech group relations).
+rg (regressions: two soundness bugs and the performance degeneracies found
+by random testing; the cases with ids ending in _r are evaluated in the
+real fields).
 Programs may carry a SymPy version (root finding with CRootOf or roots,
 Matrix.exp, log and powers).
 The C test src/gr_tower/test/t-catalog.c runs most of the zero tests.
@@ -821,6 +824,147 @@ _CI = "Calcium issue tracker (github.com/flintlib/calcium/issues) #"
 _NB = "Calcium introduction notebook"
 _SQ = "Sage QQbar documentation (src/sage/rings/qqbar.py)"
 _FT = "flint_ctypes tests"
+
+
+# --- regressions found by random testing ----------------------------------
+_RG = "random testing (this work)"
+
+# ---------------------------------------------------------------------------
+# choices of generators: how far the integers in logarithms and radicals
+# are factored, sums in exponentials split, roots of unity and number
+# fields merged (the options log_factor, radical_factor, exp_split,
+# composite_radicals, cyclotomic_degree_limit, primitive_degree_limit).
+# Each case is easy with one choice and not with another; the notes give
+# the times with the defaults and with the option that changes them.
+# ---------------------------------------------------------------------------
+
+_GN = "choices of generators (this work)"
+
+def generator_cases():
+    from math import factorial
+    P = [2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59, 61, 67, 71]
+    def prod(l):
+        r = 1
+        for x in l: r *= x
+        return r
+    p40a, p40b = 1099511627791, 1099511627803          # the primes after 2^40
+    p100 = 1267650600228229401496703205653             # the prime after 2^100
+    q1, q2 = 1000000000000000000000000103, 3000000000000000000000000011   # the primes after 10^27 and 3 10^27
+    def logdet(n):
+        import itertools
+        A = [2, 3, 5, 6, 10, 15, 30, 7][:n]; B = [1, 2, 3, 4, 6, 12, 5, 14][:n]
+        def sgn(p):
+            s = 1
+            for i in range(len(p)):
+                for j in range(i + 1, len(p)):
+                    if p[i] > p[j]: s = -s
+            return s
+        return " ".join(("+" if sgn(p) > 0 else "-") + "*".join("log(%d)" % (A[i] * B[p[i]]) for i in range(n)) for p in itertools.permutations(range(n)))
+    sm = [n for n in range(2, 200) if all(n % (d * d) for d in range(2, 15)) and all(n % p for p in P[4:] + [73, 79, 83, 89, 97, 101, 103, 107, 109, 113, 127, 131, 137, 139, 149, 151, 157, 163, 167, 173, 179, 181, 191, 193, 197, 199])]
+    L9 = "log(%d)" % prod(P[:9])
+    S10 = "sqrt(%d)" % prod(P[:10])
+    S20 = "(" + " + ".join("sqrt(%d)/%d" % (p, k + 1) for k, p in enumerate(P)) + ")"
+    X = "atan(1/10**24)"
+    cs = [
+    ('gn.log_factorial_200', 'generators', 'zero', " + ".join("log(%d)" % k for k in range(2, 201)) + " - log(%d)" % factorial(200), None, _GN,
+     'factored, the 200 logarithms are combinations of the logarithms of 46 primes and the sum is zero as an element; with log_factor=0 they are 200 generators and the relations between them are searched for one by one (13 ms against 18 s)'),
+    ('gn.log_det5', 'generators', 'zero', logdet(5), None, _GN,
+     'the determinant of the matrix log(a_i b_j) of rank two; factored, its 25 entries are in four generators (16 ms; 37 ms with log_factor=0)'),
+    ('gn.log_primorial_power', 'generators', 'zero', '(L + 1)**6*(L - 1)**6 - (L**2 - 1)**6'.replace('L', L9), None, _GN,
+     'L is the logarithm of the product of the first nine primes: a sum of nine generators when it is factored, and the polynomials are in nine variables (0.5 s), and one generator with log_factor=0 (1 ms)'),
+    ('gn.atan_tiny_power', 'generators', 'zero', '(X + 1)**8*(X - 1)**8 - (X**2 - 1)**8'.replace('X', X), None, _GN,
+     'atan(10^-24) is a combination of twelve logarithms, of Gaussian primes, of the primes below them and of a rough cofactor and its norm (does not finish in 20 s); with log_factor=1, which factors only when the factorization is complete, it is two generators (3 ms)'),
+    ('gn.lgamma_atan_tiny_conj', 'generators', 'zero', 'conjugate(conjugate(Z)) - Z'.replace('Z', 'loggamma(-3 - I*%s)' % X), None, _GN,
+     'the argument of the logarithm in the reflection formula has degree 5 in the generators of atan(10^-24): twelve by default (2.2 s; it did not finish before the cofactor and its conjugate shared a generator), two with log_factor=1 (9 ms)'),
+    ('gn.atanh_atan_tiny_abs', 'generators', 'zero', 'Abs(exp(Z)) - exp(re(Z))'.replace('Z', 'atanh(-(1 + Abs(gamma(-1/4)) + 1/3) - I*atan(1/10**14))'), None, _GN,
+     'the two sides are nested square roots of polynomials in the generators of atan(10^-14) (about 20 s, on the limit; 0.07 s with log_factor=1)'),
+    ('gn.log_semiprime', 'generators', 'zero', 'log(%d) - log(%d) - log(%d)' % (p40a * p40b, p40a, p40b), None, _GN,
+     'the product of two primes of 41 bits does not fit in a word and is not factored: the relation is found by the search (1 ms), and holds by construction with log_factor=3'),
+    ('gn.log_rough_shared', 'generators', 'zero', 'log(%d) - log(%d) - log(2) + log(3)' % (2 * p100, 3 * p100), None, _GN,
+     'a prime of 101 bits times 2 and times 3: with a generator for the cofactor (the default) the logarithm of the prime cancels; with log_factor=1 the two logarithms are generators and the relation is found by the search'),
+    ('gn.log_hard_semiprime', 'generators', 'zero', '(L + 1)**2 - L**2 - 2*L - 1'.replace('L', 'log(%d)' % (q1 * q2)), None, _GN,
+     'the logarithm of a product of two primes of 90 and 92 bits, in an identity that does not need its factors (2 ms): log_factor=3 spends 1.3 s on the factorization'),
+    ('gn.sqrt_primorial_inverse', 'generators', 'zero', '1/(S + 1) - (S - 1)/(%d - 1)'.replace('S', S10) % prod(P[:10]), None, _GN,
+     'the square root of the product of the first ten primes is a product of ten generators, and the inverse is computed in a field of degree 1024 (72 ms); with composite_radicals=1 or radical_factor=0 it is one generator of degree 2 (1 ms)'),
+    ('gn.sqrt_smooth_products', 'generators', 'zero', " + ".join("sqrt(%d)*sqrt(%d)" % (sm[i], sm[j]) for i in range(len(sm)) for j in range(i + 1, len(sm)) if (i + j) % 3 == 0) + " - (" + " + ".join("sqrt(%d)*sqrt(%d)" % (sm[j], sm[i]) for i in range(len(sm)) for j in range(i + 1, len(sm)) if (i + j) % 3 == 0) + ")", None, _GN,
+     'products of square roots of the squarefree integers below 200 with prime factors 2, 3, 5, 7: four generators by default (9 ms), fifteen generators with relations between them with composite_radicals=1 (40 ms), a primitive element of degree 16 with primitive_degree_limit=16 (does not finish in 20 s)'),
+    ('gn.sqrt_smooth_inverse', 'generators', 'zero', "1/(" + " + ".join("sqrt(%d)" % n for n in sm) + ") - 1/(" + " + ".join("sqrt(%d)" % n for n in reversed(sm)) + ")", None, _GN,
+     'the inverse of the sum of the same square roots (5 ms); with primitive_degree_limit=16 it does not finish in 20 s'),
+    ('gn.sqrt_semiprime', 'generators', 'zero', 'sqrt(%d) - sqrt(%d)*sqrt(%d)' % (p40a * p40b, p40a, p40b), None, _GN,
+     'the radicand is not factored, and the relation is found when the towers are merged'),
+    ('gn.exp_pairs', 'generators', 'zero', " + ".join("exp(sqrt(%d) + sqrt(%d))" % (P[i], P[j]) for i in range(6) for j in range(i + 1, 6)) + " - ((" + " + ".join("exp(sqrt(%d))" % p for p in P[:6]) + ")**2 - (" + " + ".join("exp(2*sqrt(%d))" % p for p in P[:6]) + "))/2", None, _GN,
+     'fifteen exponentials of sums of two square roots and the six exponentials of the square roots: 21 generators with 15 relations to be found (does not finish in 20 s: the time goes to the nested zero test in a tower of 27 generators), or six generators with exp_split=1 (12 ms)'),
+    ('gn.exp_long_sum_power', 'generators', 'zero', '(exp(S) + exp(S/2))**6 - exp(3*S)*(exp(S/2) + 1)**6'.replace('S', S20), None, _GN,
+     'S is a sum of twenty terms: one exponential by default (45 ms), twenty with exp_split=1 (1.2 s)'),
+    ('gn.cos_sum_6', 'generators', 'zero', 'cos(S) - re(Q)'.replace('S', " + ".join("sqrt(%d)" % p for p in P[:6])).replace('Q', "*".join("(cos(sqrt(%d)) + I*sin(sqrt(%d)))" % (p, p) for p in P[:6])), None, _GN,
+     'the addition theorem for six angles: one relation between seven exponentials, found by the search, or an identity of monomials with exp_split=1 (11 ms either way)'),
+    ('gn.cos33_roots', 'generators', 'zero', 'RootOf(1024*x**10 + 512*x**9 - 2560*x**8 - 1280*x**7 + 2176*x**6 + 1088*x**5 - 688*x**4 - 344*x**3 + 48*x**2 + 24*x + 1, 9)*RootOf(1024*x**10 - 512*x**9 - 2560*x**8 + 1280*x**7 + 2176*x**6 - 1088*x**5 - 688*x**4 + 344*x**3 + 48*x**2 - 24*x + 1, 9) - sin(4*pi/33)/(4*sin(pi/33))', None, _GN,
+     'cos(pi/33) and cos(2 pi/33) given as roots of their minimal polynomials of degree 10, against an element of the cyclotomic field: unification by the expression search when the towers are merged (express_degree_limit, 64 by default: 18 ms), or dynamic evaluation without it (does not finish in 20 s)'),
+    ('gn.zeta1155_power', 'generators', 'zero', '(1 + Z)**40*(1 + 1/Z)**40 - (2 + Z + 1/Z)**40'.replace('Z', 'exp(2*pi*I/1155)'), None, _GN,
+     'a root of unity of order 3 5 7 11: four generators of degrees 2, 4, 6, 10 by default (6 ms), one generator of degree 480 with cyclotomic_degree_limit=480 (70 ms)'),
+    ]
+    return cs
+CASES += [
+    ('rg.layout_change', "regression", 'zero', '(exp(I) + 1)*(atan(tan(260515)) - 260515 + 82924*pi)', None, _RG, 'soundness bug (fixed): claimed nonzero, an element evaluated in the old context after the zero test changed the layout'),
+    ('rg.layout_change_b', "regression", 'zero', '(atan(tan(260515)) - 260515 + 82924*pi)*(exp(I) + 1)', None, _RG, 'the same, exp(i) adjoined last; with exp(i) first, the verification of exp(i)^521030 needs monomial powers'),
+    ('rg.root_behind_tan_r', "regression", 'zero', 'sqrt((tan(pi/5) + 2)*sqrt(30)) - sqrt(tan(pi/5) + 2)*sqrt(sqrt(30))', None, _RG, 'soundness bug (fixed): a merge made sqrt(2) = tan(pi/5)^2, and the value -2.42'),
+    ('rg.root_behind_tan_c', "regression", 'zero', 'sqrt((tan(pi/5) + 2)*sqrt(30)) - sqrt(tan(pi/5) + 2)*sqrt(sqrt(30))', None, _RG, 'complex field version'),
+    ('rg.root_behind_cosh_r', "regression", 'zero', 'sqrt(cosh(cos(7*pi/13)/2)*sqrt(30)) - sqrt(cosh(cos(7*pi/13)/2))*sqrt(sqrt(30))', None, _RG, 'soundness bug (fixed), as found by random testing'),
+    ('rg.atan_cyclo120', "regression", 'zero', 'atan((cos(2*pi/31) + sqrt(2)/2)) + atan(log(14/3)) - atan(((cos(2*pi/31) + sqrt(2)/2) + log(14/3))/(1 - (cos(2*pi/31) + sqrt(2)/2)*log(14/3))) - pi', None, _RG, 'was minutes: nested inversion of a denominator with a logarithm over a cyclotomic field of degree 120'),
+    ('rg.atan_pi', "regression", 'zero', 'atan((sin(58*pi/35)*atan(-3))) + atan(pi) - atan(((sin(58*pi/35)*atan(-3)) + pi)/(1 - (sin(58*pi/35)*atan(-3))*pi)) - pi', None, _RG, 'was 13 s and unable: pi^95 from a rationalized denominator'),
+    ('rg.tiny_beside_zero', "regression", 'nonzero', 'sqrt((4 + sin(53*pi/21))*(4 - sin(3*pi/38))) - sqrt(4 + sin(53*pi/21))*sqrt(4 - sin(3*pi/38)) + exp(-264)', None, _RG, 'was minutes: e^-264 beside a zero algebraic part, an inversion in degree 3456 before 400 bits'),
+    ('rg.atan_exp_sixth', "regression", 'zero', 'atan(((exp(-2) - I)*(6**(1/6) + sqrt(30)))) + atan(1) - atan((((exp(-2) - I)*(6**(1/6) + sqrt(30))) + 1)/(1 - ((exp(-2) - I)*(6**(1/6) + sqrt(30)))*1)) - pi', None, _RG, 'was undecided: the verification raised the product to the 4th power (2 pi i * 3/4); now the relation divided by 4, P = -i'),
+    ('rg.atan_atan', "regression", 'zero', 'atan(atan(-1/3)) + atan((sqrt(2) + 1)) - atan((atan(-1/3) + (sqrt(2) + 1))/(1 - atan(-1/3)*(sqrt(2) + 1)))', None, _RG, 'was undecided: the verification raised the product to the 8th power, over the cost limit (2 pi i * 3/8); now P^2 = i'),
+    ('rg.tan_rational_r', "regression", 'zero', 'tan(3/2 + 100) - (tan(3/2) + tan(100))/(1 - tan(3/2)*tan(100))', None, _RG, '3*100 = 200*3/2: was minutes, a cubic modulus with coefficients of degree 400 instead of the tangent basis'),
+    ('rg.tan_rational_c', "regression", 'zero', 'tan(3/2 + 100) - (tan(3/2) + tan(100))/(1 - tan(3/2)*tan(100))', None, _RG, 'complex field version'),
+    ('rg.cos_double_6_r', "regression", 'zero', '2*(2*(2*(2*(2*(2*(cos(1))**2 - 1)**2 - 1)**2 - 1)**2 - 1)**2 - 1)**2 - 1 - cos(64)', None, _RG, 'cos(2^k) by double angles, k = 6: dense in tan(1/2) in the real fields'),
+    ('rg.cos_double_10_r', "regression", 'zero', '2*(2*(2*(2*(2*(2*(2*(2*(2*(2*(cos(1))**2 - 1)**2 - 1)**2 - 1)**2 - 1)**2 - 1)**2 - 1)**2 - 1)**2 - 1)**2 - 1)**2 - 1 - cos(1024)', None, _RG, 'was undecided (angular coefficient 1024 above the limit 1000); powers of points by binary powering, limit 2048'),
+    ('rg.cos_double_12_r', "regression", 'zero', '2*(2*(2*(2*(2*(2*(2*(2*(2*(2*(2*(2*(cos(1))**2 - 1)**2 - 1)**2 - 1)**2 - 1)**2 - 1)**2 - 1)**2 - 1)**2 - 1)**2 - 1)**2 - 1)**2 - 1)**2 - 1 - cos(4096)', None, _RG, 'undecided: coefficient 4096 above the limit 2048 (a minute without it: the tangent form is dense; Calcium, with exp(i), takes milliseconds)'),
+    ('rg.cos_double_20_c', "regression", 'zero', '2*(2*(2*(2*(2*(2*(2*(2*(2*(2*(2*(2*(2*(2*(2*(2*(2*(2*(2*(2*(cos(1))**2 - 1)**2 - 1)**2 - 1)**2 - 1)**2 - 1)**2 - 1)**2 - 1)**2 - 1)**2 - 1)**2 - 1)**2 - 1)**2 - 1)**2 - 1)**2 - 1)**2 - 1)**2 - 1)**2 - 1)**2 - 1)**2 - 1)**2 - 1 - cos(1048576)', None, _RG, 'k = 20 in the complex field: powers of exp(i)'),
+    ('rg.sin2atan_r', "regression", 'zero', 'sin(2*atan(cos(17*pi/35))) - 2*sin(atan(cos(17*pi/35)))*cos(atan(cos(17*pi/35)))', None, _RG, 'was unknown: norms of denominators of degree up to 16 (was 8)'),
+    ('rg.tan_sin_r', "regression", 'zero', 'tan(5/7 + sin(1/8)) - (tan(5/7) + tan(sin(1/8)))/(1 - tan(5/7)*tan(sin(1/8)))', None, _RG, 'was a timeout: 5/7 and 1/16 commensurable, beside an angle whose argument involves tan(1/16); now an echelon basis of the angles'),
+    ('rg.asin_sin_acos', "regression", 'nonzero', '(asin(sin(acos(atan(-4/3) + cos(30*pi/17)))) - acos(atan(-4/3) + cos(30*pi/17)))*(acos(atan(-4/3) + cos(30*pi/17)) + 3)', None, _RG, 'was a timeout: asin adjoins sqrt(u^2), a reducible step, and its relation search verified with dynamic evaluation; now searches at adjunction verify without the nested zero test'),
+    ('rg.sqrt_descent', "regression", 'zero', 'sqrt(sqrt(sqrt(14) - sqrt(sqrt(10**(1/4))*(log(20)/sqrt(exp(2/3)*(exp(7/30)/45)))) - 1)*((35**(1/4) + sqrt(-atan(31/39)))*sqrt(sqrt(log(22))*10**(1/4))))**2 - sqrt(sqrt(14) - sqrt(sqrt(10**(1/4))*(log(20)/sqrt(exp(2/3)*(exp(7/30)/45)))) - 1)*((35**(1/4) + sqrt(-atan(31/39)))*sqrt(sqrt(log(22))*10**(1/4)))', None, _RG, 'was 125 s: the search for a square root through the quadratic steps of the tower computed norms through five of them before stopping at a step of degree 4'),
+    ('rg.renamed_sign_r', "regression", 'zero', '((pi/(pi - atan(2)))**3)**(1/3) - pi/(pi - atan(2))', None, _RG, 'soundness bug (fixed): claimed nonzero; the cube root, found over the base field and renamed into the flat context, had the denominator -t + pi, and the difference was 0/(-1)'),
+    ('rg.sgn_real_r', "regression", 'zero', 'sign(sin(6*pi/43) - pi - 4/3) + 1', None, _RG, 'was more than a minute: sgn(x) was computed as x/sqrt(x conj(x)), a division in the field of x; now the sign of a real number by its enclosure'),
+    ('rg.sgn_real_c', "regression", 'zero', 'sign(atan(-2) - cos(15*pi/38)) + 1', None, _RG, 'the same in the complex field'),
+    ('rg.floor_integer_r', "regression", 'true', 'Eq(floor((2 + sqrt(3))**4 + (2 - sqrt(3))**4 + sin(2*atan(-4)) - 2*sin(atan(-4))*cos(atan(-4))), 194)', None, _RG, 'was unable: an integer whose enclosure has its midpoint just below it (the candidate floor was one too small)'),
+    ('rg.cmp_small_angle_r', "regression", 'true', 'Gt(cos(2), cos(2) - (1 - cos(1/1000)))', None, _RG, 'the angles 2 and 1/1000 are commensurable: in the real field cos(2) is a rational function of degree 8000 in tan(1/2000) (4 to 8 s); milliseconds in the complex field, and in the real field with exponential forms'),
+    ('rg.tan_atan_gauss', "regression", 'zero', 'tan(atan(tan(cos(2*pi/19)/4) - sqrt(19))) - (tan(cos(2*pi/19)/4) - sqrt(19))', None, _RG, 'was undecided in the complex field: sqrt(19) is written through zeta_19, and a norm of degree 18 was above a limit of 16 (now an estimate of the work)'),
+    ('rg.frac_den_zeta49', "regression", 'zero', '(7*pi/5)/(7*pi/5 - 2*(sin(20*pi/49) - atan(-7/2))) - 2*(sin(20*pi/49) - atan(-7/2))/(7*pi/5 - 2*(sin(20*pi/49) - atan(-7/2))) - 1', None, _RG, 'a/(a - b) - b/(a - b) = 1 with a denominator of degree 42 in a root of unity and 4 in transcendental generators: milliseconds while norms were limited to degree 16 (the fraction is kept), more than a minute with the limit 64, milliseconds with an estimate of the work of the norm in place of the degree'),
+    ('rg.sqrt_square_den_zeta62', "regression", 'zero', 'sqrt((2*log(28/3)/(atan(7) - sin(59*pi/62)))**2) - Abs(2*log(28/3)/(atan(7) - sin(59*pi/62)))', None, _RG, 'did not finish: the square root of x^2 took the inverse of the denominator of x in the nested field, and its comparison with |x| the inverse of a coefficient; now sqrt(N/D) = sqrt(N D)/D, and a numerator linear in a root is tested by a norm and one enclosure'),
+    ('rg.root4_product_zeta67', "regression", 'zero', '((pi - sin(32*pi/67))*5**(1/3))**(1/4) - (pi - sin(32*pi/67))**(1/4)*(5**(1/3))**(1/4)', None, _RG, 'did not finish (3 s with 13 in place of 67): the fourth root of the product is adjoined with a modulus that is not irreducible, and the nested zero test inverted coefficients over Q(pi, zeta_67); now a numerator linear in a root is tested by a norm and one enclosure'),
+    ('rg.conj_sqrt_on_cut', "regression", 'zero', 'conjugate(sqrt(cos(19*pi/26))) + sqrt(cos(19*pi/26))', None, _RG, 'was unable: cos(19 pi/26) is a negative real number written through e^(2 pi i/13), which no enclosure shows to be on the branch cut of the square root; the conjugate now tests the realness of such an argument exactly'),
+    ('rg.frac_den_tan63_r', "regression", 'zero', '1/((sin(50*pi/63) - exp(-1/5))*(sin(50*pi/63) - atan(-6/5))) - (1/(sin(50*pi/63) - exp(-1/5)) - 1/(sin(50*pi/63) - atan(-6/5)))/(exp(-1/5) - atan(-6/5))', None, _RG, 'partial fractions with sin(50 pi/63) a dense polynomial of degree 35 in tan(pi/63): more than a minute when the norm of the product of the denominators (degree 36, two transcendental generators) was attempted; half a second with the work estimate'),
+    ('rg.real_by_conj_map', "regression", 'true', 'Gt(1/(X**2 + X + 1), 0)'.replace('X', '(cos(sqrt(2))*sin(sqrt(3)) + cos(sqrt(3))*sin(log(2)) + cos(log(2))*sin(pi**2) + cos(pi**2)*sin(exp(1)) + cos(exp(1))*sin(sqrt(5)) + cos(sqrt(5))*sin(log(3)) + cos(log(3))*sin(sqrt(7)) + cos(sqrt(7))*sin(sqrt(2)))'), None, _RG, 'took 4 s, the element being computed in 15 ms: the realness of a fraction of 17000 terms in eight exponentials exp(i a), whose conjugates were new generators exp(-i a) in another tower, so that conj(x) = x was decided by merging two towers and finding eight relations; conjugation is now a map of exponents within the tower, and realness a comparison'),
+    ('rg.lgamma_real_disguised', "regression", 'zero', 'im(loggamma(-(cos(3/4) + 2))) + 3*pi', None, _RG, 'was unable: log Gamma is log(Gamma) + 2 pi i k with k read from enclosures, which do not determine it on the cut when the argument is real but written with exp(3*i/4); its realness is now decided exactly'),
+    ('rg.polylog3_real_disguised', "regression", 'zero', 'im(polylog(3, cos(3/4)))', None, _RG, 'was unable: no enclosure, acb_polylog returning [+/- 6e4] at a complex ball around 0.73; the generator of an argument proved real is evaluated at a real ball'),
+    ('rg.conj_elliptic_k_real_disguised', "regression", 'zero', 'conjugate(elliptic_k(cos(3/4) + 2)) - elliptic_k(cos(3/4) + 2) - 2*I*elliptic_k(-1 - cos(3/4))', None, _RG, 'was unable: K at a transcendental argument is a hypergeometric generator, which had no enclosure on its cut at a real point written with exp(3*i/4), and no conjugate on the cut; the jump of 2F1 across the cut is F(z + i0) - F(z - i0) = 2 pi i Gamma(c)/(Gamma(a) Gamma(b) Gamma(c-a-b+1)) (z-1)^(c-a-b) F(c-a, c-b; c-a-b+1; 1-z)'),
+    ('rg.lambertw_pi_half', "regression", 'zero', 'LambertW(-pi/2) - I*pi/2', None, _RG, 'was unknown: the relation 4 w = 2 pi i has a coefficient other than 1 on w, for which e^w is a root of an element of the field; now (z/w)^4 = 1 is tested and the root of unity is read from an enclosure'),
+    ('rg.lambertw_abs_pi_half', "regression", 'zero', 'Abs(LambertW(-pi/2)) - pi/2', None, _RG, 'was unknown: the relation of W_0(-pi/2) = pi*i/2 with pi has the period 2*pi*i, which is in the list of logarithms only if i is in the tower, and a tower with pi and W(-pi/2) alone does not contain i; a value of W which is not real is now adjoined to a tower with i'),
+    ('rg.lambertw_real_disguised', "regression", 'zero', 'LambertW(-(cos(3/4) + 2))*exp(LambertW(-(cos(3/4) + 2))) + cos(3/4) + 2', None, _RG, 'was unable: the argument is real and below -1/e, on the cut of W_0, but is written with exp(3*i/4), so that its enclosure has an imaginary part [+/- eps] and that of W spans the discontinuity; the argument is now proved real, and the generator marked so that its enclosure is computed at a real point'),
+    ('rg.conj_lambertw_cut', "regression", 'zero', 'conjugate(LambertW(-1)) - LambertW(-1, -1)', None, _RG, 'was unable: W_0 is not real below -1/e, where its value is the limit from above; the conjugate, the limit from below, is the branch -1 there (in general W_(-k-1) for W_k on the negative real axis)'),
+    ('rg.conj_elliptic_k_cut', "regression", 'zero', 'conjugate(elliptic_k(3)) + elliptic_k(3) - 2*elliptic_k(1/3)/sqrt(3)', None, _RG, 'was unable: K(m) for m > 1 is on its branch cut, with real part K(1/m)/sqrt(m)'),
+    ('rg.abs_inv_dilog', "regression", 'zero', 'Abs(1/polylog(2, 1/4 + 5*I/3)) - 1/Abs(polylog(2, 1/4 + 5*I/3))', None, _RG, 'took 44 s: the dilogarithm is a polynomial in i and logarithms of Gaussian primes, its inverse has the denominator rationalized, and the absolute value of the inverse was a square root looked for in the field; now |x| = 1/|1/x| when 1/x is a polynomial in the generators'),
+    ('rg.abs_inv_tiny_parts', "regression", 'zero', 'Abs(1/(-gamma(11/6) - atan(1/10**18) + I*exp(-144))) - 1/Abs(-gamma(11/6) - atan(1/10**18) + I*exp(-144))', None, _RG, 'did not finish: 1/|z| has a monomial denominator, a square root whose modulus involves the transcendental generators, and was inverted in the nested field'),
+    ('rg.atan_tan_3001_r', "regression", 'zero', 'atan(tan(3001)) - 3001 + 955*pi', None, _RG, 'was unknown: pi with a coefficient above 1000'),
+    ('rg.atan_tan_huge_r', "regression", 'zero', '(atan(tan(10001)) - 10001 + 3183*pi)*(tan(1) + 1)', None, _RG, 'was unknown: pi with a coefficient above 1000 in an angular relation'),
+    ('rg.lgamma_cut_abs_exp', "regression", 'zero', 'Abs(exp(Z)) - exp(re(Z))'.replace('Z', 'loggamma(-7/3 + I*atan(1/10**19))'), None, _RG, 'was unknown after 20 s: exp(conj(z)) stayed a generator, because log(v) and conj(log(v)) + 2 pi i agree to 64 bits and the near-relation spoiled the true one in the relation search at adjunction (the candidates are now checked at a higher precision, and a row of the Hermite form which fails after another has failed is tried again with that row added or subtracted); and exp(Re z), the exponential of half the sum of two logarithms with conjugate arguments, was a generator too, the product of the arguments being too large for a root, where |exp(z)| is two square roots: exp(c (log w + conj(log w))) is now |w|^(2c)'),
+    ('rg.lgamma_cut_conj_tiny', "regression", 'zero', 'conjugate(conjugate(Z)) - Z'.replace('Z', 'loggamma(-3 + I*exp(-267))'), None, _RG, 'was unable: the argument of the logarithm in conj(z) has exp(2 pi exp(-267)) - 1 in its denominator and no finite enclosure below 400 bits, and its position with respect to the cut was looked for up to 256 bits; the precision limit now depends on the element (2800 bits here, from the degree 7 in exp(-267))'),
+    ('rg.exp_log_inaccurate', "regression", 'zero', 'Abs(exp(Z)) - exp(re(Z))'.replace('Z', 'loggamma(-(Abs(cos(9*pi/10) + 2**(1/4)) + 3/2) - I*atan(1/10**10))'), None, _RG, 'was unknown after 4 s: exp(log(w)) stayed a generator, w being a quotient by a polynomial in eight logarithms whose value is 1e-10, accurate to 30 bits at the 64 bits of the relation search at adjunction; exp of logarithms with integer coefficients is now their product, and the entries of the search are evaluated to its accuracy'),
+    ('rg.abs_exp_history', "regression", 'zero', '0*Abs(Z) + Abs(exp(Z)) - exp(re(Z))'.replace('Z', '(9*LambertW(2/5)/5 + I*(gamma(5/6) + 5))'), None, _RG, 'was unable when |z| had been computed in the field: |exp(z)| was sqrt(exp(z) exp(conj z)), an algebraic generator whose relation to exp(Re z) was not found next to another square root; |m y| = exp(Re u) |y| for an exponential monomial m = exp(u)'),
+    ('rg.sqrt_zero_disguised', "regression", 'zero', 'sqrt((Abs(S)*exp(I*arg(S)) - S)**2)'.replace('S', 'sinh(5*exp(9*pi*I/5))'), None, _RG, 'was unable: the square root of a zero which is not written as zero, whose enclosure contains zero so that no principal root is isolated; the radicand is now tested'),
+    ('rg.dense_trig_tiny', "regression", 'true', 'Gt((cos(1) + cos(sqrt(2)) + cos(log(2)) - 1611317690076/2**40)**24, 0)', None, _RG, 'took 1.2 s: a polynomial of 19649 terms with coefficients of 957 bits and the value 2^-991 went to the exact zero test after enclosures up to 256 bits; the precision tried before an exact method is now 64 bits plus the dynamic range of the terms (1036 bits here)'),
+    ('rg.arg_unity_radius', "regression", 'zero', 'arg(R*exp(-19*pi*I/7)) + 5*pi/7'.replace('R', '(Abs(loggamma(7/2)/(log(21/2)**2 + 1)) + 3/4)'), None, _RG, 'was unknown after 10 s: arg(z) is (log(z) - log(conj(z)))/(2i), and the relation 7 log(z) - 7 log(conj(z)) + 10 pi i = 0 was verified by the 7th power of z/conj(z), which is beyond the cost limit for a z with a denominator; the quotient is now compared with a power of exp(2 pi i/7), a generator of the tower'),
+    ('rg.arg_product_unity21', "regression", 'zero', 'arg(Z*W) - arg(Z) - arg(W)'.replace('Z', 'exp(8*pi*I/21)').replace('W', '(sin(2*pi/50) + sqrt(22) + I*sinh(7/20))'), None, _RG, 'was unknown after 20 s: the relation 21 log(z w) - 21 log(conj(z w)) - 21 log(w) + 21 log(conj(w)) = 16 (2 pi i) asked for 21st powers in a field of degree 80; with the roots of unity of orders 3 and 7 in the tower the first power is tested'),
+    ('rg.polar_many_transcendentals', "regression", 'zero', 'Abs(Z)*exp(I*arg(Z)) - Z'.replace('Z', '(-(cos(3*pi/20) + 1) + I*(log(2) + log(3) + log(5) + log(7) + zeta(3) + E + pi))'), None, _RG, 'did not finish: exp(i arg z) is |z|/conj(z), and the denominator conj(z), twenty terms in seven transcendental generators over Q(zeta_8, zeta_5), was inverted in the nested representation after the norms had declined it; the nested inversion of a denominator with transcendental generators now has the estimate of the norms (d^2 binomial(d D + n, n), here 6e7), and the fraction is kept'),
+    ('rg.log_arg_near_one', "regression", 'nonzero', 'log(1 + atan(1/10**18)**2/(cos(3*pi/20) + 1 + I*atan(1/10**18)))', None, _RG, 'did not finish: the argument w of a logarithm is compared with 1 when the generator is adjoined, w - 1 is 1e-36 and contains zero at 64 bits, and the exact test converted the fraction w - 1 to the nested representation, an inversion of its denominator over nine transcendental generators; enclosures are now tried up to the precision limit of w - 1, and the exact test is that of the numerator'),
+]
+
+# cases evaluated in the real fields (RealField_tca, RealField_ca,
+# RealAlgebraicField_qqbar): the tangent normal form
+REAL_FIELD_CASES = {c[0] for c in CASES if c[0].startswith("rg.") and c[0].endswith("_r")}
+
 
 def _dirichlet_kernel(n):
     s = " + ".join("cos(%d*a)" % k for k in range(1, n + 1))
@@ -2353,10 +2497,10 @@ def _case(t):
     cid, cat, expect, expr, approx, source, note = t[:7]
     return dict(id=cid, category=cat, kind="expr", expect=expect, expr=expr, approx=approx,
                 source=source, note=note, tex=(t[7] if len(t) > 7 else None), func=None, algebraic=None,
-                sympy_func=None)
+                sympy_func=None, real=(cid in REAL_FIELD_CASES))
 
 def all_cases(families=True, big=True):
-    cs = list(CASES) + radical_formula_cases() + number_theory_cases() + (family_cases() if families else []) + (big_cases() if big else [])
+    cs = list(CASES) + generator_cases() + radical_formula_cases() + number_theory_cases() + (family_cases() if families else []) + (big_cases() if big else [])
     cs = [_case(c) for c in cs if big or "BIG:" not in c[3]]
     progs = [p if len(p) > 7 or p[0] not in SYMPY_PROGRAMS else tuple(p) + (SYMPY_PROGRAMS[p[0]],)
              for p in PROGRAMS + radical_programs() + matrix_programs() + benchmark_programs()]
@@ -2370,9 +2514,12 @@ STATUSES = ("ok", "wrong", "undecided", "unable", "error", "timeout", "n/a")
 # engines
 # ---------------------------------------------------------------------------
 
-def _field(name):
+def _field(name, real=False):
     import flint_ctypes as F
-    K = {"tca": F.ComplexField_tca, "ca": F.ComplexField_ca, "qqbar": F.ComplexAlgebraicField_qqbar}[name]()
+    if real:
+        K = {"tca": F.RealField_tca, "ca": F.RealField_ca, "qqbar": F.RealAlgebraicField_qqbar}[name]()
+    else:
+        K = {"tca": F.ComplexField_tca, "ca": F.ComplexField_ca, "qqbar": F.ComplexAlgebraicField_qqbar}[name]()
     # (options of the tower field for comparisons: GR_TOWER_PROFILE_OPTIONS="name=value,...")
     if name == "tca" and os.environ.get("GR_TOWER_PROFILE_OPTIONS"):
         for kv in os.environ["GR_TOWER_PROFILE_OPTIONS"].split(","):
@@ -2418,7 +2565,9 @@ def _run_case(case, engine, R=None):
         if engine == "sympy":
             r = case["sympy_func"]() if case["kind"] == "program" else sympy_check(case)
         else:
-            if R is None:
+            if case.get("real"):
+                R = _field(engine, real=True)
+            elif R is None:
                 R = _field(engine)
             if case["kind"] == "program":
                 r = case["func"](R)
@@ -2498,8 +2647,8 @@ def _worker_shared(cases, engine, conn):
 def run_shared(cases, engines=("tca",), timeout=60.0, verbose=True):
     """run the cases in order in one context per engine (a long session:
     the caches, anchors and towers of the earlier cases are those of the
-    later ones); a case running beyond the timeout stops the sequence
-    (it and the following cases: timeout)"""
+    later ones); a case running beyond the timeout, or crashing, ends the
+    session, and the cases after it continue in a new context"""
     ctx = mp.get_context("fork")
     for c in cases:
         c["results"] = {}
@@ -2510,34 +2659,34 @@ def run_shared(cases, engines=("tca",), timeout=60.0, verbose=True):
         for c in cases:
             if not applicable(c, e):
                 c["results"][e] = dict(status="n/a", time=None, detail="")
-        a, b = ctx.Pipe(duplex=False)
-        p = ctx.Process(target=_worker_shared, args=(todo, e, b))
-        p.start(); b.close()
         k = 0
-        crashed = False
         while k < len(todo):
-            t0 = time.time()
-            if a.poll(timeout):
-                try:
-                    st, dt, det = a.recv()
-                except EOFError:
-                    crashed = True
+            a, b = ctx.Pipe(duplex=False)
+            p = ctx.Process(target=_worker_shared, args=(todo[k:], e, b))
+            p.start(); b.close()
+            crashed = False
+            while k < len(todo):
+                t0 = time.time()
+                if a.poll(timeout):
+                    try:
+                        st, dt, det = a.recv()
+                    except EOFError:
+                        crashed = True
+                        break
+                    todo[k]["results"][e] = dict(status=st, time=dt, detail=det)
+                    k += 1
+                else:
                     break
-                todo[k]["results"][e] = dict(status=st, time=dt, detail=det)
+            if p.is_alive():
+                p.kill()
+            p.join()
+            a.close()
+            if k < len(todo):
+                if crashed:
+                    todo[k]["results"][e] = dict(status="error", time=time.time() - t0, detail="crashed (exit code %s); the session ends here" % p.exitcode)
+                else:
+                    todo[k]["results"][e] = dict(status="timeout", time=timeout, detail="the session ends here")
                 k += 1
-            else:
-                break
-        if p.is_alive():
-            p.kill()
-        p.join()
-        a.close()
-        for c in todo[k:]:
-            if c is not todo[k]:
-                c["results"][e] = dict(status="error", time=None, detail="not run (an earlier case stopped the sequence)")
-            elif crashed:
-                c["results"][e] = dict(status="error", time=time.time() - t0, detail="crashed (exit code %s)" % p.exitcode)
-            else:
-                c["results"][e] = dict(status="timeout", time=timeout, detail="")
     if verbose:
         print("case | " + " | ".join(engines))
         for c in cases:

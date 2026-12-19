@@ -38,7 +38,7 @@ option_info_struct;
 static const option_info_struct option_info[GR_TOWER_OPT_NUM_OPTIONS] =
 {
     {"verbose", 0, 0, 2},
-    {"print_flags", GR_TOWER_PRINT_SYMBOLIC | GR_TOWER_PRINT_DEFS, 0, GR_TOWER_PRINT_NUMERIC | GR_TOWER_PRINT_SYMBOLIC | GR_TOWER_PRINT_DEFS},
+    {"print_flags", GR_TOWER_PRINT_SYMBOLIC | GR_TOWER_PRINT_DEFS, 0, GR_TOWER_PRINT_NUMERIC | GR_TOWER_PRINT_SYMBOLIC | GR_TOWER_PRINT_DEFS | GR_TOWER_PRINT_REDUCED},
     {"print_digits", GR_TOWER_PRINT_DIGITS_DEFAULT, 1, OPT_ANY},
     {"prec_limit", 256, 64, OPT_ANY},
     {"certify_prec_limit", 4096, 64, OPT_ANY},
@@ -53,6 +53,7 @@ static const option_info_struct option_info[GR_TOWER_OPT_NUM_OPTIONS] =
     {"modular_terms_limit", 50000, 0, OPT_ANY},
     {"no_roots_tries", 24, 0, OPT_ANY},
     {"rationalize_limit", 2000, 0, OPT_ANY},
+    {"rationalize_trans_degree_limit", 16, 0, OPT_ANY},
     {"relation_cost_limit", 200000, 0, OPT_ANY},
     {"sqrt_budget", 2000, 0, OPT_ANY},
     {"gauss_sum_limit", 10000, 0, 1000000},
@@ -66,7 +67,7 @@ static const option_info_struct option_info[GR_TOWER_OPT_NUM_OPTIONS] =
     {"realify_order_limit", 480, 1, OPT_ANY},
     {"trig_pi_limit", 240, 1, OPT_ANY},
     {"trig_algebraic_limit", 1000, 1, OPT_ANY},
-    {"trig_form", GR_TOWER_TRIG_EXPONENTIAL, 0, 1},
+    {"trig_form", GR_TOWER_TRIG_EXPONENTIAL, 0, 2},
     {"split_imaginary", 0, 0, 1},
     {"composite_radicals", 0, 0, 1},
     {"cyclotomic_degree_limit", 0, 0, OPT_ANY},
@@ -87,6 +88,10 @@ static const option_info_struct option_info[GR_TOWER_OPT_NUM_OPTIONS] =
     {"power_check_degree_limit", 64, 0, OPT_ANY},
     {"express_rounds", 2, 0, OPT_ANY},
     {"factored_denominators", 0, 0, 1},
+    {"relation_flow", 1, 0, 1},
+    {"log_factor", GR_TOWER_FACTOR_PARTIAL, 0, 3},
+    {"radical_factor", GR_TOWER_FACTOR_PARTIAL, 0, 3},
+    {"exp_split", 0, 0, 1},
     {"unlimited", 0, 0, 1},
 };
 
@@ -96,9 +101,10 @@ FLINT_TLS_PREFIX int _gr_tower_limit_hit = 0;
 const slong gr_tower_default_options[GR_TOWER_OPT_NUM_OPTIONS] =
 {
     0, GR_TOWER_PRINT_SYMBOLIC | GR_TOWER_PRINT_DEFS, GR_TOWER_PRINT_DIGITS_DEFAULT,
-    256, 4096, 65536, 3512, 64, 256, 48, 128, 64, 6, 50000, 24, 2000, 200000, 2000, 10000,
+    256, 4096, 65536, 3512, 64, 256, 48, 128, 64, 6, 50000, 24, 2000, 16, 200000, 2000, 10000,
     100000, 512, 64, 12, 6, 360, 100000, 480, 240, 1000, GR_TOWER_TRIG_EXPONENTIAL, 0, 0, 0,
-    120, 1024, 36, 12, 240, 64, 240, 30, 1048576, 8, 0, 4096, 512, 0, 64, 2, 0, 0,
+    120, 1024, 36, 12, 240, 64, 240, 30, 1048576, 8, 0, 4096, 512, 0, 64, 2, 0, 1,
+    GR_TOWER_FACTOR_PARTIAL, GR_TOWER_FACTOR_PARTIAL, 0, 0,
 };
 
 const char *
@@ -429,6 +435,8 @@ _gr_tower_push_gen(gr_tower_t T, int kind, int status, const char * name, const 
     g->gid = T->next_gid++;
     g->proof_version = 0;
     g->real = 0;
+    g->arg_real = 0;
+    g->conj_kind = GR_TOWER_CONJ_UNKNOWN;
     T->num_gens++;
 
     return g;
@@ -1167,7 +1175,8 @@ gr_tower_adjoin_free(gr_tower_t T, const char * name)
 }
 
 /* Zero test of u - c for a flat element u (c = 0 or 1), using the
-   complete zero test of the nested representation. */
+   complete zero test of the nested representation, applied to the
+   numerator of u - c. */
 static truth_t
 _flat_is_const(const fmpz_mpoly_q_t u, const fmpz_mpoly_ctx_t mctx, slong c, gr_tower_t T)
 {
@@ -1181,6 +1190,41 @@ _flat_is_const(const fmpz_mpoly_q_t u, const fmpz_mpoly_ctx_t mctx, slong c, gr_
     gr_tower_flat_convert(w, u, mctx, &T->flat);
     if (c != 0)
         fmpz_mpoly_q_sub_si(w, w, c, T->flat.mctx);
+
+    /* the usual case, u away from c, is decided by an enclosure of the
+       flat element, at the precisions up to the precision limit of
+       u - c (an argument 1 + 10^-24 of a logarithm is seen at 128
+       bits) */
+    {
+        acb_t z;
+        slong prec, lim = gr_tower_flat_prec_limit(w, &T->flat);
+        int separated = 0;
+
+        acb_init(z);
+        for (prec = GR_TOWER_DEFAULT_PREC; prec < 2 * lim && !separated; prec *= 2)
+        {
+            if (gr_tower_flat_get_acb(z, w, prec, &T->flat) != GR_SUCCESS)
+                break;
+            separated = !acb_contains_zero(z);
+        }
+        acb_clear(z);
+        if (separated)
+        {
+            fmpz_mpoly_q_clear(w, T->flat.mctx);
+            return T_FALSE;
+        }
+    }
+
+    /* u - c = N / D is zero if and only if N is, D being the
+       denominator of an element. The fraction is not converted: the
+       nested representation of N / D is N times the inverse of D in
+       the nested field, an inversion over the transcendental
+       generators when D has algebraic ones, which took most of the
+       time of atan(x) for a large argument (1 - i x) / (1 + i x) and
+       did not finish for the argument of the logarithm in
+       lgamma(-(|psi(1/6) sqrt(17)| + 5/4) + i (sqrt(1000001) - 1000)),
+       where it was reached because the argument is 1 to 64 bits. */
+    fmpz_mpoly_one(fmpz_mpoly_q_denref(w), T->flat.mctx);
 
     top = gr_tower_field(T);
     GR_TMP_INIT(v, top);
@@ -1523,6 +1567,8 @@ gr_tower_set_subset(gr_tower_t res, const gr_tower_t T_, const int * mark)
         ng->enclosure_prec = g->enclosure_prec;
         ng->def_id = g->def_id;
         ng->real = g->real;
+        ng->arg_real = g->arg_real;
+        ng->conj_kind = g->conj_kind;
         if (g->origin != NULL)
             _gr_tower_gen_set_origin(ng, g->origin);
     }

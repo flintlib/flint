@@ -38,8 +38,8 @@ ca_arg(ca_t res, const ca_t x, ca_ctx_t ctx)
         }
         else
         {
+            /* (the argument lies in (-pi, pi]) */
             ca_pi(res, ctx);
-            ca_neg(res, res, ctx);
         }
     }
     else

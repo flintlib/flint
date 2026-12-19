@@ -700,6 +700,14 @@ _gr_acf_cmp(int * res, const acf_t x, const acf_t y, const gr_ctx_t ctx)
     return GR_SUCCESS;
 }
 
+static int _gr_acf_sgn_re(int * res, const acf_t x, const gr_ctx_t ctx) { *res = arf_sgn(acf_realref(x)); return GR_SUCCESS; }
+static int _gr_acf_sgn_im(int * res, const acf_t x, const gr_ctx_t ctx) { *res = arf_sgn(acf_imagref(x)); return GR_SUCCESS; }
+static int _gr_acf_cmp_re(int * res, const acf_t x, const acf_t y, const gr_ctx_t ctx) { *res = arf_cmp(acf_realref(x), acf_realref(y)); return GR_SUCCESS; }
+static int _gr_acf_cmp_im(int * res, const acf_t x, const acf_t y, const gr_ctx_t ctx) { *res = arf_cmp(acf_imagref(x), acf_imagref(y)); return GR_SUCCESS; }
+static int _gr_acf_cmpabs_re(int * res, const acf_t x, const acf_t y, const gr_ctx_t ctx) { *res = arf_cmpabs(acf_realref(x), acf_realref(y)); return GR_SUCCESS; }
+static int _gr_acf_cmpabs_im(int * res, const acf_t x, const acf_t y, const gr_ctx_t ctx) { *res = arf_cmpabs(acf_imagref(x), acf_imagref(y)); return GR_SUCCESS; }
+static truth_t _gr_acf_is_real(const acf_t x, const gr_ctx_t ctx) { return arf_is_zero(acf_imagref(x)) ? T_TRUE : T_FALSE; }
+
 static int
 _gr_acf_cmpabs(int * res, const acf_t x, const acf_t y, const gr_ctx_t ctx)
 {
@@ -1453,6 +1461,13 @@ gr_method_tab_input _acf_methods_input[] =
 */
     {GR_METHOD_CMP,             (gr_funcptr) _gr_acf_cmp},
     {GR_METHOD_CMPABS,          (gr_funcptr) _gr_acf_cmpabs},
+    {GR_METHOD_CMP_RE,          (gr_funcptr) _gr_acf_cmp_re},
+    {GR_METHOD_CMP_IM,          (gr_funcptr) _gr_acf_cmp_im},
+    {GR_METHOD_CMPABS_RE,       (gr_funcptr) _gr_acf_cmpabs_re},
+    {GR_METHOD_CMPABS_IM,       (gr_funcptr) _gr_acf_cmpabs_im},
+    {GR_METHOD_SGN_RE,          (gr_funcptr) _gr_acf_sgn_re},
+    {GR_METHOD_SGN_IM,          (gr_funcptr) _gr_acf_sgn_im},
+    {GR_METHOD_IS_REAL,         (gr_funcptr) _gr_acf_is_real},
 
     {GR_METHOD_I,               (gr_funcptr) _gr_acf_i},
     {GR_METHOD_PI,              (gr_funcptr) _gr_acf_pi},

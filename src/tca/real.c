@@ -502,6 +502,9 @@ _tca_realify(tca_t x, gr_ctx_t ctx)
     ulong nlevel = 1;
     int status = GR_SUCCESS, ok = 1, den_z = 0, too_large = 0;
 
+    if (tca_ctx_get_option(ctx, GR_TOWER_OPT_TRIG_FORM) == GR_TOWER_TRIG_EXPONENTIAL_REAL)
+        return GR_SUCCESS;
+
     _tca_update(x);
     F = x->F;
     T = F->T;

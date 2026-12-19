@@ -887,6 +887,352 @@ _expside(fmpz_mpoly_q_t res, const logside_entry_struct * e, gr_tower_flat_t F)
         gr_tower_flat_convert(res, &T->gens[e->gen].arg.data, T->gens[e->gen].arg.mctx, F);
 }
 
+/* the cost of forming x^|e| as counted by the cost limit of relations:
+   a power of a fraction of monomials is a fraction of monomials (e^{i u}
+   on the log side, with a large coefficient, after an elimination has
+   made exp(260515 i) = exp(i)^260515), otherwise |e| times the size */
+static slong
+_pow_cost(const fmpz_mpoly_q_t x, const fmpz_t e, gr_tower_flat_t F)
+{
+    if (fmpz_mpoly_q_numref(x)->length <= 1 && fmpz_mpoly_q_denref(x)->length <= 1)
+    {
+        /* A power of a monomial is a monomial until it is reduced: an
+           algebraic generator a in it, of degree d, whose modulus has
+           coefficients in other generators (a^2 = N/D for a square root
+           of an element of the field, as the absolute values are) gives
+           a^E = (N/D)^(E/d), of about L^(E/d) terms for a modulus of L
+           terms. (A candidate relation with the coefficient 36 on the
+           logarithm of such a monomial: a^36, of one term, whose
+           reduction asked for 4 GB.) Moduli with integer coefficients
+           (roots of unity, roots of integers) cost nothing. */
+        gr_tower_struct * T = F->T;
+        slong nvars = F->mctx->minfo->nvars, k, cost = 1;
+        ulong * en, * ed;
+        slong * degs;
+
+        if (!fmpz_fits_si(e) || T->length == 0 || fmpz_mpoly_q_numref(x)->length == 0)
+            return 1;
+
+        en = flint_calloc(nvars, sizeof(ulong));
+        ed = flint_calloc(nvars, sizeof(ulong));
+        degs = flint_malloc(sizeof(slong) * nvars);
+        fmpz_mpoly_get_term_exp_ui(en, fmpz_mpoly_q_numref(x), 0, F->mctx);
+        if (fmpz_mpoly_q_denref(x)->length == 1)
+            fmpz_mpoly_get_term_exp_ui(ed, fmpz_mpoly_q_denref(x), 0, F->mctx);
+
+        for (k = 1; k <= T->length && cost < WORD_MAX / 4; k++)
+        {
+            slong v = GR_TOWER_FLAT_VAR(F, k), d = gr_tower_step_degree(T, k), w, steps;
+            const fmpz_mpoly_struct * m;
+            double c;
+            int other = 0;
+
+            if (v >= nvars || en[v] + ed[v] == 0 || d < 1)
+                continue;
+            m = _gr_tower_flat_ideal_elem(F, k);
+            if (m == NULL)
+                continue;
+            fmpz_mpoly_degrees_si(degs, m, F->mctx);
+            for (w = 0; w < nvars; w++)
+                if (w != v && degs[w] > 0)
+                    other = 1;
+            if (!other)
+                continue;
+            steps = (slong) ((double) (en[v] + ed[v]) * (double) FLINT_ABS(fmpz_get_si(e)) / (double) d);
+            for (c = 1.0; steps > 0 && c < (double) (WORD_MAX / 8); steps--)
+                c *= (double) m->length;
+            cost = (c >= (double) (WORD_MAX / 8)) ? WORD_MAX / 4 : FLINT_MIN(WORD_MAX / 4, cost + (slong) c);
+        }
+
+        flint_free(en);
+        flint_free(ed);
+        flint_free(degs);
+        return cost;
+    }
+    slong terms = fmpz_mpoly_q_numref(x)->length + fmpz_mpoly_q_denref(x)->length;
+
+    if (!fmpz_fits_si(e))
+        return WORD_MAX / 4;
+    return FLINT_MIN(WORD_MAX / 4 / terms, FLINT_ABS(fmpz_get_si(e))) * terms;
+}
+
+/* t = t^e for e > 0 when t is a fraction of monomials (binary powering
+   of numerator and denominator, which stay coprime); returns 0 otherwise */
+static int
+_pow_monomial_inplace(fmpz_mpoly_q_t t, ulong e, gr_tower_flat_t F)
+{
+    if (fmpz_mpoly_q_numref(t)->length > 1 || fmpz_mpoly_q_denref(t)->length > 1)
+        return 0;
+    if (!fmpz_mpoly_pow_ui(fmpz_mpoly_q_numref(t), fmpz_mpoly_q_numref(t), e, F->mctx) ||
+        !fmpz_mpoly_pow_ui(fmpz_mpoly_q_denref(t), fmpz_mpoly_q_denref(t), e, F->mctx))
+        return 0;
+    fmpz_mpoly_q_canonicalise(t, F->mctx);
+    return 1;
+}
+
+/* res = res * x^e (e may be negative); returns 0, with res partially
+   multiplied, if the number of terms of res would exceed the cost limit
+   of relations (the products of the verifications are estimated from the
+   sizes of the factors, but the products of dense multivariate fractions
+   can be far larger: (296 + 13 terms)^4 has hundreds of thousands) */
+/*
+    N = N * num(x)^e, D = D * den(x)^e for e > 0 (the numerator and the
+    denominator exchanged for e < 0), as polynomials: the product of the
+    verification of a multiplicative relation is tested as N - D, without
+    the gcds of canonical fractions after each multiplication (which
+    dominate for dense multivariate arguments, such as rationalized
+    arguments of logarithms). Returns 0 if N or D would exceed the cost
+    limit of relations.
+*/
+static int
+_mul_pow_split_limited(fmpz_mpoly_t N, fmpz_mpoly_t D, const fmpz_mpoly_q_t x, slong e, gr_tower_flat_t F)
+{
+    const fmpz_mpoly_struct * a = (e >= 0) ? fmpz_mpoly_q_numref(x) : fmpz_mpoly_q_denref(x);
+    const fmpz_mpoly_struct * b = (e >= 0) ? fmpz_mpoly_q_denref(x) : fmpz_mpoly_q_numref(x);
+    ulong k, ue = FLINT_ABS(e);
+    int ok = 1;
+
+    if (ue > 1 && a->length <= 1 && b->length <= 1)
+    {
+        fmpz_mpoly_t t;
+        fmpz_mpoly_init(t, F->mctx);
+        ok = fmpz_mpoly_pow_ui(t, a, ue, F->mctx);
+        if (ok)
+            fmpz_mpoly_mul(N, N, t, F->mctx);
+        ok = ok && fmpz_mpoly_pow_ui(t, b, ue, F->mctx);
+        if (ok)
+            fmpz_mpoly_mul(D, D, t, F->mctx);
+        fmpz_mpoly_clear(t, F->mctx);
+        return ok;
+    }
+
+    for (k = 0; k < ue && ok; k++)
+    {
+        fmpz_mpoly_mul(N, N, a, F->mctx);
+        fmpz_mpoly_mul(D, D, b, F->mctx);
+        ok = GR_TOWER_WITHIN(F->T, N->length + D->length, GR_TOWER_OPT_RELATION_COST_LIMIT);
+    }
+
+    return ok;
+}
+
+/*
+    Roots of unity w_i = exp(2 pi i / n_i) among the generators defined
+    before the generator of index limit, chosen so that for the lcm L of
+    the n_i the exponent e = g2 / gcd(g2, L) is as small as these
+    generators allow: their indices and orders, and L. Returns their
+    number (at most UNITY_MAX; 0 if no generator lowers the exponent).
+*/
+#define UNITY_MAX 8
+
+/* (a bound on the lcm L, so that L and the products formed with it fit
+   in a word) */
+#if FLINT_BITS == 64
+#define UNITY_LCM_MAX (UWORD(1) << 40)
+#else
+#define UNITY_LCM_MAX (UWORD(1) << 20)
+#endif
+
+static slong
+_find_unity(slong * idx, ulong * ord, ulong * L_out, gr_tower_t T, ulong g2, slong limit)
+{
+    slong k, num = 0;
+    ulong L = 1;
+
+    for (k = 1; k <= T->length && num < UNITY_MAX; k++)
+    {
+        const gr_tower_gen_struct * g = GR_TOWER_STEP(T, k - 1);
+
+        if (g->def_kind == GR_TOWER_ROOT_OF_UNITY && g->def_order < limit && g->def_param >= 3)
+        {
+            ulong n = g->def_param, h = n_gcd(L, n);
+
+            /* (the lcm stays a small number) */
+            if (n / h > UNITY_LCM_MAX / L)
+                continue;
+
+            if (n_gcd(g2, L / h * n) > n_gcd(g2, L))
+            {
+                idx[num] = g->def_order;
+                ord[num] = n;
+                num++;
+                L = L / h * n;
+            }
+        }
+    }
+
+    *L_out = L;
+    return num;
+}
+
+/*
+    res = the numerator of a test that P = N/D (D nonzero) is
+    exp(2 pi i rp / g2), rp coprime to g2, which implies P^g2 = 1:
+    N - D for g2 = 1; N^e - z D^e with e = g2 / 4 and z = i^rp when 4
+    divides g2 and i is in the tower; N^e + D^e with e = g2 / 2 for even
+    g2; N^g2 - D^g2 otherwise.
+
+    When roots of unity w_i = exp(2 pi i / n_i) are generators defined
+    before the generator of index limit, with L the lcm of the n_i and
+    d = gcd(g2, L), and e = g2 / d is less than the exponent above, the
+    test is N^e - z D^e for z = exp(2 pi i rp / d) = prod_i w_i^(t_i):
+    (P^e)^d = P^g2. The t_i are c_i rp L / d mod n_i, where sum_i c_i
+    (L / n_i) = 1. So a quotient z / conj(z) = exp(2 pi i 2/7) is tested
+    as it stands in a tower with exp(2 pi i / 7), and not by its 7th
+    power.
+
+    Returns 0 if not formed (cost).
+*/
+static int
+_unity_test(fmpz_mpoly_t res, const fmpz_mpoly_t N, const fmpz_mpoly_t D, ulong g2, ulong rp, gr_tower_flat_t F, slong limit)
+{
+    fmpz_mpoly_t Ne, De;
+    fmpz_mpoly_q_t z;
+    ulong e, uord[UNITY_MAX], uL = 1;
+    slong uidx[UNITY_MAX], unum = 0;
+    int ok, use_i = (g2 % 4 == 0 && _find_i(F->T) >= 0);
+
+    e = (g2 == 1) ? 1 : use_i ? g2 / 4 : (g2 % 2 == 0) ? g2 / 2 : g2;
+
+    if (e > 1)
+    {
+        unum = _find_unity(uidx, uord, &uL, F->T, g2, limit);
+        if (unum > 0 && g2 / n_gcd(g2, uL) < e)
+            e = g2 / n_gcd(g2, uL);
+        else
+            unum = 0;
+    }
+
+    fmpz_mpoly_init(Ne, F->mctx);
+    fmpz_mpoly_init(De, F->mctx);
+    fmpz_mpoly_q_init(z, F->mctx);
+
+    ok = fmpz_mpoly_pow_ui(Ne, N, e, F->mctx) && fmpz_mpoly_pow_ui(De, D, e, F->mctx) &&
+         GR_TOWER_WITHIN(F->T, Ne->length + De->length, GR_TOWER_OPT_RELATION_COST_LIMIT);
+
+    if (ok)
+    {
+        if (unum > 0)
+        {
+            /* z = exp(2 pi i S / L), S = rp L / d, as prod_i w_i^(t_i) */
+            fmpz_t g, gn, u, v, a, S, t;
+            fmpz c[UNITY_MAX];
+            fmpz_mpoly_t w;
+            slong i, j;
+
+            fmpz_init(g); fmpz_init(gn); fmpz_init(u); fmpz_init(v);
+            fmpz_init(a); fmpz_init(S); fmpz_init(t);
+            fmpz_mpoly_init(w, F->mctx);
+            for (i = 0; i < unum; i++)
+                fmpz_init(c + i);
+
+            /* sum_i c_i (L / n_i) = 1, the c_i modulo n_i */
+            for (i = 0; i < unum; i++)
+            {
+                fmpz_set_ui(a, uL / uord[i]);
+                fmpz_xgcd(gn, u, v, g, a);
+                for (j = 0; j < i; j++)
+                {
+                    fmpz_mul(c + j, c + j, u);
+                    fmpz_mod_ui(c + j, c + j, uord[j]);
+                }
+                fmpz_mod_ui(c + i, v, uord[i]);
+                fmpz_swap(g, gn);
+            }
+            FLINT_ASSERT(fmpz_is_one(g));
+
+            fmpz_set_ui(S, uL / n_gcd(g2, uL));
+            fmpz_mul_ui(S, S, rp);
+
+            fmpz_mpoly_q_one(z, F->mctx);
+            fmpz_zero(gn);
+            for (i = 0; i < unum; i++)
+            {
+                fmpz_mul(t, c + i, S);
+                fmpz_mod_ui(t, t, uord[i]);
+                fmpz_addmul_ui(gn, t, uL / uord[i]);
+                if (!fmpz_is_zero(t))
+                {
+                    fmpz_mpoly_gen(w, GR_TOWER_FLAT_VAR_D(F, uidx[i]), F->mctx);
+                    fmpz_mpoly_pow_fmpz(w, w, t, F->mctx);
+                    fmpz_mpoly_mul(fmpz_mpoly_q_numref(z), fmpz_mpoly_q_numref(z), w, F->mctx);
+                }
+            }
+            GR_MUST_SUCCEED(gr_tower_flat_reduce(z, F));
+
+            /* (the soundness of the test rests on z being this root of
+               unity: sum_i t_i / n_i = S / L modulo 1) */
+            fmpz_sub(gn, gn, S);
+            if (!fmpz_divisible_ui(gn, uL))
+                ok = 0;
+
+            fmpz_clear(g); fmpz_clear(gn); fmpz_clear(u); fmpz_clear(v);
+            fmpz_clear(a); fmpz_clear(S); fmpz_clear(t);
+            fmpz_mpoly_clear(w, F->mctx);
+            for (i = 0; i < unum; i++)
+                fmpz_clear(c + i);
+        }
+        else if (use_i)
+        {
+            _flat_i(z, F, _find_i(F->T));
+            if (rp % 4 == 3)
+                fmpz_mpoly_q_neg(z, z, F->mctx);
+        }
+        else
+            fmpz_mpoly_q_set_si(z, (g2 % 2 == 0 && g2 > 1) ? -1 : 1, F->mctx);
+
+        /* den(z) N^e - num(z) D^e */
+        fmpz_mpoly_mul(De, De, fmpz_mpoly_q_numref(z), F->mctx);
+        fmpz_mpoly_mul(res, Ne, fmpz_mpoly_q_denref(z), F->mctx);
+        fmpz_mpoly_sub(res, res, De, F->mctx);
+    }
+
+    fmpz_mpoly_clear(Ne, F->mctx);
+    fmpz_mpoly_clear(De, F->mctx);
+    fmpz_mpoly_q_clear(z, F->mctx);
+    return ok;
+}
+
+static int
+_mul_pow_si_limited(fmpz_mpoly_q_t res, const fmpz_mpoly_q_t x, slong e, gr_tower_flat_t F)
+{
+    fmpz_mpoly_q_t t;
+    slong i;
+    int ok = 1;
+
+    if (e == 0)
+        return 1;
+
+    fmpz_mpoly_q_init(t, F->mctx);
+    if (e < 0)
+    {
+        fmpz_mpoly_q_inv(t, x, F->mctx);
+        (void) gr_tower_flat_rationalize(t, F);
+        e = -e;
+    }
+    else
+        fmpz_mpoly_q_set(t, x, F->mctx);
+
+    if (e > 1 && _pow_monomial_inplace(t, e, F))
+    {
+        fmpz_mpoly_q_mul(res, res, t, F->mctx);
+        ok = GR_TOWER_WITHIN(F->T, fmpz_mpoly_q_numref(res)->length + fmpz_mpoly_q_denref(res)->length,
+                             GR_TOWER_OPT_RELATION_COST_LIMIT);
+    }
+    else
+    {
+        for (i = 0; i < e && ok; i++)
+        {
+            fmpz_mpoly_q_mul(res, res, t, F->mctx);
+            ok = GR_TOWER_WITHIN(F->T, fmpz_mpoly_q_numref(res)->length + fmpz_mpoly_q_denref(res)->length,
+                                 GR_TOWER_OPT_RELATION_COST_LIMIT);
+        }
+    }
+
+    fmpz_mpoly_q_clear(t, F->mctx);
+    return ok;
+}
+
 /* res = res * x^e (e may be negative) */
 static void
 _mul_pow_si(fmpz_mpoly_q_t res, const fmpz_mpoly_q_t x, slong e, gr_tower_flat_t F)
@@ -910,8 +1256,11 @@ _mul_pow_si(fmpz_mpoly_q_t res, const fmpz_mpoly_q_t x, slong e, gr_tower_flat_t
     else
         fmpz_mpoly_q_set(t, x, F->mctx);
 
-    for (i = 0; i < e; i++)
+    if (e > 1 && _pow_monomial_inplace(t, e, F))
         fmpz_mpoly_q_mul(res, res, t, F->mctx);
+    else
+        for (i = 0; i < e; i++)
+            fmpz_mpoly_q_mul(res, res, t, F->mctx);
 
     fmpz_mpoly_q_clear(t, F->mctx);
 }
@@ -1033,8 +1382,9 @@ _relation_kind(const fmpz * c, const logside_entry_struct * L, slong n, gr_tower
         return 4;
     if (T->gens[L[jt].gen].kind == GR_TOWER_LOG || T->gens[L[jt].gen].kind == GR_TOWER_ATAN)
         return 0;
+    /* (W: a substitution w = w* for any coefficient, _lambertw_verify) */
     if (T->gens[L[jt].gen].kind == GR_TOWER_LAMBERTW)
-        return fmpz_is_pm1(c + jt) ? 0 : 4;
+        return 0;
     if (fmpz_is_pm1(c + jt))
         return 1;
     if (T->gens[L[jt].gen].kind == GR_TOWER_TAN)
@@ -1169,6 +1519,121 @@ _filtered_hnf_by_level(fmpz_mat_t rows, fmpz_mat_t cands, slong num_cands, slong
     num_rows = _hnf_by_level(rows, win, L, n, T);
     fmpz_mat_window_clear(win);
     return num_rows;
+}
+
+/*
+    The candidates found by the lattice reduction at prec bits are
+    evaluated at four times that precision before any of them is
+    verified exactly, and those which are numerically nonzero are
+    removed (the kept ones are the first rows of cands; their number is
+    returned). A near-relation is an integer relation as far as the
+    lattice reduction can tell: log(w) and conj(log(w)) + 2 pi i agree
+    to 64 bits for w at distance 10^-19 from the negative real axis, and
+    the Hermite form by level then mixes this row with the true relation
+    exp(u) = w of the same entries, so that neither of the rows it
+    returns holds and the true relation is never tried (the exponential
+    of the conjugate of log Gamma(-7/3 + 10^-19 i) stayed a generator).
+    An exact refutation of a near-relation is also far more expensive
+    than these enclosures. Several candidates which pass are evaluated
+    once more, at sixteen times the precision (a perturbation exp(-267)
+    in place of 10^-19). Entries which cannot be evaluated keep their
+    rows.
+*/
+/*
+    The log-side values, accurate to prec bits where a working precision
+    of at most eight times prec achieves it: the lattice reduction works
+    at the accuracy of the least accurate entry, and an entry computed
+    with cancellation (the logarithm of a quotient by a polynomial in
+    eight logarithms whose value is 10^-10 has 30 accurate bits at a
+    working precision of 64) leaves no relation visible among a dozen
+    numbers, not even exp(u) = w for the entry u = log(w) itself.
+    Entries which cannot be evaluated are indeterminate.
+*/
+static void
+_logside_values(acb_ptr vals, const logside_entry_struct * L, slong n, slong prec, gr_tower_flat_t F)
+{
+    slong i, wp = prec, iter;
+
+    for (iter = 0; iter < 3; iter++)
+    {
+        slong worst = WORD_MAX;
+
+        for (i = 0; i < n; i++)
+        {
+            /* (entries which are accurate are not computed again) */
+            if (iter > 0 && (!acb_is_finite(vals + i) || acb_is_zero(vals + i) || acb_rel_accuracy_bits(vals + i) >= prec - 8))
+                continue;
+            if (gr_tower_flat_get_acb(vals + i, &L[i].val, wp, F) != GR_SUCCESS)
+                acb_indeterminate(vals + i);
+            else if (acb_is_finite(vals + i) && !acb_is_zero(vals + i))
+                worst = FLINT_MIN(worst, acb_rel_accuracy_bits(vals + i));
+        }
+
+        if (worst >= prec - 8 || wp >= 8 * prec)
+            break;
+        wp = FLINT_MIN(8 * prec, wp + (prec - FLINT_MAX(worst, 0)) + 16);
+    }
+}
+
+static slong
+_recheck_candidates_at(fmpz_mat_t cands, slong num_cands, const logside_entry_struct * L, slong n, slong wp, gr_tower_flat_t F)
+{
+    slong i, j, kept = 0;
+    acb_ptr v;
+    char * have;
+    acb_t s, t;
+
+    v = _acb_vec_init(n);
+    have = flint_calloc(n, 1);   /* 0: not computed, 1: computed, 2: failed */
+    acb_init(s);
+    acb_init(t);
+
+    for (i = 0; i < num_cands; i++)
+    {
+        int keep = 1, ok = 1;
+
+        acb_zero(s);
+        for (j = 0; j < n && ok; j++)
+        {
+            if (fmpz_is_zero(fmpz_mat_entry(cands, i, j)))
+                continue;
+            if (have[j] == 0)
+                have[j] = (gr_tower_flat_get_acb(v + j, &L[j].val, wp, F) == GR_SUCCESS && acb_is_finite(v + j)) ? 1 : 2;
+            if (have[j] == 2)
+                ok = 0;
+            else
+            {
+                acb_mul_fmpz(t, v + j, fmpz_mat_entry(cands, i, j), wp);
+                acb_add(s, s, t, wp);
+            }
+        }
+        if (ok && !acb_contains_zero(s))
+            keep = 0;
+
+        if (keep)
+        {
+            if (kept != i)
+                fmpz_mat_swap_rows(cands, NULL, kept, i);
+            kept++;
+        }
+    }
+
+    acb_clear(s);
+    acb_clear(t);
+    flint_free(have);
+    _acb_vec_clear(v, n);
+    return kept;
+}
+
+static slong
+_recheck_candidates(fmpz_mat_t cands, slong num_cands, const logside_entry_struct * L, slong n, slong prec, gr_tower_flat_t F)
+{
+    if (num_cands > 0)
+        num_cands = _recheck_candidates_at(cands, num_cands, L, n, 4 * prec, F);
+    /* (several candidates: a near-relation among them spoils the others) */
+    if (num_cands > 1)
+        num_cands = _recheck_candidates_at(cands, num_cands, L, n, 16 * prec, F);
+    return num_cands;
 }
 
 /* -------------------------------------------------------------------- */
@@ -2129,13 +2594,25 @@ _lambertw_unique_root(const acb_t D, const acb_t z, slong prec)
 }
 
 /*
-    A relation c_g w + sum_{j != g} c_j l_j = 0 with w = W_k(z) on top
-    (c_g = +- 1): the candidate w* = -(sum_{j != g} c_j l_j) / c_g lies in
-    the tower below w. It is a solution of w e^w = z when
-    z = w* prod_{j != g} (e^{l_j})^(-c_j / c_g), which is decided exactly;
-    it is the value of the generator (the branch) when a ball containing
-    both enclosures contains a unique solution.
+    A relation c_g w + sum_{j != g} c_j l_j = 0 with w = W_k(z) on top:
+    the candidate w* = -(sum_{j != g} c_j l_j) / c_g lies in the tower
+    below w. It is a solution of w e^w = z when
+    z = w* prod_{j != g} (e^{l_j})^(-c_j / c_g), and it is the value of
+    the generator (the branch) when a ball containing both enclosures
+    contains a unique solution.
+
+    For c_g = +- 1 the product is in the tower and the equation is
+    decided exactly. Otherwise e^{w*} is a root of an element of the
+    tower, and need not be in it. With n = |c_g|,
+
+        (z / w*)^n = prod_{j != g} (e^{l_j})^(-c_j sgn(c_g))
+
+    is decided exactly; it says that e^{w*} = zeta z / w* for an n-th
+    root of unity zeta, and zeta = 1 when an enclosure of e^{w*} w* / z
+    contains no other n-th root of unity (W_0(-pi/2) = pi i/2, from
+    4 w = 2 pi i: z^4 = w*^4, and e^{w*} w* / z = 1).
 */
+#define LAMBERTW_RELATION_ORDER 64
 static int
 _lambertw_verify(const fmpz * c, slong jt, const fmpz_mpoly_q_t relation, const logside_entry_struct * L, slong n,
     gr_tower_flat_t F, slong top, slong depth)
@@ -2143,18 +2620,24 @@ _lambertw_verify(const fmpz * c, slong jt, const fmpz_mpoly_q_t relation, const 
     gr_tower_struct * T = F->T;
     gr_tower_gen_struct * g = T->gens + L[jt].gen;
     fmpz_mpoly_q_t wstar, prod, t, z;
-    slong j, cg = fmpz_get_si(c + jt), cost = 0;
+    slong j, cg, ng, sg, cost = 0;
     int ok;
+
+    if (!fmpz_fits_si(c + jt) || FLINT_ABS(fmpz_get_si(c + jt)) > LAMBERTW_RELATION_ORDER)
+        return 0;
+    cg = fmpz_get_si(c + jt);
+    ng = FLINT_ABS(cg);
+    sg = (cg > 0) ? 1 : -1;
 
     for (j = 0; j < n; j++)
     {
         if (j != jt && !fmpz_is_zero(c + j))
         {
-            slong terms;
+            if (!fmpz_fits_si(c + j))
+                return 0;
             fmpz_mpoly_q_init(t, F->mctx);
             _expside(t, L + j, F);
-            terms = fmpz_mpoly_q_numref(t)->length + fmpz_mpoly_q_denref(t)->length;
-            cost += FLINT_ABS(fmpz_get_si(c + j)) * terms;
+            cost = FLINT_MIN(cost + _pow_cost(t, c + j, F), WORD_MAX / 2);
             fmpz_mpoly_q_clear(t, F->mctx);
         }
     }
@@ -2171,21 +2654,29 @@ _lambertw_verify(const fmpz * c, slong jt, const fmpz_mpoly_q_t relation, const 
     fmpz_mpoly_q_sub(wstar, relation, t, F->mctx);
     fmpz_mpoly_q_div_si(wstar, wstar, -cg, F->mctx);
 
-    /* w* e^{w*} - z */
+    /* w*^n prod (e^{l_j})^(-c_j sgn(c_g)) - z^n (n = 1: w* e^{w*} - z) */
     fmpz_mpoly_q_one(prod, F->mctx);
-    for (j = 0; j < n; j++)
+    ok = 1;
+    for (j = 0; j < n && ok; j++)
     {
         if (j != jt && !fmpz_is_zero(c + j))
         {
             _expside(t, L + j, F);
-            _mul_pow_si(prod, t, -fmpz_get_si(c + j) * cg, F);
+            ok = _mul_pow_si_limited(prod, t, -fmpz_get_si(c + j) * sg, F);
         }
     }
-    fmpz_mpoly_q_mul(prod, prod, wstar, F->mctx);
     gr_tower_flat_convert(z, &g->arg.data, g->arg.mctx, F);
-    fmpz_mpoly_q_sub(prod, prod, z, F->mctx);
+    if (ok)
+        ok = _mul_pow_si_limited(prod, wstar, ng, F);
+    if (ok)
+    {
+        fmpz_mpoly_q_one(t, F->mctx);
+        ok = _mul_pow_si_limited(t, z, ng, F);
+        fmpz_mpoly_q_sub(prod, prod, t, F->mctx);
+    }
 
-    ok = (_gr_tower_decide_zero_flat(prod, F, top, depth + 1) == T_TRUE);
+    if (ok)
+        ok = (_gr_tower_decide_zero_flat(prod, F, top, depth + 1) == T_TRUE);
 
     if (ok)
     {
@@ -2212,6 +2703,39 @@ _lambertw_verify(const fmpz * c, slong jt, const fmpz_mpoly_q_t relation, const 
                 break;
             if (!acb_overlaps(a, b))
                 break;
+            if (ng > 1)
+            {
+                /* zeta = e^{w*} w* / z is an n-th root of unity: it is
+                   1 when its enclosure contains no other one (and the
+                   relation is false when it does not contain 1) */
+                acb_t ze, ro;
+                arb_t ang;
+                slong k;
+                int one, other = 0;
+
+                acb_init(ze);
+                acb_init(ro);
+                arb_init(ang);
+                acb_exp(ze, b, prec);
+                acb_mul(ze, ze, b, prec);
+                acb_div(ze, ze, zz, prec);
+                acb_one(ro);
+                one = acb_is_finite(ze) && acb_overlaps(ze, ro);
+                for (k = 1; k < ng && !other; k++)
+                {
+                    arb_set_si(ang, 2 * k);
+                    arb_div_si(ang, ang, ng, prec);
+                    arb_sin_cos_pi(acb_imagref(ro), acb_realref(ro), ang, prec);
+                    other = !acb_is_finite(ze) || acb_overlaps(ze, ro);
+                }
+                acb_clear(ze);
+                acb_clear(ro);
+                arb_clear(ang);
+                if (!one)
+                    break;
+                if (other)
+                    continue;
+            }
             acb_union(D, a, b, prec);
             mag_init(r);
             {
@@ -2266,9 +2790,8 @@ _try_eliminate(const fmpz * c, const logside_entry_struct * L, slong n, gr_tower
     if (g->kind != GR_TOWER_EXP && g->kind != GR_TOWER_LOG && g->kind != GR_TOWER_TAN && g->kind != GR_TOWER_ATAN &&
         g->kind != GR_TOWER_LAMBERTW)
         return 0;
-    /* (W with a coefficient > 1: e^w would be a radical) */
-    if (g->kind == GR_TOWER_LAMBERTW && !fmpz_is_pm1(c + jt))
-        return 0;
+    /* (W with a coefficient other than +-1: e^w is a radical, which
+       _lambertw_verify identifies without adjoining it) */
     /* (tan(u) with a coefficient > 1: a modulus of higher degree over a
        field containing i; not done here) */
     if (g->kind == GR_TOWER_TAN && !fmpz_is_pm1(c + jt))
@@ -2305,16 +2828,55 @@ _try_eliminate(const fmpz * c, const logside_entry_struct * L, slong n, gr_tower
            g = log(u); the branch is pinned down by |relation| < 2 */
         fmpz_mpoly_q_t prod;
         slong cost = 0;
+        fmpz_t gc, q;
+        ulong g2 = 1, rq = 0;
+
+        /* the relation divided by the gcd g of the coefficients of the
+           generators: P = prod e^{l_j c_j / g} must be exp(-2 pi i k / g)
+           (k the coefficient of 2 pi i), a root of unity of order g2 =
+           g / gcd(g, k), which is tested by a power of P of exponent at
+           most g2 (_unity_test; it implies prod e^{l_j c_j} = P^g = 1)
+           rather than by the g-th power of P: with atan(x) + atan(y) -
+           atan((x + y)/(1 - x y)) = 3 pi / 4, g = 8 and P^2 = i */
+        fmpz_init(gc);
+        fmpz_init(q);
+        for (j = 0; j < n; j++)
+            if (L[j].gen >= 0)
+                fmpz_gcd(gc, gc, c + j);
+        if (fmpz_is_zero(gc) || !fmpz_abs_fits_ui(gc))
+            fmpz_one(gc);
+        for (j = 0; j < n; j++)
+        {
+            if (L[j].gen < 0 && !fmpz_is_zero(c + j))
+            {
+                /* exp(-2 pi i k / g) = exp(2 pi i rq / g2) in lowest terms */
+                fmpz_t r, h;
+                fmpz_init(r);
+                fmpz_init(h);
+                fmpz_neg(r, c + j);
+                fmpz_mod(r, r, gc);
+                fmpz_gcd(h, r, gc);
+                if (fmpz_is_zero(r))
+                    g2 = 1;
+                else
+                {
+                    g2 = fmpz_get_ui(gc) / fmpz_get_ui(h);
+                    rq = fmpz_get_ui(r) / fmpz_get_ui(h);
+                }
+                fmpz_clear(r);
+                fmpz_clear(h);
+            }
+        }
 
         /* (the product is not formed when it would be enormous) */
         for (j = 0; j < n; j++)
         {
             if (!fmpz_is_zero(c + j))
             {
-                slong terms;
                 _expside(t, L + j, F);
-                terms = fmpz_mpoly_q_numref(t)->length + fmpz_mpoly_q_denref(t)->length;
-                cost += FLINT_ABS(fmpz_get_si(c + j)) * terms;
+                fmpz_divexact(q, c + j, gc);
+                if (L[j].gen >= 0)
+                    cost = FLINT_MIN(cost + _pow_cost(t, q, F), WORD_MAX / 2);
             }
         }
         if (!GR_TOWER_WITHIN(F->T, cost, GR_TOWER_OPT_RELATION_COST_LIMIT))
@@ -2325,18 +2887,34 @@ _try_eliminate(const fmpz * c, const logside_entry_struct * L, slong n, gr_tower
         }
 
         fmpz_mpoly_q_init(prod, F->mctx);
-        fmpz_mpoly_q_one(prod, F->mctx);
-        for (j = 0; j < n; j++)
+        fmpz_mpoly_one(fmpz_mpoly_q_numref(prod), F->mctx);
+        fmpz_mpoly_one(fmpz_mpoly_q_denref(prod), F->mctx);
+        ok = 1;
+        for (j = 0; j < n && ok; j++)
         {
-            if (!fmpz_is_zero(c + j))
+            if (!fmpz_is_zero(c + j) && L[j].gen >= 0)
             {
                 _expside(t, L + j, F);
-                _mul_pow_si(prod, t, fmpz_get_si(c + j), F);
+                fmpz_divexact(q, c + j, gc);
+                ok = _mul_pow_split_limited(fmpz_mpoly_q_numref(prod), fmpz_mpoly_q_denref(prod), t, fmpz_get_si(q), F);
             }
         }
-        fmpz_mpoly_q_sub_si(prod, prod, 1, F->mctx);
+        /* P = N / D: the test N - D (P = 1, D being a product of nonzero
+           values), or that of a root of unity of order g2 */
+        if (ok)
+        {
+            fmpz_mpoly_t w;
+            fmpz_mpoly_init(w, F->mctx);
+            ok = _unity_test(w, fmpz_mpoly_q_numref(prod), fmpz_mpoly_q_denref(prod), g2, rq, F, top);
+            fmpz_mpoly_swap(fmpz_mpoly_q_numref(prod), w, F->mctx);
+            fmpz_mpoly_one(fmpz_mpoly_q_denref(prod), F->mctx);
+            fmpz_mpoly_clear(w, F->mctx);
+        }
+        fmpz_clear(gc);
+        fmpz_clear(q);
 
-        ok = (_gr_tower_decide_zero_flat(prod, F, top, depth + 1) == T_TRUE);
+        if (ok)
+            ok = (_gr_tower_decide_zero_flat(prod, F, top, depth + 1) == T_TRUE);
 
         /* (the zero test may have changed the tower, and with it the
            context of relation: restart below rather than evaluate it) */
@@ -2756,6 +3334,119 @@ _point_mul_pow(fmpz_mpoly_q_t c, fmpz_mpoly_q_t s, const fmpz_mpoly_q_t a, const
     else
         fmpz_mpoly_q_set(bb, b, F->mctx);
 
+    /* the point of pi (-1, 0), whose powers are signs: the angular
+       relations of atan(tan(N)) have pi with a coefficient near N / pi */
+    if (fmpz_mpoly_q_is_zero(bb, F->mctx) && fmpz_mpoly_q_is_fmpq(a, F->mctx))
+    {
+        fmpq_t r;
+        fmpq_init(r);
+        fmpz_mpoly_q_get_fmpq(r, a, F->mctx);
+        if (fmpz_is_one(fmpq_denref(r)) && fmpz_is_pm1(fmpq_numref(r)))
+        {
+            if (fmpz_is_one(fmpq_numref(r)) == 0 && (FLINT_ABS(e) % 2) == 1)
+            {
+                fmpz_mpoly_q_neg(c, c, F->mctx);
+                fmpz_mpoly_q_neg(s, s, F->mctx);
+            }
+            fmpq_clear(r);
+            goto cleanup;
+        }
+        fmpq_clear(r);
+    }
+
+    /* a large power of a point free of algebraic generators: (a + i bb)
+       = (X + i Y) / Z with polynomials X, Y, Z, and (X + i Y)^|e| by
+       binary powering of the pair, without the gcds of canonical
+       fractions at every one of |e| multiplications (cos(1024) =
+       cos(2^10) against tan(1/2): the point of tan(512) is that of tan(1/2)
+       to the power 1024, a fraction of degree 2048, formed in 0.1 s rather
+       than 2 s; 2^12 took minutes) */
+    if (FLINT_ABS(e) > 2 &&
+        !gr_tower_flat_has_alg_var(fmpz_mpoly_q_numref(a), F) && !gr_tower_flat_has_alg_var(fmpz_mpoly_q_denref(a), F) &&
+        !gr_tower_flat_has_alg_var(fmpz_mpoly_q_numref(bb), F) && !gr_tower_flat_has_alg_var(fmpz_mpoly_q_denref(bb), F))
+    {
+        fmpz_mpoly_t X, Y, Z, RX, RY, u, v, w;
+        ulong ue = FLINT_ABS(e);
+        int first = 1;
+
+        fmpz_mpoly_init(X, F->mctx); fmpz_mpoly_init(Y, F->mctx); fmpz_mpoly_init(Z, F->mctx);
+        fmpz_mpoly_init(RX, F->mctx); fmpz_mpoly_init(RY, F->mctx);
+        fmpz_mpoly_init(u, F->mctx); fmpz_mpoly_init(v, F->mctx); fmpz_mpoly_init(w, F->mctx);
+
+        if (fmpz_mpoly_equal(fmpz_mpoly_q_denref(a), fmpz_mpoly_q_denref(bb), F->mctx))
+        {
+            fmpz_mpoly_set(X, fmpz_mpoly_q_numref(a), F->mctx);
+            fmpz_mpoly_set(Y, fmpz_mpoly_q_numref(bb), F->mctx);
+            fmpz_mpoly_set(Z, fmpz_mpoly_q_denref(a), F->mctx);
+        }
+        else
+        {
+            fmpz_mpoly_mul(X, fmpz_mpoly_q_numref(a), fmpz_mpoly_q_denref(bb), F->mctx);
+            fmpz_mpoly_mul(Y, fmpz_mpoly_q_numref(bb), fmpz_mpoly_q_denref(a), F->mctx);
+            fmpz_mpoly_mul(Z, fmpz_mpoly_q_denref(a), fmpz_mpoly_q_denref(bb), F->mctx);
+        }
+
+        /* (RX + i RY) = (X + i Y)^ue */
+        while (ue > 0)
+        {
+            if (ue & 1)
+            {
+                if (first)
+                {
+                    fmpz_mpoly_set(RX, X, F->mctx);
+                    fmpz_mpoly_set(RY, Y, F->mctx);
+                    first = 0;
+                }
+                else
+                {
+                    /* (RX + i RY)(X + i Y) */
+                    fmpz_mpoly_mul(u, RX, X, F->mctx);
+                    fmpz_mpoly_mul(v, RY, Y, F->mctx);
+                    fmpz_mpoly_mul(w, RX, Y, F->mctx);
+                    fmpz_mpoly_mul(RY, RY, X, F->mctx);
+                    fmpz_mpoly_add(RY, RY, w, F->mctx);
+                    fmpz_mpoly_sub(RX, u, v, F->mctx);
+                }
+            }
+            ue >>= 1;
+            if (ue > 0)
+            {
+                /* (X + i Y)^2 = (X^2 - Y^2) + 2 i X Y */
+                fmpz_mpoly_mul(u, X, X, F->mctx);
+                fmpz_mpoly_mul(v, Y, Y, F->mctx);
+                fmpz_mpoly_mul(Y, X, Y, F->mctx);
+                fmpz_mpoly_scalar_mul_si(Y, Y, 2, F->mctx);
+                fmpz_mpoly_sub(X, u, v, F->mctx);
+            }
+        }
+        (void) fmpz_mpoly_pow_ui(Z, Z, FLINT_ABS(e), F->mctx);
+
+        /* t1 + i t2 = (RX + i RY) / Z, then (c, s) times it */
+        fmpz_mpoly_swap(fmpz_mpoly_q_numref(t1), RX, F->mctx);
+        fmpz_mpoly_set(fmpz_mpoly_q_denref(t1), Z, F->mctx);
+        fmpz_mpoly_q_canonicalise(t1, F->mctx);
+        fmpz_mpoly_swap(fmpz_mpoly_q_numref(t2), RY, F->mctx);
+        fmpz_mpoly_swap(fmpz_mpoly_q_denref(t2), Z, F->mctx);
+        fmpz_mpoly_q_canonicalise(t2, F->mctx);
+
+        fmpz_mpoly_clear(X, F->mctx); fmpz_mpoly_clear(Y, F->mctx); fmpz_mpoly_clear(Z, F->mctx);
+        fmpz_mpoly_clear(RX, F->mctx); fmpz_mpoly_clear(RY, F->mctx);
+        fmpz_mpoly_clear(u, F->mctx); fmpz_mpoly_clear(v, F->mctx); fmpz_mpoly_clear(w, F->mctx);
+
+        fmpz_mpoly_q_swap(bb, t2, F->mctx);
+        /* (c + i s)(t1 + i bb) */
+        fmpz_mpoly_q_mul(t2, s, bb, F->mctx);
+        fmpz_mpoly_q_mul(t3, c, t1, F->mctx);
+        fmpz_mpoly_q_sub(t3, t3, t2, F->mctx);
+        fmpz_mpoly_q_mul(t2, c, bb, F->mctx);
+        fmpz_mpoly_q_mul(s, s, t1, F->mctx);
+        fmpz_mpoly_q_add(s, s, t2, F->mctx);
+        fmpz_mpoly_q_swap(c, t3, F->mctx);
+        (void) gr_tower_flat_reduce(c, F);
+        (void) gr_tower_flat_reduce(s, F);
+        goto cleanup;
+    }
+
     for (k = 0; k < FLINT_ABS(e); k++)
     {
         /* (c + i s)(a + i bb) = (c a - s bb) + i (c bb + s a) */
@@ -2769,6 +3460,8 @@ _point_mul_pow(fmpz_mpoly_q_t c, fmpz_mpoly_q_t s, const fmpz_mpoly_q_t a, const
         (void) gr_tower_flat_reduce(c, F);
         (void) gr_tower_flat_reduce(s, F);
     }
+
+cleanup:
 
     fmpz_mpoly_q_clear(bb, F->mctx);
     fmpz_mpoly_q_clear(t1, F->mctx);
@@ -2824,7 +3517,252 @@ _tan_multiple_poly(fmpz_mpoly_q_struct * p, const fmpz_mpoly_q_t C, const fmpz_m
     unit circle), so that the tower degree does not grow (rather than
     tan(u_g) becoming a root of a polynomial of degree 2 |c_g| with
     extraneous roots). Returns 1 if this was done.
+
+    There is no bound on the coefficients: the alternative computes the
+    same powers of the angle points (of degree 2 |c_j|) for its modulus,
+    and then works in an algebraic extension whose modulus has these
+    as coefficients. With tan(3/2) and tan(100), related by
+    3 * 100 = 200 * 3/2, the basis gives rational functions of degrees 6
+    and 400 in tan(1/4), and the addition formula for tan(3/2 + 100) is
+    decided in 0.07 s; the cubic modulus of tan(100) over Q(tan(3/2)),
+    with coefficients of degree 400, did not finish in minutes.
 */
+/*
+    The basis of _basis_tan when the arguments of the tangents involved
+    do not all lie below the first of them (tan(5/7 + u) and tan(u) with
+    u = sin(1/8) = 2 tan(1/16) / (1 + tan(1/16)^2), with the relation
+    7 A_4 = 7 A_3 + 80 A_1 between the angles of t_4 = tan(5/7 + u),
+    t_3 = tan(u), t_1 = tan(1/16): no basis of the lattice can go before
+    t_1). An echelon basis, in which B_r involves only the angles of the
+    entries up to its pivot (the Hermite normal form of the matrix of
+    _basis_tan with its columns reversed): tan(B_r / 2) goes just before
+    the generator of the pivot, below which its argument lies, and when
+    the pivot has coefficient one, B_r is replaced by the angle of the
+    pivot, whose generator stays (A_1 / 7 and A_3 above: one new
+    generator tan(1/112), t_1 of degree 7 in it, t_3 kept, t_4 linear,
+    rather than t_4 a root of a polynomial of degree 7 with coefficients
+    of degree 160). Only tangents (no arctangents) are involved.
+    Returns 1 if done.
+*/
+static int
+_basis_tan_echelon(const fmpz * c, slong jt, const logside_entry_struct * L, slong n, gr_tower_flat_t F)
+{
+    gr_tower_struct * T = F->T;
+    slong k = 0, m, i, r, col, cg;
+    slong * J, * E, * gid_old, * gid_basis;
+    int * reuse;
+    fmpz_mat_t A, Ar, H, U, Bm, Binv, N;
+    fmpz_t den, q;
+    int ok = 1;
+
+    for (i = 0; i < n; i++)
+    {
+        if (!fmpz_is_zero(c + i))
+        {
+            if (L[i].gen < 0 || !fmpz_fits_si(c + i) || T->gens[L[i].gen].kind != GR_TOWER_TAN)
+                return 0;
+            k++;
+        }
+    }
+    if (k < 2)
+        return 0;
+    m = k - 1;
+    cg = fmpz_get_si(c + jt);
+
+    J = flint_malloc(sizeof(slong) * k);
+    E = flint_malloc(sizeof(slong) * m);
+    gid_old = flint_malloc(sizeof(slong) * k);
+    gid_basis = flint_malloc(sizeof(slong) * m);
+    reuse = flint_calloc(m, sizeof(int));
+    for (i = 0, r = 0, col = 0; i < n; i++)
+    {
+        if (!fmpz_is_zero(c + i))
+        {
+            J[r] = i;
+            gid_old[r] = T->gens[L[i].gen].gid;
+            if (i != jt)
+                E[col++] = r;
+            r++;
+        }
+    }
+
+    /* rows: the entries; columns: the entries E other than jt, scaled by
+       c_g (as in _basis_tan), in reverse order */
+    fmpz_mat_init(A, k, m);
+    fmpz_mat_init(Ar, k, m);
+    fmpz_mat_init(H, k, m);
+    fmpz_mat_init(U, k, k);
+    fmpz_mat_init(Bm, m, m);
+    fmpz_mat_init(Binv, m, m);
+    fmpz_mat_init(N, k, m);
+    fmpz_init(den);
+    fmpz_init(q);
+    for (col = 0; col < m; col++)
+    {
+        for (r = 0; r < k; r++)
+        {
+            if (r == E[col])
+                fmpz_set_si(fmpz_mat_entry(A, r, col), cg);
+            else if (J[r] == jt)
+                fmpz_neg(fmpz_mat_entry(A, r, col), c + J[E[col]]);
+        }
+    }
+    for (r = 0; r < k; r++)
+        for (col = 0; col < m; col++)
+            fmpz_set(fmpz_mat_entry(Ar, r, m - 1 - col), fmpz_mat_entry(A, r, col));
+    fmpz_mat_hnf_transform(H, U, Ar);
+
+    /* basis row r (pivot at column m - 1 - r, in the original order),
+       or the pivot's own angle */
+    for (r = 0; r < m && ok; r++)
+    {
+        slong p = m - 1 - r;
+        if (fmpz_is_zero(fmpz_mat_entry(H, r, r)))
+            ok = 0;
+        else if (fmpz_cmp_ui(fmpz_mat_entry(H, r, r), FLINT_ABS(cg)) == 0)
+        {
+            reuse[r] = 1;
+            fmpz_set_si(fmpz_mat_entry(Bm, r, p), cg);
+        }
+        else
+            for (col = 0; col < m; col++)
+                fmpz_set(fmpz_mat_entry(Bm, r, col), fmpz_mat_entry(H, r, m - 1 - col));
+    }
+
+    /* integer coordinates of the entries: N = A Bm^-1 */
+    if (ok && !fmpz_mat_inv(Binv, den, Bm))
+        ok = 0;
+    if (ok)
+    {
+        fmpz_mat_mul(N, A, Binv);
+        for (r = 0; r < k && ok; r++)
+            for (col = 0; col < m && ok; col++)
+            {
+                if (!fmpz_divisible(fmpz_mat_entry(N, r, col), den))
+                    ok = 0;
+                else
+                {
+                    fmpz_divexact(fmpz_mat_entry(N, r, col), fmpz_mat_entry(N, r, col), den);
+                    if (!fmpz_fits_si(fmpz_mat_entry(N, r, col)))
+                        ok = 0;
+                }
+            }
+    }
+
+    /* the new generators tan(B_r / 2), B_r = (1/c_g) sum_col Bm[r][col] A_col,
+       each just before the generator of its pivot */
+    for (r = 0; r < m && ok; r++)
+    {
+        slong p = m - 1 - r;
+        fmpz_mpoly_q_t w, t;
+        fmpz_mpoly_ctx_struct * wm;
+
+        if (reuse[r])
+        {
+            gid_basis[r] = gid_old[E[p]];
+            continue;
+        }
+
+        gr_tower_flat_ensure(F);
+        wm = F->mctx;
+        fmpz_mpoly_q_init(w, wm);
+        fmpz_mpoly_q_init(t, wm);
+        for (col = 0; col <= p; col++)
+        {
+            if (!fmpz_is_zero(fmpz_mat_entry(Bm, r, col)))
+            {
+                const gr_tower_gen_struct * gg = T->gens + gr_tower_gid_order(T, gid_old[E[col]]);
+                gr_tower_flat_convert(t, &gg->arg.data, gg->arg.mctx, F);
+                fmpz_mpoly_q_mul_fmpz(t, t, fmpz_mat_entry(Bm, r, col), wm);
+                fmpz_mpoly_q_add(w, w, t, wm);
+            }
+        }
+        fmpz_mpoly_q_div_si(w, w, cg, wm);
+
+        if (gr_tower_adjoin_tan_flat(T, w, wm, NULL) != GR_SUCCESS)
+            ok = 0;
+        else
+        {
+            gid_basis[r] = T->gens[T->num_gens - 1].gid;
+            _gr_tower_move_gen(T, gr_tower_gid_order(T, gid_basis[r]), gr_tower_gid_order(T, gid_old[E[p]]));
+        }
+        fmpz_mpoly_q_clear(w, wm);
+        fmpz_mpoly_q_clear(t, wm);
+    }
+
+    /* each tangent involved, other than the kept ones: A_i = sum_r N[i][r] B_r */
+    for (i = 0; i < k && ok; i++)
+    {
+        slong d = gr_tower_gid_order(T, gid_old[i]);
+        fmpz_mpoly_q_t pc, ps, a, b, qq, q2, dd;
+        fmpz_mpoly_q_struct mm[2];
+        int kept = 0;
+
+        for (r = 0; r < m; r++)
+            if (reuse[r] && gid_basis[r] == gid_old[i])
+                kept = 1;
+        if (kept || T->gens[d].kind != GR_TOWER_TAN)
+            continue;
+
+        gr_tower_flat_ensure(F);
+        fmpz_mpoly_q_init(pc, F->mctx); fmpz_mpoly_q_init(ps, F->mctx);
+        fmpz_mpoly_q_init(a, F->mctx); fmpz_mpoly_q_init(b, F->mctx);
+        fmpz_mpoly_q_init(qq, F->mctx); fmpz_mpoly_q_init(q2, F->mctx);
+        fmpz_mpoly_q_init(dd, F->mctx);
+        fmpz_mpoly_q_one(pc, F->mctx);
+        fmpz_mpoly_q_zero(ps, F->mctx);
+
+        for (r = 0; r < m; r++)
+        {
+            slong e = fmpz_get_si(fmpz_mat_entry(N, i, r));
+            if (e == 0)
+                continue;
+            /* the point of B_r: (1 - q^2, 2 q) / (1 + q^2), q = tan(B_r / 2) */
+            fmpz_mpoly_q_gen(qq, GR_TOWER_FLAT_VAR_D(F, gr_tower_gid_order(T, gid_basis[r])), F->mctx);
+            fmpz_mpoly_q_mul(q2, qq, qq, F->mctx);
+            fmpz_mpoly_q_add_si(dd, q2, 1, F->mctx);
+            fmpz_mpoly_q_neg(a, q2, F->mctx);
+            fmpz_mpoly_q_add_si(a, a, 1, F->mctx);
+            fmpz_mpoly_q_div(a, a, dd, F->mctx);
+            fmpz_mpoly_q_mul_si(b, qq, 2, F->mctx);
+            fmpz_mpoly_q_div(b, b, dd, F->mctx);
+            _point_mul_pow(pc, ps, a, b, e, F);
+        }
+
+        /* tan(A_i / 2) = sin / (1 + cos) */
+        fmpz_mpoly_q_init(mm + 0, F->mctx);
+        fmpz_mpoly_q_init(mm + 1, F->mctx);
+        fmpz_mpoly_q_add_si(a, pc, 1, F->mctx);
+        fmpz_mpoly_q_div(mm + 0, ps, a, F->mctx);
+        fmpz_mpoly_q_neg(mm + 0, mm + 0, F->mctx);
+        fmpz_mpoly_q_one(mm + 1, F->mctx);
+        ok = _gr_tower_make_algebraic(T, d, mm, 2, F->mctx, GR_TOWER_STATUS_PROVEN);
+        fmpz_mpoly_q_clear(mm + 0, F->mctx);
+        fmpz_mpoly_q_clear(mm + 1, F->mctx);
+
+        fmpz_mpoly_q_clear(pc, F->mctx); fmpz_mpoly_q_clear(ps, F->mctx);
+        fmpz_mpoly_q_clear(a, F->mctx); fmpz_mpoly_q_clear(b, F->mctx);
+        fmpz_mpoly_q_clear(qq, F->mctx); fmpz_mpoly_q_clear(q2, F->mctx);
+        fmpz_mpoly_q_clear(dd, F->mctx);
+    }
+
+    fmpz_mat_clear(A);
+    fmpz_mat_clear(Ar);
+    fmpz_mat_clear(H);
+    fmpz_mat_clear(U);
+    fmpz_mat_clear(Bm);
+    fmpz_mat_clear(Binv);
+    fmpz_mat_clear(N);
+    fmpz_clear(den);
+    fmpz_clear(q);
+    flint_free(J);
+    flint_free(E);
+    flint_free(gid_old);
+    flint_free(gid_basis);
+    flint_free(reuse);
+    return ok;
+}
+
 static int
 _basis_tan(const fmpz * c, slong jt, const logside_entry_struct * L, slong n, gr_tower_flat_t F)
 {
@@ -2839,7 +3777,7 @@ _basis_tan(const fmpz * c, slong jt, const logside_entry_struct * L, slong n, gr
     {
         if (!fmpz_is_zero(c + i))
         {
-            if (L[i].gen < 0 || !fmpz_fits_si(c + i) || FLINT_ABS(fmpz_get_si(c + i)) > 64)
+            if (L[i].gen < 0 || !fmpz_fits_si(c + i))
                 return 0;
             k++;
         }
@@ -2901,7 +3839,7 @@ _basis_tan(const fmpz * c, slong jt, const logside_entry_struct * L, slong n, gr
     if (!ok)
     {
         flint_free(J); flint_free(gid_old); flint_free(gid_new);
-        return 0;
+        return has_atan ? 0 : _basis_tan_echelon(c, jt, L, n, F);
     }
 
     /* coordinates over the other entries E = J \ {jt}, scaled by c_g:
@@ -3115,8 +4053,15 @@ _try_eliminate_angle(const fmpz * c, const logside_entry_struct * L, slong n, gr
     g = T->gens + L[jt].gen;
     if (g->kind != GR_TOWER_TAN && g->kind != GR_TOWER_ATAN)
         return 0;
+    /* (the coefficients of the generators are bounded: the points of
+       large multiples are dense fractions of degree twice the
+       coefficient, cos(2^k) against cos(1) in the real field taking 0.5 s
+       at k = 10, 4 s at 11 and a minute at 12, the exponential form
+       of the complex field being sparse; pi is not bounded, its powers
+       being signs) */
     for (j = 0; j < n; j++)
-        if (!fmpz_fits_si(c + j) || !GR_TOWER_WITHIN_N(FLINT_ABS(fmpz_get_si(c + j)), 1000))
+        if (!fmpz_fits_si(c + j) ||
+            (L[j].gen >= 0 && !GR_TOWER_WITHIN_N(FLINT_ABS(fmpz_get_si(c + j)), 2048)))
             return 0;
 
     cg = fmpz_get_si(c + jt);
@@ -3391,6 +4336,7 @@ _angle_round(gr_tower_flat_t F, slong limit, slong prec, slong depth, const int 
     }
 
     num_cands = _lindep_all(cands, vals, n, prec);
+    num_cands = _recheck_candidates(cands, num_cands, L, n, prec, F);
 
     num_rows = _filtered_hnf_by_level(rows, cands, num_cands, prec, L, n, T);
 
@@ -3476,6 +4422,7 @@ _search_round(gr_tower_flat_t F, slong limit, slong prec, slong depth, const int
     acb_ptr vals;
     fmpz_mat_t cands, rows;
     slong num_cands, num_rows;
+    slong * failed, num_failed = 0, retries = 0;
     int eliminated = 0;
 
     gr_tower_flat_ensure(F);
@@ -3507,13 +4454,13 @@ _search_round(gr_tower_flat_t F, slong limit, slong prec, slong depth, const int
     }
 
     vals = _acb_vec_init(n);
-    for (i = 0; i < n; i++)
-        if (gr_tower_flat_get_acb(vals + i, &L[i].val, prec, F) != GR_SUCCESS)
-            acb_indeterminate(vals + i);
+    _logside_values(vals, L, n, prec, F);
 
     num_cands = _lindep_all(cands, vals, n, prec);
+    num_cands = _recheck_candidates(cands, num_cands, L, n, prec, F);
 
     num_rows = _filtered_hnf_by_level(rows, cands, num_cands, prec, L, n, T);
+    failed = flint_malloc(sizeof(slong) * FLINT_MAX(num_rows, 1));
 
     for (i = 0; i < num_rows && !eliminated; i++)
     {
@@ -3543,8 +4490,47 @@ _search_round(gr_tower_flat_t F, slong limit, slong prec, slong depth, const int
             continue;
         }
         eliminated = _try_eliminate(fmpz_mat_row(rows, i), L, n, F, depth);
+
+        /* A row which was not verified may be a near-relation which the
+           lattice reduction took for a relation (one which holds to
+           more than sixteen times the precision: log(w) and
+           conj(log(w)) + 2 pi i for w at distance exp(-1000) from the
+           negative real axis), and the Hermite form has then reduced
+           the true relations above it by this row: a row which fails
+           after it is tried once more with each such row added back or
+           subtracted (the true relation exp(u) = w is the difference of
+           the two rows in the example). */
+        if (!eliminated)
+        {
+            slong k, cnt, top = _relation_top(&cnt, fmpz_mat_row(rows, i), L, n);
+            fmpz * r = _fmpz_vec_init(n);
+
+            for (k = 0; k < num_failed && !eliminated && retries < 4; k++)
+            {
+                slong cntk, topk = _relation_top(&cntk, fmpz_mat_row(rows, failed[k]), L, n);
+                int sgn;
+                if (topk >= top)
+                    continue;
+                for (sgn = -1; sgn <= 1 && !eliminated; sgn += 2)
+                {
+                    if (sgn < 0)
+                        _fmpz_vec_sub(r, fmpz_mat_row(rows, i), fmpz_mat_row(rows, failed[k]), n);
+                    else
+                        _fmpz_vec_add(r, fmpz_mat_row(rows, i), fmpz_mat_row(rows, failed[k]), n);
+                    if (_relation_kind(r, L, n, T) != 4)
+                    {
+                        retries++;
+                        eliminated = _try_eliminate(r, L, n, F, depth);
+                    }
+                }
+            }
+            _fmpz_vec_clear(r, n);
+            if (!eliminated)
+                failed[num_failed++] = i;
+        }
     }
 
+    flint_free(failed);
     fmpz_mat_clear(rows);
     fmpz_mat_clear(cands);
     _acb_vec_clear(vals, n);
@@ -3559,12 +4545,18 @@ _search_round(gr_tower_flat_t F, slong limit, slong prec, slong depth, const int
     return eliminated;
 }
 
+/* (nonzero while a relation search outside of zero tests runs, at
+   adjunction or merge time: see _gr_tower_decide_zero_flat) */
+static FLINT_TLS_PREFIX int _gr_tower_tls_cheap_search = 0;
+
 int
 _gr_tower_search_relations(gr_tower_flat_t F, slong prec)
 {
     int changed = 0;
+    _gr_tower_tls_cheap_search++;
     while (_search_round(F, F->T->num_gens, prec, 0, NULL))
         changed = 1;
+    _gr_tower_tls_cheap_search--;
     return changed;
 }
 
@@ -3664,7 +4656,20 @@ _gr_tower_decide_zero_flat(const fmpz_mpoly_q_t x_in, gr_tower_flat_t F, slong l
             acb_clear(z);
         }
 
-        /* exact test over the algebraic part (may refine the tower) */
+        /* the searches at adjunction and merge time are cheap: their
+           candidate relations are verified by the reduction and the
+           numerics above, and those which need the nested test (the
+           dynamic evaluation of reducible steps) are left to the zero
+           tests which need them. (asin(sin(acos(u))) for u < 0: sin(acos(u))
+           = sqrt(1 - u^2), and asin adjoins sqrt(1 - (1 - u^2)), with the
+           reducible modulus X^2 - u^2 over a field of degree 64 over
+           Q(log(2 + i), log 5); the relation of the logarithm of asin with
+           that of acos needs its factor X + u, found by an inversion that
+           took minutes, while the question, a nonzero number, is decided
+           numerically) */
+        if (_gr_tower_tls_cheap_search > 0 && depth > 0)
+            break;
+
         code = _gr_tower_flat_nested_zero_code(x, F);
 
         if (code == GR_TOWER_ZERO)

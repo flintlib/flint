@@ -912,6 +912,7 @@ tca_gamma(tca_t res, const tca_t x, gr_ctx_t ctx)
     alg = ALG(ctx);
     status = _tca_view_finish(_gamma(res, x, ctx), res, real, alg, ctx);
     CA_RETRY_END(status == GR_UNABLE)
+    CA_DENSE_RESULT(res);
     _tca_unlock(ctx);
     return status;
 }
@@ -931,6 +932,7 @@ tca_rgamma(tca_t res, const tca_t x, gr_ctx_t ctx)
         status = gr_inv(res, res, ctx);
     status = _tca_view_finish(status, res, real, alg, ctx);
     CA_RETRY_END(status == GR_UNABLE)
+    CA_DENSE_RESULT(res);
     _tca_unlock(ctx);
     return status;
 }
@@ -946,7 +948,7 @@ _lgamma(gr_ptr res, gr_srcptr x, gr_ctx_t ctx)
     gr_ptr g, t;
     acb_t a, b, c;
     slong prec;
-    int status, found = 0;
+    int status, found = 0, arg_real = -1;
     fmpz_t k;
 
     GR_TMP_INIT2(g, t, ctx);
@@ -965,6 +967,28 @@ _lgamma(gr_ptr res, gr_srcptr x, gr_ctx_t ctx)
         status |= tca_get_acb(b, g, prec, ctx);
         if (status != GR_SUCCESS)
             break;
+        /* An argument whose enclosure meets the negative real axis, the
+           branch cut, without being real: a real number written with
+           generators which are not real has such enclosures at every
+           precision, and k is then not determined. Whether x is real is
+           decided exactly, once; the value at a real point is that of
+           the real part of the enclosure (the limit from above, as for
+           acb_lgamma). */
+        if (arb_contains_zero(acb_imagref(a)) && !arb_is_zero(acb_imagref(a)) && !arb_is_positive(acb_realref(a)))
+        {
+            if (arg_real == -1)
+            {
+                truth_t re = _tca_is_real_exact(x, ctx);
+                if (re == T_UNKNOWN)
+                {
+                    status = GR_UNABLE;
+                    break;
+                }
+                arg_real = (re == T_TRUE);
+            }
+            if (arg_real == 1)
+                arb_zero(acb_imagref(a));
+        }
         acb_lgamma(a, a, prec);
         acb_sub(a, a, b, prec);
         acb_const_pi(c, prec);
@@ -1019,6 +1043,7 @@ tca_lgamma(tca_t res, const tca_t x, gr_ctx_t ctx)
     alg = ALG(ctx);
     status = _tca_view_finish(_lgamma(res, x, ctx), res, real, alg, ctx);
     CA_RETRY_END(status == GR_UNABLE)
+    CA_DENSE_RESULT(res);
     _tca_unlock(ctx);
     return status;
 }
@@ -1053,6 +1078,7 @@ tca_beta(tca_t res, const tca_t x, const tca_t y, gr_ctx_t ctx)
     GR_TMP_CLEAR3(a, b, c, ctx);
     status = _tca_view_finish(status, res, real, alg, ctx);
     CA_RETRY_END(status == GR_UNABLE)
+    CA_DENSE_RESULT(res);
     _tca_unlock(ctx);
     return status;
 }
@@ -1132,6 +1158,7 @@ tca_erf(tca_t res, const tca_t x, gr_ctx_t ctx)
     alg = ALG(ctx);
     status = _tca_view_finish(_erf(res, x, ctx), res, real, alg, ctx);
     CA_RETRY_END(status == GR_UNABLE)
+    CA_DENSE_RESULT(res);
     _tca_unlock(ctx);
     return status;
 }
@@ -1152,6 +1179,7 @@ tca_erfc(tca_t res, const tca_t x, gr_ctx_t ctx)
     }
     status = _tca_view_finish(status, res, real, alg, ctx);
     CA_RETRY_END(status == GR_UNABLE)
+    CA_DENSE_RESULT(res);
     _tca_unlock(ctx);
     return status;
 }
@@ -1176,6 +1204,7 @@ tca_erfi(tca_t res, const tca_t x, gr_ctx_t ctx)
     GR_TMP_CLEAR2(i, t, ctx);
     status = _tca_view_finish(status, res, real, alg, ctx);
     CA_RETRY_END(status == GR_UNABLE)
+    CA_DENSE_RESULT(res);
     _tca_unlock(ctx);
     return status;
 }
@@ -1233,7 +1262,77 @@ _lambertw(gr_ptr res, gr_srcptr z, slong k, gr_ctx_t ctx)
     }
 
     if (status == GR_SUCCESS && !done)
-        status = _tca_special_gen_locked(res, z, GR_TOWER_LAMBERTW, k, ctx);
+    {
+        /* A value which is not real, in a field without i: the relations
+           of w = W_k(z) with the other generators are linear relations
+           of w, the logarithms and the period 2 pi i, and the search has
+           the period only in a tower which contains i. W_0(-pi/2) =
+           pi i/2 lives in Q(pi, i), and the tower of -pi/2 is Q(pi); the
+           generator is therefore adjoined to a tower with i (the
+           argument, multiplied by i and by -i). */
+        int real_value = 0, arg_real = 0;
+
+        acb_init(a);
+        if (tca_get_acb(a, z, CHECK_PREC, ctx) == GR_SUCCESS)
+        {
+            /* An argument whose enclosure meets the real axis without
+               being real (it is written with generators which are not),
+               at a point where W_k is not continuous across the axis:
+               z < -1/e for W_0, z < 0 for the other branches. Whether
+               it is real is then decided exactly, and the generator of
+               a real argument takes its value at the real point (the
+               limit from above): the enclosure of the argument alone
+               gives it none. */
+            if (arb_contains_zero(acb_imagref(a)) && !arb_is_zero(acb_imagref(a)))
+            {
+                int continuous;
+
+                acb_init(b);
+                arb_const_e(acb_realref(b), CHECK_PREC);
+                arb_inv(acb_realref(b), acb_realref(b), CHECK_PREC);
+                arb_add(acb_realref(b), acb_realref(b), acb_realref(a), CHECK_PREC);
+                continuous = (k == 0) ? arb_is_positive(acb_realref(b)) : arb_is_positive(acb_realref(a));
+                acb_clear(b);
+
+                if (!continuous)
+                {
+                    truth_t re = _tca_is_real_exact(z, ctx);
+                    if (re == T_TRUE)
+                    {
+                        arg_real = 1;
+                        arb_zero(acb_imagref(a));
+                    }
+                    else if (re == T_UNKNOWN)
+                        status = GR_UNABLE;
+                }
+            }
+            real_value = _gr_tower_special_real_at(GR_TOWER_LAMBERTW, k, a, CHECK_PREC);
+        }
+        acb_clear(a);
+
+        if (status != GR_SUCCESS)
+            return status;
+
+
+        /* (in a real field such a value is not in the domain, which the
+           adjunction reports) */
+        if (!real_value && !REAL(ctx))
+        {
+            gr_ptr zi, ii;
+            GR_TMP_INIT2(zi, ii, ctx);
+            status = gr_i(ii, ctx);
+            status |= gr_mul(zi, z, ii, ctx);
+            status |= gr_neg(ii, ii, ctx);
+            status |= gr_mul(zi, zi, ii, ctx);
+            if (status == GR_SUCCESS)
+                status = arg_real ? _tca_special_gen_real_arg_locked(res, zi, GR_TOWER_LAMBERTW, k, ctx)
+                                  : _tca_special_gen_locked(res, zi, GR_TOWER_LAMBERTW, k, ctx);
+            GR_TMP_CLEAR2(zi, ii, ctx);
+        }
+        else
+            status = arg_real ? _tca_special_gen_real_arg_locked(res, z, GR_TOWER_LAMBERTW, k, ctx)
+                              : _tca_special_gen_locked(res, z, GR_TOWER_LAMBERTW, k, ctx);
+    }
 
     return status;
 }
@@ -1250,6 +1349,7 @@ tca_lambertw_fmpz(tca_t res, const tca_t x, const fmpz_t k, gr_ctx_t ctx)
     alg = ALG(ctx);
     status = _tca_view_finish(_lambertw(res, x, fmpz_get_si(k), ctx), res, real, alg, ctx);
     CA_RETRY_END(status == GR_UNABLE)
+    CA_DENSE_RESULT(res);
     _tca_unlock(ctx);
     return status;
 }
@@ -1264,6 +1364,7 @@ tca_lambertw(tca_t res, const tca_t x, gr_ctx_t ctx)
     alg = ALG(ctx);
     status = _tca_view_finish(_lambertw(res, x, 0, ctx), res, real, alg, ctx);
     CA_RETRY_END(status == GR_UNABLE)
+    CA_DENSE_RESULT(res);
     _tca_unlock(ctx);
     return status;
 }
@@ -1362,6 +1463,7 @@ tca_zeta(tca_t res, const tca_t x, gr_ctx_t ctx)
     alg = ALG(ctx);
     status = _tca_view_finish(_zeta(res, x, ctx), res, real, alg, ctx);
     CA_RETRY_END(status == GR_UNABLE)
+    CA_DENSE_RESULT(res);
     _tca_unlock(ctx);
     return status;
 }
@@ -2251,6 +2353,7 @@ tca_digamma(tca_t res, const tca_t x, gr_ctx_t ctx)
     alg = ALG(ctx);
     status = _tca_view_finish(_polygamma(res, 0, x, ctx), res, real, alg, ctx);
     CA_RETRY_END(status == GR_UNABLE)
+    CA_DENSE_RESULT(res);
     _tca_unlock(ctx);
     return status;
 }
@@ -2285,6 +2388,7 @@ tca_polygamma(tca_t res, const tca_t s, const tca_t x, gr_ctx_t ctx)
         status = _polygamma(res, m, x, ctx);
     status = _tca_view_finish(status, res, real, alg, ctx);
     CA_RETRY_END(status == GR_UNABLE)
+    CA_DENSE_RESULT(res);
     _tca_unlock(ctx);
     return status;
 }
@@ -2309,6 +2413,7 @@ tca_hurwitz_zeta(tca_t res, const tca_t s, const tca_t a, gr_ctx_t ctx)
         status = _tca_hurwitz_zeta_int(res, m, a, ctx);
     status = _tca_view_finish(status, res, real, alg, ctx);
     CA_RETRY_END(status == GR_UNABLE)
+    CA_DENSE_RESULT(res);
     _tca_unlock(ctx);
     return status;
 }
@@ -2938,6 +3043,7 @@ tca_polylog(tca_t res, const tca_t s, const tca_t x, gr_ctx_t ctx)
     fmpq_clear(c);
     status = _tca_view_finish(status, res, real, alg, ctx);
     CA_RETRY_END(status == GR_UNABLE)
+    CA_DENSE_RESULT(res);
     _tca_unlock(ctx);
     return status;
 }
@@ -2952,6 +3058,7 @@ tca_dilog(tca_t res, const tca_t x, gr_ctx_t ctx)
     alg = ALG(ctx);
     status = _tca_view_finish(_polylog(res, 2, x, ctx), res, real, alg, ctx);
     CA_RETRY_END(status == GR_UNABLE)
+    CA_DENSE_RESULT(res);
     _tca_unlock(ctx);
     return status;
 }
@@ -3386,6 +3493,7 @@ tca_elliptic_k(tca_t res, const tca_t x, gr_ctx_t ctx)
     alg = ALG(ctx);
     status = _tca_view_finish(_elliptic(res, x, GR_TOWER_ELLIPTIC_K, ctx), res, real, alg, ctx);
     CA_RETRY_END(status == GR_UNABLE)
+    CA_DENSE_RESULT(res);
     _tca_unlock(ctx);
     return status;
 }
@@ -3400,6 +3508,7 @@ tca_elliptic_e(tca_t res, const tca_t x, gr_ctx_t ctx)
     alg = ALG(ctx);
     status = _tca_view_finish(_elliptic(res, x, GR_TOWER_ELLIPTIC_E, ctx), res, real, alg, ctx);
     CA_RETRY_END(status == GR_UNABLE)
+    CA_DENSE_RESULT(res);
     _tca_unlock(ctx);
     return status;
 }

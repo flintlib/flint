@@ -317,7 +317,10 @@ combination of:
 - `GR_TOWER_PRINT_NUMERIC`: a numerical value with `digits` digits;
 - `GR_TOWER_PRINT_SYMBOLIC`: the expression in the generators;
 - `GR_TOWER_PRINT_DEFS`: the definitions of the generators the
-  expression involves, transitively, in definition order.
+  expression involves, transitively, in definition order;
+- `GR_TOWER_PRINT_REDUCED`: an element computed before its tower was
+  simplified is printed in the current form of the tower (a reduced
+  copy is made at each printing; the element is not changed).
 
 The default is the expression with the definitions. For instance
 $2 + e^2 + 3 e^{e^2}$ prints as
@@ -345,6 +348,21 @@ before it, then the expression in all of them. The names are local to
 the string, so a string printed in one context or session is read in
 another.
 
+Printing is cheap: an element is printed as it is stored. A tower
+shared by several elements may be simplified after an element was
+computed (a zero test refines a modulus, or finds that a generator is
+algebraic over the others); the element then keeps its value and its
+old normal form until an operation uses it, and prints in that form,
+which is correct (it reads back to an equal element) but may involve
+generators that the tower now expresses through others. With
+$r = \sqrt e$ and $h = e^{1/2}$, after `r - h == 0` has returned true,
+`r + h` computed before the test prints as
+`a1+t2 {t2 = exp(1/2); t1 = exp(1); a1 = sqrt(t1)}`, and as
+`2*t2 {t2 = exp(1/2)}` with `GR_TOWER_PRINT_REDUCED`, which prints a
+reduced copy (the reduction may be expensive in a large tower, and is
+made at each printing: no operation, and no printing, writes to its
+operands).
+
 A `root(m, approximation)` definition takes the unique root of `m`
 within the precision of the approximation; the digits printed for a
 root are enough to separate it from the other roots of its
@@ -366,6 +384,7 @@ conversion fails if the number does not belong to the target field.
 GR_TOWER_PRINT_NUMERIC
 GR_TOWER_PRINT_SYMBOLIC
 GR_TOWER_PRINT_DEFS
+GR_TOWER_PRINT_REDUCED
 
 :::
 
@@ -432,7 +451,8 @@ passed by reference.
 The structure is public so that its data can be read without copies,
 but it must not be written: an element refers to a tower shared with
 other elements, and the context converts, reduces and moves the data
-of elements lazily, under its lock. The fields:
+of an element lazily, under its lock, when the element is the result
+of an operation (never when it is a source operand). The fields:
 
 ::: details
 * `slong repr`: which member of the union `elem` holds the
@@ -441,9 +461,10 @@ of elements lazily, under its lock. The fields:
 * `fmpz_mpoly_q_struct elem.flat.data` and
   `fmpz_mpoly_ctx_struct * elem.flat.mctx` (`TCA_REPR_FLAT`): a
   fraction over the flat context of the tower. The context and the
-  reduction of the data may lag behind the tower (they are brought up
-  to date by the next operation or accessor), so that the data should
-  be read through `tca_get_data`.
+  reduction of the data may lag behind the tower: an operation reading
+  the element works on a converted copy, and the element itself is
+  brought up to date only when it is a result or by `tca_get_data`,
+  through which the data should be read.
 * `fmpq_poly_struct elem.dense.poly` (`TCA_REPR_DENSE`): a canonical
   polynomial of degree less than $d$ in the first generator $a$ of the
   tower, of degree $d$ (the modulus is obtained with
@@ -602,6 +623,12 @@ int tca_csgn(tca_t res, const tca_t x, gr_ctx_t ctx)
 truth_t tca_is_real(const tca_t x, gr_ctx_t ctx)
 int tca_cmp(int * res, const tca_t x, const tca_t y, gr_ctx_t ctx)
 int tca_cmpabs(int * res, const tca_t x, const tca_t y, gr_ctx_t ctx)
+int tca_sgn_re(int * res, const tca_t x, gr_ctx_t ctx)
+int tca_sgn_im(int * res, const tca_t x, gr_ctx_t ctx)
+int tca_cmp_re(int * res, const tca_t x, const tca_t y, gr_ctx_t ctx)
+int tca_cmp_im(int * res, const tca_t x, const tca_t y, gr_ctx_t ctx)
+int tca_cmpabs_re(int * res, const tca_t x, const tca_t y, gr_ctx_t ctx)
+int tca_cmpabs_im(int * res, const tca_t x, const tca_t y, gr_ctx_t ctx)
 int tca_floor(tca_t res, const tca_t x, gr_ctx_t ctx)
 int tca_ceil(tca_t res, const tca_t x, gr_ctx_t ctx)
 int tca_trunc(tca_t res, const tca_t x, gr_ctx_t ctx)
@@ -615,10 +642,20 @@ otherwise.
 As for `qqbar_t`:
 
 - the rounding functions act on the real part
-  (`floor(2 + i sqrt(2)) = 2`);
+  (`floor(2 + i sqrt(2)) = 2`). They do not test whether the argument
+  is real and do not compute its real part as an element: one enclosure
+  answers unless the real part is an integer (a half-integer for
+  `nint`) or too close to one for the precision limit of the argument,
+  and then the sign of the real part of a difference does;
 - `csgn` is the sign of the real part, or of the imaginary part when
   the real part is zero;
-- `cmpabs` compares $x \bar x$ and $y \bar y$.
+- `cmpabs` compares $|x|$ and $|y|$, and `sgn_re`, `sgn_im`, `cmp_re`,
+  `cmp_im`, `cmpabs_re`, `cmpabs_im` give the signs and the order of
+  real and imaginary parts (`gr_sgn_re`, ..., `gr_cmpabs_im`). They
+  compare enclosures of $x$ and $y$ first, each in its own tower, and
+  compute a conjugate, a difference or $x \bar x - y \bar y$ only when
+  the enclosures do not decide
+  ([](algorithms/exact/tower-real-fields#cmp-parts)).
 
 Failure statuses:
 

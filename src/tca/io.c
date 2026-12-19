@@ -226,6 +226,25 @@ _tca_write(gr_stream_t out, const tca_t x, gr_ctx_t ctx)
 
     x = _tca_flat_view(x);
 
+    /* an element computed before its tower was simplified (a modulus
+       refined, a generator eliminated) is still a valid representation
+       of its value, in the old normal form; it is printed as it is
+       stored, unless GR_TOWER_PRINT_REDUCED asks for the current form
+       (then a reduced copy is printed: the element is not written to,
+       and the reduction, which can be expensive, is made at each
+       printing) */
+    if ((flags & GR_TOWER_PRINT_REDUCED) && x->repr == CA_REPR_FLAT &&
+        x->reduced_version != x->F->ideal_version)
+    {
+        tca_struct * y = _tca_flat_view_copy(x);
+        if (gr_tower_flat_reduce(&y->elem.flat.data, y->F) == GR_SUCCESS)
+        {
+            y->reduced_version = y->F->ideal_version;
+            _tca_shrink(y);
+            x = y;
+        }
+    }
+
     /* generators created inside the tower (by the relation search) are
        named here at the latest: their default names are those of the
        tower, which may clash with the names in the context */
@@ -1104,6 +1123,7 @@ tca_set_str(tca_t res, const char * s, gr_ctx_t ctx)
 
     CA_CTX(ctx)->options[GR_TOWER_OPT_PRINT_FLAGS] = flags;
     CA_RETRY_END(status == GR_UNABLE)
+    CA_DENSE_RESULT(res);
     _tca_unlock(ctx);
     return status;
 }

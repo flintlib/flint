@@ -46,6 +46,9 @@ int _tca_cyclotomic_eval(tca_t res, const fmpq_poly_t E, ulong m, gr_ctx_t ctx);
 int _tca_real_cyclotomic_eval(tca_t res, const fmpq_poly_t E, ulong n, gr_ctx_t ctx);
 int _tca_trig_pi_real_locked(tca_t res, const fmpq_t r, int which, gr_ctx_t ctx);
 int _tca_special_gen_locked(tca_t res, const tca_t x, int kind, slong param, gr_ctx_t ctx);
+/* the same for an argument which the caller has proved real: the
+   generator takes its value at the real point (gr_tower_gen_struct.arg_real) */
+int _tca_special_gen_real_arg_locked(tca_t res, const tca_t x, int kind, slong param, gr_ctx_t ctx);
 int _tca_special(tca_t res, int kind, slong param, const tca_t x, gr_ctx_t ctx);
 int _tca_dirichlet_l_prim(gr_ptr res, gr_srcptr s, ulong q, ulong k, gr_ctx_t ctx);
 int _tca_hurwitz_rational(gr_ptr res, gr_srcptr s, slong p, slong q, gr_ctx_t ctx);
@@ -132,6 +135,12 @@ int _gr_tower_flat_involved_proven(const fmpz_mpoly_q_t x, gr_tower_flat_t F);
 int _gr_tower_adjoin_root_ui_enclosure(gr_tower_t T, gr_srcptr x, ulong n, const acb_t zx, int known, const char * name);
 int _gr_tower_binomial_modular_evidence(gr_tower_t T, const fmpz_mpoly_q_t a, const fmpz_mpoly_ctx_t actx, ulong n, slong tries, ulong * power_prime);
 slong _gr_tower_nested_num_coeffs(gr_srcptr x, gr_ctx_t ctx, slong limit);
+
+/* places at which squares of the fields F_j, j <= k, are squares of a
+   prime field: a filter for the square root search (NULL: none) */
+void * _gr_tower_square_filter_init(gr_tower_t T, slong k);
+void _gr_tower_square_filter_clear(void * filter);
+int _gr_tower_square_filter_not_square(void * filter, gr_srcptr x, slong j, gr_tower_t T);
 char * _gr_tower_flat_get_str(const fmpz_mpoly_q_t x, const fmpz_mpoly_ctx_t mctx, gr_tower_t T);
 
 /* Trial division of n by the first num_primes primes: 1 when complete;
@@ -175,6 +184,7 @@ int _gr_tower_structural_proven(const gr_tower_gen_struct * g, const gr_tower_t 
 int _gr_tower_unramified_radical(const gr_tower_gen_struct * g, const gr_tower_t U, slong limit, int require_proven);
 void _gr_tower_express_downgraded(gr_tower_t T, slong from, slong to);
 int _tca_real_sign_locked(int * sign, const tca_t x, gr_ctx_t ctx);
+int _tca_real_sign_known_locked(int * sign, const tca_t x, gr_ctx_t ctx);
 int _tca_real_sign_fast(int * sgn, gr_srcptr x, gr_ctx_t ctx);
 int _tca_re_cmp(int * sgn, gr_srcptr x, const fmpq_t c, gr_ctx_t ctx);
 int _tca_im_sign(int * sgn, gr_srcptr x, gr_ctx_t ctx);
@@ -184,6 +194,10 @@ int _gr_tower_hypgeom_2f1_flags(const fmpz_mpoly_q_t a, const fmpz_mpoly_q_t b, 
 int _gr_tower_special_eval_multi_flags(acb_t res, int kind, slong param, acb_srcptr u, slong nargs, int flags, slong prec);
 int _gr_tower_gen_hypgeom_flags(const gr_tower_gen_struct * g, gr_tower_flat_struct * F);
 truth_t _tca_is_real_exact(const tca_t x, gr_ctx_t ctx);
+/* (x fixed by the conjugation map of its tower: tca/conj.c) */
+int _tca_fixed_by_conj_map(const tca_t x, gr_ctx_t ctx);
+int _tca_conj_map_sign(const tca_t x, gr_ctx_t ctx);
+slong _tca_prec_limit(const tca_t x, gr_ctx_t ctx);
 void _tca_lock(gr_ctx_t ctx);
 void _tca_unlock(gr_ctx_t ctx);
 /*
@@ -200,6 +214,13 @@ void _tca_retry_end(int on);
 #define CA_RETRY_BEGIN { int _lazy_retry = _tca_retry_begin(ctx); do {
 #define CA_RETRY_END(failed) } while (_lazy_retry && (failed) && _tca_retry_next(ctx)); _tca_retry_end(_lazy_retry); }
 #define LOCKED(call) int status; _tca_lock(ctx); CA_RETRY_BEGIN status = call; CA_RETRY_END(status == GR_UNABLE) _tca_unlock(ctx); return status;
+/* the same for an operation whose result res is a tca element: the
+   result takes its dense form when it applies (tca/dense.c). Results
+   are the only elements written to: generators are made in the flat
+   form inside the operations, and operands are not converted. */
+void _tca_dense_result(void * res, gr_ctx_t ctx);
+#define CA_DENSE_RESULT(res) do { if (status == GR_SUCCESS) _tca_dense_result(res, ctx); } while (0)
+#define LOCKED_RES(call) int status; _tca_lock(ctx); CA_RETRY_BEGIN status = call; CA_RETRY_END(status == GR_UNABLE) CA_DENSE_RESULT(res); _tca_unlock(ctx); return status;
 int _tca_outermost(gr_ctx_t ctx);
 int _gr_tower_structured_image(fmpz_mpoly_q_t img, gr_tower_t U, const gr_tower_gen_struct * g, int gauss);
 int _gr_tower_structured_present(gr_tower_t U, const gr_tower_gen_struct * g, int gauss);

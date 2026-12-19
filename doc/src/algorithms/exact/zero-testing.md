@@ -231,6 +231,93 @@ decided numerically before any exact stage is entered.
 Numerical evaluation alone can never prove $x = 0$: a ball containing
 zero is compatible with both answers.
 
+### How much precision before an exact method {#prec-limit}
+
+An enclosure that contains zero says nothing, and the question is when
+to stop asking for better ones and use an exact method (the zero test,
+a conjugate, a difference of two elements in a merged tower). The
+enclosures are tried at 64 bits and at doubling precisions up to a
+limit which depends on the element (`gr_tower_flat_prec_limit`):
+
+$$
+L(x) = 64 + \max_{P \in \{N, D\}} \Bigl( h(P) + \lceil \log_2 n(P) \rceil
+  + \sum_g \deg_g(P)\, w(g) \Bigr), \qquad
+w(g) = \bigl|\log_2 |g|\bigr| + b(g),
+$$
+
+for $x = N/D$, where $h$ is the number of bits of the largest
+coefficient, $n$ the number of terms, the sum is over the generators,
+and $b(g)$ is the number of bits of the largest coefficient in the
+arguments that define $g$ (ignored below 8 bits, as is $|\log_2 |g||
+\le 1$). The limit is kept between half and 64 times
+`GR_TOWER_OPT_PREC_LIMIT` (128 and 16384 bits), and lowered for very
+large elements so that the number of terms times the precision stays
+below $2^{28}$.
+
+The quantity in parentheses is the dynamic range of the terms of $P$: a
+sum cannot be separated from zero by an enclosure of fewer bits than
+its terms differ by, and cancellation which is structural leaves a
+value of the size of the smallest terms.
+
+- $(\cos 1 + \cos\sqrt 2 + \cos\log 2 - q)^{12}$ with $q$ a 40-bit
+  approximation of the sum is $2^{-495}$, a dense polynomial of 2625
+  terms in three exponentials with coefficients of 476 bits. It is
+  separated at 1024 bits.
+- A polynomial of degree 7 in $e^{-267} \approx 2^{-385}$ spans 2700
+  bits whatever its coefficients.
+- $e^{10^{-200}} - 1$ has one generator, which is 1 to 664 bits, defined
+  by a number of 665 bits; $\operatorname{atan}(10^{-19})$ is a
+  combination of logarithms of Gaussian integers of 60 bits which
+  cancels to 63 bits.
+
+Conversely, a sum of five terms with coefficients of five bits which
+contains zero at 128 bits is zero for all practical purposes, and the
+exact test is the cheaper way to prove it.
+
+The limit replaces a fixed one of 256 bits (and a fixed point of 512
+bits at which the sign of a real number went to the exact zero test).
+On the catalog of [](#decided), the fixed limit was rarely what sent a
+nonzero number to an exact test: of 34864 zero tests, 33925 are decided
+by the representation (a zero numerator, or a nonzero one in a tower
+whose generators are all proven), 811 by the first enclosure or the
+structure theorem, and 128 reach the exact stage, of which 124 are
+zeros. In two random samples of the test of complex parts (38482
+tests), 461 are decided at 128 or 256 bits and 722 reach the exact
+stage, 717 of them zeros. Elements with large coefficients are another
+matter. For $(c - q)^n$ expanded, with $c$ a sum of cosines or of
+constants and $q$ a 40-bit approximation, the zero test took:
+
+| $c$ | $n$ | terms | bits | value | $L(x)$ | fixed limit | with $L(x)$ |
+|---|---|---|---|---|---|---|---|
+| $\cos 1 + \cos\sqrt 2 + \cos\log 2$ | 12 | 2625 | 476 | $2^{-495}$ | 552 | 0.070 s | 0.016 s |
+| | 24 | 19649 | 957 | $2^{-991}$ | 1036 | 0.97 s | 0.23 s |
+| | 40 | 88641 | 1598 | $2^{-1651}$ | 1679 | 7.7 s | 1.7 s |
+| $\cos 1 + \cos\sqrt 2 + \cos\log 2 + \cos\pi^2$ | 20 | 118721 | 835 | $2^{-806}$ | 916 | 8.7 s | 1.6 s |
+| $e + \pi + \log 2 + \zeta(3)$ | 30 | 46376 | 1269 | $2^{-1212}$ | 1349 | 1.75 s | 0.22 s |
+
+and the sign, a comparison with zero and the floor changed in the same
+proportion. The time that remains is that of the enclosure at the
+precision which decides.
+
+The limit is used by the numerical stage of the zero test, by the sign
+of a real number (the exact zero test is tried when the enclosures
+contain zero up to $L(x)$, and the enclosures continue afterwards), by
+the comparisons of [](algorithms/exact/tower-real-fields#cmp-parts), by
+the realness test, by the position of the argument of a logarithm or a
+root with respect to its branch cut when it is conjugated, and by the
+choice of the sign of a square root.
+
+For a zero the enclosures up to $L$ are wasted, and they are not
+computed twice: a zero test which is restarted because the relation
+search changed the tower skips the precisions it has had
+(`gr_tower_flat_num_is_zero_tried`), and the enclosures of two elements
+of different towers, which are compared before the towers are merged,
+stop at 1024 bits, since the zero test of the difference evaluates it
+at the same precisions. The catalog problem which is undecided ($\cos
+4096$ as a polynomial of degree 8192 in $\tan\frac12$ with
+coefficients of thousands of bits) takes 19 s instead of 18 s to remain
+undecided.
+
 ## The zero test of `tca` fields {#tca}
 
 An element $x$ of a `tca` field is a fraction $p/q$ in the flat
@@ -261,10 +348,13 @@ The sections below explain the individual stages.
    ([](algorithms/exact/dynamic-evaluation#certificates)).
 5. If $x$ is algebraic, the tower is large and $x$ splits into parts with
    disjoint generators, return the split zero test ([](#split)).
-6. Run the field zero test in the nested representation, refining by
+6. If the numerator is linear in an algebraic generator of degree at
+   most 16, try the norm test of [](#linear-root); if it proves the
+   numerator zero, return `T_TRUE`.
+7. Run the field zero test in the nested representation, refining by
    dynamic evaluation ([](algorithms/exact/dynamic-evaluation#alg-d5)),
    with the outcome `T_TRUE`, `T_FALSE` or *field-nonzero*.
-7. If field-nonzero: if the involved transcendental generators are proven
+8. If field-nonzero: if the involved transcendental generators are proven
    independent, by their status or by [](#lem-schanuel-baker), return
    `T_FALSE`.
    Otherwise run the relation rounds: the Hurwitz and polygamma
@@ -274,7 +364,7 @@ The sections below explain the individual stages.
    (and, in real towers, angular) integer relation search ([](#richardson),
    [](#angles)). If a verified relation was found, eliminate the top
    generator in place ([](#elimination)) and go to step 1.
-8. Evaluate $x$ at increasing precision up to
+9. Evaluate $x$ at increasing precision up to
    `GR_TOWER_OPT_NUMERIC_PREC_LIMIT` ([](#precision)); return `T_FALSE` if
    an enclosure excludes 0, else `T_UNKNOWN`.
 :::
@@ -284,7 +374,8 @@ Every `T_TRUE` or `T_FALSE` answer of [](#alg-tower-zero) is correct.
 :::
 
 ::: proof
-`T_TRUE` is returned only when the reduced representative is zero in a
+`T_TRUE` is returned by step 6 according to [](#lem-linear-root), and
+otherwise only when the reduced representative is zero in a
 ring all of whose relations are true relations among the values: the
 moduli vanish at the generator values, and refinements and eliminations
 preserve this, as each new modulus is verified to vanish at the
@@ -412,9 +503,16 @@ generators: $e^u$, $v$, $1$, $z/w$, and so on.
 1. The values of the entries are computed with adaptive precision: the
    exponential of a huge argument needs the argument to absolute rather
    than relative precision, so the working precision is doubled until
-   the requested relative accuracy is reached. An entry that cannot be
-   evaluated is dropped from the lattice rather than aborting the
-   search.
+   the requested relative accuracy is reached. An entry computed with
+   cancellation is evaluated again at a higher working precision (at
+   most eight times the precision of the search), since the lattice
+   reduction works at the accuracy of the least accurate entry: the
+   logarithm of a quotient by a polynomial in eight logarithms whose
+   value is $10^{-10}$ has 30 accurate bits at a working precision of
+   64, and among a dozen numbers known to 30 bits no relation is
+   visible, not even $e^u = w$ for the entry $u = \log w$ itself. An
+   entry that cannot be evaluated is dropped from the lattice rather
+   than aborting the search.
 2. The integer relation search applies LLL [@LLL1982] to the real and
    imaginary parts and keeps *every* reduced row that is numerically a
    relation, not just the first. It uses `acb_lindep`, which returns all
@@ -427,6 +525,25 @@ generators: $e^u$, $v$, $1$, $z/w$, and so on.
    generator, which gives the best elimination for that generator.
    Candidates are tried by increasing level.
 
+*Near-relations.* A relation which holds to more bits than the search
+uses is a relation as far as the lattice reduction can tell: $\log w$
+and $\overline{\log w} + 2\pi i$ agree to 64 bits for $w$ at the
+distance $10^{-19}$ from the negative real axis. The exact verification
+refutes such a candidate, at a cost; worse, the Hermite form reduces
+the true relations of the same entries by it, and none of the rows it
+returns holds (the true relation $e^u = w$ for $u = \overline{\log w} +
+2\pi i$ was the difference of two rows, and $e^u$ stayed a generator).
+Two measures are taken:
+
+- before the Hermite form, the candidates are evaluated at four times
+  the precision of the search, and those which are numerically nonzero
+  are removed; when several remain, at sixteen times;
+- a row which fails its verification after another row has failed is
+  tried again with that row added or subtracted (at most four such
+  attempts in a round).
+
+The second covers perturbations too small for the first ($e^{-1000}$).
+
 *Verification.* Let $g$ be the latest generator occurring in a candidate
 $\sum_j c_j z_j = 0$.
 
@@ -438,13 +555,52 @@ $\sum_j c_j z_j = 0$.
   which proves $\sum_j c_j z_j \in 2\pi i\mathbb{Z}$; the branch is then
   fixed by checking $|\sum_j c_j z_j| < 2$ numerically (with increasing
   precision, since huge terms may cancel; [](#lem-tower-log)).
+
+  The product is formed as a quotient $N/D$ of polynomials, without the
+  gcds of canonical fractions at each multiplication, and tested as $N
+  - D$. When the coefficients $c_j$ of the generators have a gcd $g > 1$
+  (the coefficient $k$ of $2\pi i$ need not be divisible by it), the
+  test is on $P = \prod_j \exp(z_j)^{c_j/g}$, which must be the root of
+  unity $e^{-2\pi i k/g} = e^{2\pi i r/m}$ in lowest terms: $P^{m/4} =
+  i^r$ when $4 \mid m$ and $i$ is present, $P^{m/2} = -1$ for other even
+  $m$, $P^m = 1$ for odd $m$. Each of these implies $P^g = 1$, that is,
+  the product above, while the $g$-th power of $P$ would be far larger:
+  in $\arctan x + \arctan(1 + \sqrt 2) - \arctan((x + 1 + \sqrt
+  2)/(1 - x(1 + \sqrt 2))) = 3\pi/4$ with $x = \arctan(-1/3)$, the
+  logarithms of the arctangents have rationalized arguments, $g = 8$,
+  and $P^2 = i$ is tested instead of $P^8 = 1$.
+
+  When a root of unity $\omega = e^{2\pi i/n}$ is a generator defined
+  before $g$, and $e = m/\gcd(m, n)$ is less than the exponent above,
+  the test is $P^e = \omega^t$ with $t = rn/\gcd(m, n)$: $P^e$ must be
+  $e^{2\pi i r/\gcd(m, n)}$, a power of $\omega$, and $(P^e)^{\gcd(m,
+  n)} = P^m$. The $\omega$ with the least $e$ is used. So the argument of
+  $z = \rho\,e^{-19\pi i/7}$, which is $(\log z - \log\bar z)/2i$, is
+  found equal to $-5\pi/7$ by testing that $z/\bar z = \omega^2$ for
+  the generator $\omega = e^{2\pi i/7}$ of the tower of $z$; the
+  seventh power of $z/\bar z$, for $\rho = \pi/(\log^2\frac{21}{2} +
+  1) + \frac34$, is beyond the cost limit, and the relation was not
+  found. With $z = e^{8\pi i/21}$ and $w = \sin\frac{\pi}{25} + \sqrt{22}
+  + i\sinh\frac{7}{20}$, $\arg(zw) - \arg z - \arg w$ is zero as an
+  element, by a first power in a tower with the roots of unity of
+  orders 3 and 7, where it was a 21st power in a field of degree 80.
 - For $W$ on top, the relation $w^* e^{w^*} = z$ is verified below, and
   the branch is certified by a Krawczyk test [@Kra1969] on $we^w - z$
   around both enclosures ([](#lambertw)).
 
 A verification whose products would exceed a cost limit
-(`GR_TOWER_OPT_RELATION_COST_LIMIT`) is skipped, and an elimination whose
-image cannot be rationalized is not performed.
+(`GR_TOWER_OPT_RELATION_COST_LIMIT`) is skipped, as is one whose product
+grows beyond it while it is formed (the powers of dense multivariate
+fractions can be far larger than the sizes of the factors suggest), and
+an elimination whose image cannot be rationalized is not performed.
+A power of a fraction of monomials counts as one term, being one, with
+an exception: an algebraic generator $a$ of degree $d$ whose modulus
+has $L$ terms with coefficients in other generators ($a^2 = N/D$ for
+the square root of an element of the field, as an absolute value is)
+counts as $L^{\lfloor E/d \rfloor}$ for its exponent $E$ in the power,
+the size of the reduced $a^E = (N/D)^{E/d}$. A candidate relation with
+the coefficient 36 on the logarithm of such a monomial gave $a^{36}$,
+one term, whose reduction asked for 4 GB.
 
 ::: lemma {#lem-tower-log}
 Let $S = \sum_j c_j \log z_j + c \cdot 2\pi i$ with integers $c_j, c$.
@@ -474,7 +630,17 @@ elimination gives $t$ the linear modulus $x - \tfrac12\pi i$ (printed
 A relation search at the default precision also runs when an exponential
 or a logarithm is adjoined, so that $\exp(\log x) = x$ at once, and after
 a merge which brings transcendental generators together
-([](algorithms/exact/field-towers#merge-devices)).
+([](algorithms/exact/field-towers#merge-devices)). These searches are
+cheap: their candidates are verified by reduction and numerical
+evaluation only, and a relation whose verification needs the nested
+zero test (the dynamic evaluation of a reducible step) is left to the
+zero tests that need it. In $\arcsin(\sin(\arccos u))$ with $u =
+\arctan(-4/3) + \cos(30\pi/17) < 0$, $\sin(\arccos u) = \sqrt{1 - u^2}$,
+and $\arcsin$ adjoins $\sqrt{1 - (1 - u^2)}$ with the reducible modulus
+$x^2 - u^2$ over a field of degree 64 over $\mathbb{Q}(\log(2 + i), \log
+5)$; the relation between the logarithms of $\arcsin$ and $\arccos$
+holds through the factor $x + u$, which an inversion found in minutes,
+while the expression is nonzero and decided numerically.
 
 ### Elimination {#elimination}
 
@@ -618,6 +784,24 @@ The elimination depends on the top generator:
   lattice of the angles involved gets a basis (Hermite normal form) of
   new generators $\tan(B_r/2)$ inserted before the tangents involved,
   which become rational functions of them by the addition formulas.
+  When the arguments of the tangents do not all lie below the first of
+  them, the basis is in echelon form: $B_r$ involves the angles up to
+  its pivot, and goes just before the generator of the pivot, which is
+  kept as a basis element when its coefficient is one. For
+  $\tan(5/7 + u)$ and $\tan(u)$ with $u = \sin(1/8)$, a rational
+  function of $\tan(1/16)$, the relation $7A_4 = 7A_3 + 80A_1$ gives the
+  new generator $\tan(1/112)$ before $\tan(1/16)$, keeps $\tan(u)$, and
+  makes $\tan(5/7 + u)$ linear.
+
+  The points of the angles are raised to powers by binary powering of
+  pairs of polynomials. The coefficients of the generators in a relation
+  are bounded (by 2048, an effort limit), since the point of a multiple
+  $cA$ is a dense fraction of degree $2|c|$: in the real field, $\cos
+  2^k$ computed from $\cos 1$ by doubling is decided in 0.5 s at $k = 10$
+  and 4 s at $k = 11$, while $k = 12$ would take a minute (the complex
+  field, where $\cos 1 = (e^i + e^{-i})/2$ and the doublings are sparse,
+  decides $k = 20$ in milliseconds). The coefficient of $\pi$ is not
+  bounded, its point being $-1$.
 
 Thus $4\arctan(1/5) - \arctan(1/239) = \pi/4$, $\arctan(\tan 2) = 2 -
 \pi$ and the addition formulas are decided without complex numbers. The
@@ -636,8 +820,30 @@ below it is verified exactly as a solution, $w^* e^{w^*} = z$, and
 identified with the branch of the generator by a Krawczyk test [@Kra1969]
 on a ball containing the enclosures of both. The two branches
 $W_0(-\log(2)/2) = -\log 2$ and $W_{-1}(-\log(2)/2) = -2\log 2$ are thus
-distinguished. Relations are eliminated as linear relations only with a
-unit coefficient on $w$; otherwise $e^w$ would be a radical.
+distinguished.
+
+With a coefficient $c \ne \pm 1$ on $w$, the candidate $w^* = -\sum_j
+c_j l_j / c$ is still an element of the field below, but $e^{w^*}$ is a
+root of one, and need not be in it. It is not adjoined. With $n = |c|$,
+
+$$
+(z/w^*)^n = \prod_j \bigl(e^{l_j}\bigr)^{-c_j \operatorname{sgn} c}
+$$
+
+is decided exactly, which says that $e^{w^*} = \zeta z/w^*$ for an
+$n$-th root of unity $\zeta$, and $\zeta = 1$ is read from an enclosure
+of $e^{w^*} w^*/z$ which contains no other $n$-th root of unity ($n \le
+64$). So $W_0(-\pi/2) = \pi i/2$, from the relation $4w = 2\pi i$: $z^4
+= {w^*}^4$, and $e^{w^*} w^*/z = 1$; likewise $W(\sqrt e/2) = 1/2$ and
+$W(\sqrt 2 \log(2)/2) = \log(2)/2$.
+
+The period $2\pi i$ is on the log side only in a tower which contains
+$i$ ([](#richardson)). A value $W_k(z)$ which is not real is therefore
+adjoined to a tower with $i$ even when $z$ lives in a real one: the
+tower of $-\pi/2$ is $\mathbb{Q}(\pi)$, in which $W_0(-\pi/2)$ and its
+conjugate $W_{-1}(-\pi/2)$ are related by $w + \overline w = 0$ only,
+a relation whose verification needs $w^2 = -\pi^2/4$, that is, the
+relation which cannot be written there.
 
 By Schanuel's theorem the zero test is complete for towers with $W$
 generators as for $\exp$ and $\log$: for algebraic $z \ne 0$, $W_k(z)$
@@ -734,6 +940,76 @@ applies:
 
 The answer is `T_TRUE`. The fully written-out construction (643 kB of
 text with 15712 square roots) is decided the same way.
+
+### A numerator linear in a root {#linear-root}
+
+A root adjoined with a modulus that is not irreducible is the standard
+case for dynamic evaluation: $\sqrt{c}$ with $c$ a square in the field,
+or $(ab)^{1/4}$ next to $a^{1/4} b^{1/4}$. The nested test finds the
+factor of the modulus by an inversion, which is cheap in a number field
+of moderate degree and hopeless in a field of degree 30 or 60 over
+several transcendental generators, where each step of Euclid's algorithm
+inverts a coefficient over a function field. In these cases the
+numerator is usually *linear* in one of the roots, and an inversion is
+not needed.
+
+::: lemma Zero test of a numerator linear in a root {#lem-linear-root}
+Let $g$ be an algebraic generator with the modulus $m = \sum_{i \le d}
+m_i z^i$, and let $p = ug + v$ with $u$, $v$ and the $m_i$ polynomials in
+the other generators. Put $N = \sum_i m_i (-v)^i u^{d-i}$. If
+
+1. $N$ reduces to zero modulo the triangular set,
+2. an enclosure of $u$ excludes zero, and
+3. an enclosure of $h(g)$ excludes zero, where $h(z) = m(z)/(z - r)$
+   with $r = -v/u$,
+
+then $p = 0$.
+:::
+
+::: proof
+All statements are about the values. By 1 and 2, $m(r) = N/u^d = 0$, so
+that $m(z) = (z - r) h(z)$ with the coefficients of $h$ given by the
+division, $h_{d-1} = m_d$ and $h_{i-1} = m_i + r h_i$. The modulus
+vanishes at its generator: $0 = m(g) = (g - r) h(g)$, and by 3, $g = r$,
+that is $ug + v = 0$. Nothing is assumed about the irreducibility of any
+modulus, and $u$, $v$ may involve generators adjoined after $g$.
+:::
+
+The coefficients of $h$ and the value $h(g)$ are computed in ball
+arithmetic from enclosures of $u$, $v$, the $m_i$ and $g$, at doubling
+precisions up to the precision limit. Condition 3 fails when $g$ is a
+multiple root of its modulus; the test then proves nothing and the
+nested test follows. The generators in which the numerator is linear
+are tried from the last one down, and $N$ is computed by Horner's rule
+with a reduction at each step. The test is abandoned when a reduced
+intermediate result exceeds 20000 terms, before a product of more than
+$2^{22}$ pairs of terms is formed, and when a product has more than
+200000 terms: the products are computed in full before they are
+reduced, and the reduction multiplies by the leading coefficients of
+the moduli. The square of a $v$ with 7661 terms (in the test of $|1/z|
+= 1/|z|$ for a dilogarithm $z$, in a field with a history) needed more
+than 3 GB, and so did the reduction of $m_0 u^4$, of 3.5 million terms
+in 82 variables, for a $u$ with 48 terms.
+
+When the test succeeds for the highest algebraic generator of the
+numerator and $r$ is cheap to compute in the nested field (when $u$
+involves no algebraic generator, or the field below $g$ has degree at
+most 8), the step of $g$ is replaced by the linear modulus $z - r$, as
+the nested test would have done
+([](algorithms/exact/dynamic-evaluation#alg-d5)). Otherwise the tower
+keeps the step, and the next test involving $g$ is again a norm.
+
+*Example.* With $x = 2\log(28/3)/(\operatorname{atan} 7 -
+\sin(59\pi/62))$ in a complex field, whose denominator involves
+$\zeta_{62}$ (degree 30) and four transcendental generators, $\sqrt{x^2}$
+is a multiple of a generator $g$ with $g^2 = c$, and $\sqrt{x^2} - |x|$
+has the numerator $ug + v$. Here $N = v^2 - u^2 c$ reduces to zero,
+$h(z) = z - v/u$ and $h(g) = 2g$: the test takes a millisecond. The
+nested test did not finish in a minute. The same holds for
+$((\pi - \sin\frac{32\pi}{67}) \sqrt[3]{5})^{1/4} = (\pi -
+\sin\frac{32\pi}{67})^{1/4}\, 5^{1/12}$, where the numerator is linear
+in the fourth root of the product, of degree 4 over a field containing
+$\zeta_{67}$, but cubic in the last generator $5^{1/4}$.
 
 ### Precision beyond the separation stage {#precision}
 
