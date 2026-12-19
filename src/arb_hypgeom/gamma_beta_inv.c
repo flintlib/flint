@@ -772,6 +772,133 @@ gamma_beta_inv_exact(arb_t res, const arf_t a, arf_srcptr b, const arf_t t,
     arb_clear(T);
 }
 
+/*
+    For inexact arguments, the result encloses the roots at two corners of
+    the input balls. If the balls are narrow, these roots are close, so
+    rather than solving again at the second corner (a, b, t), we take one
+    interval Newton step there from the midpoint m of the first root x1:
+
+        N = m - f(m) / f'(X),    X = [m +/- 2 |s|],    s = f(m) / f'(m),
+
+    where f is the function for the second corner. If N lies in the
+    interior of X, it contains the second root. This needs one evaluation
+    of F, with the extra precision that gamma_beta_inv_guess starts with.
+    Returns 0 if the step fails.
+*/
+static int
+gamma_beta_inv_step(arb_t res, const arb_t x1, const arf_t a, arf_srcptr b,
+    const arf_t t, int upper, slong wp, slong prec)
+{
+    slong abits, bbits, extraprec, evalprec;
+    arb_t A, B, T, X, N, s, c;
+    mag_t err, m;
+    int swap, ok, works[2] = {0, 0};
+
+    if (!arb_is_finite(x1) || arf_sgn(arb_midref(x1)) <= 0 ||
+        (b != NULL && arf_cmp_si(arb_midref(x1), 1) >= 0) ||
+        arf_sgn(t) <= 0 || arf_cmp_si(t, 1) >= 0)
+        return 0;
+
+    arb_init(A);
+    arb_init(B);
+    arb_init(T);
+    arb_init(X);
+    arb_init(N);
+    arb_init(s);
+    arb_init(c);
+    mag_init(err);
+    mag_init(m);
+
+    arb_set_arf(A, a);
+    if (b != NULL)
+        arb_set_arf(B, b);
+    arb_set_arf(T, t);
+
+    /* As in gamma_beta_inv_exact, work with the smaller of t and 1 - t, and
+       for I, solve for the smaller of x and 1 - x. */
+    if (arf_cmp_2exp_si(t, -1) > 0)
+    {
+        arb_sub_ui(T, T, 1, ARF_PREC_EXACT);
+        arb_neg(T, T);
+        upper = !upper;
+    }
+
+    swap = (b != NULL && arf_cmp_2exp_si(arb_midref(x1), -1) > 0);
+    if (swap)
+    {
+        arb_swap(A, B);
+        arb_sub_ui(X, x1, 1, prec);
+        arb_neg(X, X);
+        upper = !upper;
+    }
+    else
+    {
+        arb_set(X, x1);
+    }
+
+    /* The step starts from the midpoint of x1, or of 1 - x1, which is no
+       use if that is not accurate, as when it is too close to 0 for prec. */
+    ok = (arb_rel_accuracy_bits(X) >= 16);
+    mag_zero(arb_radref(X));
+
+    /* As in gamma_beta_inv_guess and gamma_beta_inv_precise */
+    abits = arf_abs_bound_lt_2exp_si(arb_midref(A));
+    bbits = (b == NULL) ? 0 : arf_abs_bound_lt_2exp_si(arb_midref(B));
+    extraprec = 15 + fmpz_bits(ARF_EXPREF(arb_midref(T))) + FLINT_ABS(abits) +
+        FLINT_MAX(0, bbits);
+    ok = ok && (extraprec <= 10 * prec + 10000);
+
+    if (ok)
+    {
+        evalprec = wp * 1.001 + 5 + extraprec;
+
+        gamma_beta_inv_eval(N, A, (b == NULL) ? NULL : B, X, T, upper, works,
+            evalprec);
+        arb_sub(N, N, T, evalprec);
+        if (upper)
+            arb_neg(N, N);
+
+        gamma_beta_inv_lognorm(c, A, (b == NULL) ? NULL : B, evalprec);
+        gamma_beta_inv_recip_deriv(s, A, (b == NULL) ? NULL : B, c, X,
+            evalprec);
+        arb_mul(s, s, N, evalprec);
+
+        arb_get_mag(m, s);
+        mag_mul_2exp_si(arb_radref(X), m, 1);
+        gamma_beta_inv_deriv_variation(err, A, (b == NULL) ? NULL : B, X,
+            evalprec);
+        mag_mul(err, err, m);
+
+        arb_set_arf(N, arb_midref(X));
+        arb_sub(N, N, s, evalprec);
+        arb_add_error_mag(N, err);
+
+        ok = arb_is_finite(N) && arb_contains_interior(X, N);
+    }
+
+    if (ok)
+    {
+        if (swap)
+        {
+            arb_sub_ui(N, N, 1, prec);
+            arb_neg(N, N);
+        }
+        arb_swap(res, N);
+    }
+
+    arb_clear(A);
+    arb_clear(B);
+    arb_clear(T);
+    arb_clear(X);
+    arb_clear(N);
+    arb_clear(s);
+    arb_clear(c);
+    mag_clear(err);
+    mag_clear(m);
+
+    return ok;
+}
+
 static void
 gamma_beta_inv(arb_t res, const arb_t a, arb_srcptr b, const arb_t t,
     int upper, slong prec)
@@ -779,6 +906,7 @@ gamma_beta_inv(arb_t res, const arb_t a, arb_srcptr b, const arb_t t,
     arf_t alo, ahi, blo, bhi, tlo, thi;
     arb_t xlo, xhi;
     slong acc, e, wp, n;
+    int narrow;
 
     if (!arb_is_finite(a) || !arb_is_positive(a) || !arb_is_finite(t) ||
         (b != NULL && (!arb_is_finite(b) || !arb_is_positive(b))))
@@ -822,6 +950,13 @@ gamma_beta_inv(arb_t res, const arb_t a, arb_srcptr b, const arb_t t,
         e = FLINT_MIN(e, arf_abs_bound_lt_2exp_si(arb_midref(b)));
     }
     acc = FLINT_MAX(FLINT_MIN(acc, prec), 0);
+
+    /* For large shapes, F goes from near 0 to near 1 as x (or 1 - x) changes
+       by a few times min(a, b)^(-1/2) relative to itself, so one Newton step
+       from the root at one corner of the inputs can only enclose the root at
+       the other if they are much narrower than that. */
+    narrow = (acc >= FLINT_MAX(16, FLINT_MAX(e, 0) / 2 + 8));
+
     e = FLINT_MIN(FLINT_MAX(e, 0), prec);
     e += FLINT_MIN((slong) fmpz_bits(ARF_EXPREF(arb_midref(t))), prec);
     wp = FLINT_MAX(FLINT_MIN(prec, acc + MAG_BITS + e), 2);
@@ -850,8 +985,11 @@ gamma_beta_inv(arb_t res, const arb_t a, arb_srcptr b, const arb_t t,
            t for P and I, and decreases with t for Q and 1 - I. */
         gamma_beta_inv_exact(xlo, alo, (b == NULL) ? NULL : bhi,
             upper ? thi : tlo, upper, wp, prec);
-        gamma_beta_inv_exact(xhi, ahi, (b == NULL) ? NULL : blo,
-            upper ? tlo : thi, upper, wp, prec);
+
+        if (!narrow || !gamma_beta_inv_step(xhi, xlo, ahi,
+                (b == NULL) ? NULL : blo, upper ? tlo : thi, upper, wp, prec))
+            gamma_beta_inv_exact(xhi, ahi, (b == NULL) ? NULL : blo,
+                upper ? tlo : thi, upper, wp, prec);
 
         if (!arb_is_finite(xlo) || !arb_is_finite(xhi))
         {

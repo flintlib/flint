@@ -576,7 +576,9 @@ proved by an interval Newton step. Both functions work with whichever of
 $P$ and $Q = 1 - P$ is at most $1/2$ at the root, so that tiny arguments
 such as $q = 10^{-1000}$ lose no accuracy. For inexact arguments, the
 result encloses the roots at the endpoints of the input balls: the root
-increases with $s$ and $p$, and decreases with $q$. The result is
+increases with $s$ and $p$, and decreases with $q$. For narrow balls, the
+root at one endpoint is usually enclosed by one interval Newton step from
+the root at the other. The result is
 indeterminate when the method would need too much precision, for example
 when $|\log_2 s|$ exceeds $10\,\mathit{prec} + 10000$, or when $P$ and
 $Q$ cannot be evaluated near the root, as for very large $s$. If they
@@ -626,7 +628,9 @@ as a function of $\log(x/(1-x))$) is refined by Newton iterations with
 doubling precision, and the final enclosure is proved by an interval
 Newton step. For inexact arguments, the result encloses the roots at the
 endpoints of the input balls: the root increases with $a$ and $p$, and
-decreases with $b$ and $q$. The result is indeterminate when the method would
+decreases with $b$ and $q$. For narrow balls, the root at one endpoint is
+usually enclosed by one interval Newton step from the root at the other.
+The result is indeterminate when the method would
 need too much precision, for example when $\log_2 a$ or $\log_2 b$
 exceeds $10\,\mathit{prec} + 10000$, or when neither $I(a,b;x)$ nor
 $I(b,a;1-x)$ can be evaluated near the root without a large loss of
