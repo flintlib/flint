@@ -93,10 +93,17 @@ the smallest $N$ for which the bound is below $2^{-p}$ times an estimate
 of $|a^{-s}|$, by doubling and bisection. For $s$ of moderate size this
 gives $N, M = O(p)$. The cost is dominated by the $N$ powers
 $(a+k)^{-s}$ and the $M$ Bernoulli numbers (cached by
-`bernoulli_cache_compute`). The Bernoulli sum is evaluated term by term
+`bernoulli_cache_compute` up to the size limit of
+[](bernoulli#cache-limit), and generated on the fly in decreasing order
+beyond it). The Bernoulli sum is evaluated term by term
 (`_acb_poly_zeta_em_tail_naive`), or by binary splitting
 (`_acb_poly_zeta_em_tail_bsplit`) for long power series (length at
-least 5 and at least $M/10$). For large
+least 5 and at least $M/10$). When $B_{2M}$ is beyond the cache limit,
+the term-by-term sum is evaluated in nested form from the last term,
+$t_1(B_2 + f_1(B_4 + f_2(\cdots + f_{M-1} B_{2M})))$ with $f_r =
+t_{r+1}/t_r$, and the binary splitting visits the higher half of each
+range first, so that both read the Bernoulli numbers in decreasing
+order. For large
 $|t|$, the remainder bound requires $N \gtrsim |t|/(2\pi)$, so the cost
 grows linearly with the height; this is why the Riemann–Siegel formula,
 with $O(\sqrt{t})$ terms, takes over there.

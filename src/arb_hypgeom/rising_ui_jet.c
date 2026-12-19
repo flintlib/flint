@@ -1,5 +1,7 @@
 /*
     Copyright (C) 2021 Fredrik Johansson
+    Copyright (C) 2026 Fredrik Johansson
+    Developed using Claude Opus 5.5 (BSGS dispatch)
 
     This file is part of FLINT.
 
@@ -26,7 +28,12 @@ arb_hypgeom_rising_ui_jet(arb_ptr res, const arb_t x, ulong n, slong len, slong 
     else if (len == 2)
     {
         if (n <= 30 || arb_bits(x) >= prec / 128)
-            arb_hypgeom_rising_ui_jet_rs(res, x, n, 0, len, prec);
+        {
+            if (n >= 4000 && prec >= 24000)
+                arb_hypgeom_rising_ui_jet_bsgs(res, x, n, len, prec);
+            else
+                arb_hypgeom_rising_ui_jet_rs(res, x, n, 0, len, prec);
+        }
         else
             arb_hypgeom_rising_ui_jet_bs(res, x, n, len, prec);
     }
@@ -39,6 +46,10 @@ arb_hypgeom_rising_ui_jet(arb_ptr res, const arb_t x, ulong n, slong len, slong 
         else if (len >= 64 || (arb_bits(x) + 1 < prec / 1024 && n >= 32))
         {
             arb_hypgeom_rising_ui_jet_bs(res, x, n, len, prec);
+        }
+        else if (len <= 8 && n >= 3000 && prec >= 16000)
+        {
+            arb_hypgeom_rising_ui_jet_bsgs(res, x, n, len, prec);
         }
         else
         {

@@ -12,7 +12,8 @@
 */
 
 /*
-    Where does _acb_poly_mulmid_fmpzi pay off?
+    How well does _acb_poly_mulmid choose between the classical,
+    transposed and Gaussian integer (fmpzi) algorithms?
 
     Usage: p-mulmid [-s mullow|mul|sqr] [-r 0|1] [-w maxwork]
 
@@ -21,14 +22,11 @@
       -w   skip cells with n * prec > maxwork (default 2e6)
 
     For well-scaled random coefficients, prints per precision and length
-    t(fmpzi) / min(t(classical), t(transpose)), with the q prec^0.57 value
-    used by _acb_poly_mulmid_use_fmpzi (q = window products per input
-    coefficient; the rule takes fmpzi from 240, 330 for squares) and a
-    mark '*' where the rule takes it. Cells where the ratio is below 1
-    and unmarked, or above 1 and marked, show where the rule is off.
+    the time of the method chosen by _acb_poly_mulmid_method divided by
+    the time of the fastest method, followed by the chosen method (c, t
+    or f) and the fastest one. Ratios above 1 show where the rule is off.
 */
 
-#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 #include "acb_poly.h"
@@ -146,7 +144,7 @@ int main(int argc, char * argv[])
 
     flint_rand_init(state);
 
-    flint_printf("%s, %s: t(fmpzi) / min(t(classical), t(transpose)) [q prec^0.57]\n",
+    flint_printf("%s, %s: t(chosen) / t(fastest), chosen/fastest method\n",
                  shape == 0 ? "n x n -> [0, n)" : shape == 1 ? "n x n" : "n^2 -> [0, n)",
                  radii ? "radii 2^-prec" : "exact");
     flint_printf("%6s", "prec\\n");
@@ -164,8 +162,9 @@ int main(int argc, char * argv[])
         {
             slong n = lens[li], nhi = (shape == 1) ? 2 * n - 1 : n, k;
             acb_ptr a, b, z;
-            double best[3], terms = 0, q;
-            int use;
+            double best[3], tbest;
+            int method, fallback, fastest;
+            static const char name[3] = { 'c', 't', 'f' };
 
             if ((double) n * prec > maxwork)
             {
@@ -182,13 +181,15 @@ int main(int argc, char * argv[])
 
             time_all(best, z, a, b, n, nhi, prec);
 
-            for (k = 0; k < nhi; k++)
-                terms += FLINT_MIN(k, n - 1) - FLINT_MAX(0, k - n + 1) + 1;
-            q = terms / (2.0 * n);
-            use = _acb_poly_mulmid_use_fmpzi(n, n, 0, nhi, prec, shape == 2);
+            /* fns[]: classical, transpose, fmpzi */
+            method = _acb_poly_mulmid_method(&fallback, a, n, b, n, 0, nhi, prec);
+            k = (method == ACB_POLY_MULMID_FMPZI) ? 2 :
+                (method == ACB_POLY_MULMID_TRANSPOSE) ? 1 : 0;
+            fastest = (best[0] <= best[1] && best[0] <= best[2]) ? 0 :
+                      (best[1] <= best[2]) ? 1 : 2;
+            tbest = best[fastest];
 
-            flint_printf(" %5.2f%c[%5.0f]", best[2] / FLINT_MIN(best[0], best[1]),
-                         use ? '*' : ' ', q * pow((double) prec, 0.57));
+            flint_printf(" %7.2f %c/%c ", best[k] / tbest, name[k], name[fastest]);
             fflush(stdout);
 
             _acb_vec_clear(a, n);

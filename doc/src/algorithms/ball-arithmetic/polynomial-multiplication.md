@@ -175,13 +175,31 @@ its own) to the classical algorithm with more overhead.
 
 ## Selection and cost {#selection}
 
-`_arb_poly_mullow` uses the classical algorithm if the output or one of
-the operands has length at most 7, or if the output length or twice the
-length of the shorter operand is at most a cutoff that is 110 for $p
-\le 128$ and $10^4/(\ln p)^3$ clamped to $[8, 60]$ above (increased by
-25% for squares at $p \ge 256$ and again at $p \ge 4096$). At high
-precision, the integer products are long, and the block algorithm wins
-earlier.
+`_arb_poly_mulmid` (which `_arb_poly_mullow` calls with $\mathit{nlo} =
+0$) chooses with a cost model above two limbs of precision. With $T$ the
+number of coefficient products of the classical algorithm in the
+window, $L$ the sum of the lengths, $B_1, B_2$ the largest midpoint
+sizes (at most $p$) and $\ell \le h$ the same sizes capped at the
+relative accuracy of the less accurate operand plus 64 bits (the
+classical algorithm, through `arb_dot`, skips the bits below the radii,
+which the block algorithm multiplies) and floored at one limb, the
+classical cost is about $T h \sqrt{\ell}$ and the block cost about
+$K = L (B_1 + B_2)$ for well-scaled operands; for operands that split
+into several blocks, $K$ is the sum of $(l_u + l_v)(H_u + H_v)$ over
+the pairs of blocks of lengths $l$ and heights $H$, from the same
+decomposition, and the classical cost is divided by $1 + \log_2(n_b)/2$
+for $n_b$ blocks, since `arb_dot` then skips the products that are
+negligible against the largest ones. The block algorithm is used when
+$(T h)^2 \ell \ge (96 K)^2$, which for full-size well-scaled operands
+reads $T \sqrt{p} \ge 192 L$, and products with $T^2 p < (96 L)^2$ are
+classical without inspecting the coefficients. Fitted to about 2000
+measured shapes (balanced, truncated, unbalanced and squared products,
+lengths 2 to 4096, 192 to $2^{18}$ bits, full-size, small exact and
+low-accuracy coefficients), the choice is on average within 3% of the
+faster algorithm on random validation shapes, including middle products
+and badly scaled operands. For $p \le 128$, the classical algorithm is
+used if the output length or twice the length of the shorter operand is
+at most 110.
 
 For operands of length $n$ that form single blocks, the midpoint product
 is one integer polynomial product with $O(p + \log n)$-bit coefficients,
@@ -192,11 +210,18 @@ classical algorithm costs $O(n^2 M(p))$.
 
 ## Complex polynomials {#complex}
 
-For complex polynomials, `_acb_poly_mullow` and `_acb_poly_mulmid`
-first try `_acb_poly_mulmid_fmpzi`, when `_acb_poly_mulmid_use_fmpzi`
-predicts that it is faster (roughly, when the number of coefficient
-products per input coefficient times $p^{0.57}$ is at least 240, or 330
-for squares). It scales both operands as above, using the larger of
+For complex polynomials, `_acb_poly_mulmid` (which `_acb_poly_mullow`
+calls with $\mathit{nlo} = 0$) chooses between three algorithms with
+the cost model of the real case (`_acb_poly_mulmid_method`), computed
+from both parts of the coefficients: the Gaussian integer product
+`_acb_poly_mulmid_fmpzi` for operands that form single blocks when
+$(T h)^2 \ell \ge (63 K)^2$, otherwise the transposed algorithm when
+$(T h)^2 \ell \ge (126 K)^2$, otherwise the classical algorithm; if
+`_acb_poly_mulmid_fmpzi` refuses the input, the second rule decides.
+Fitted to about 2200 random shapes at 32 to $2^{18}$ bits (including
+real-only, exact Gaussian integer, low-accuracy and badly scaled
+coefficients), the choice is on average within 4% of the fastest of the
+three. `_acb_poly_mulmid_fmpzi` scales both operands as above, using the larger of
 the real and imaginary midpoints for the slope, writes all real and
 imaginary midpoints of each operand as Gaussian integers times a single
 power of two, and fails if this needs more than $3p + 512$ bits. The
@@ -226,7 +251,8 @@ small part; it is available but not used by default.
   between them. `_arb_poly_addmulmid_mag` exposes the radius products.
 - `_acb_poly_mulmid_fmpzi`, `_acb_poly_mullow_transpose`,
   `_acb_poly_mullow_transpose_gauss` and `_acb_poly_mullow_classical` are
-  the complex algorithms, selected by `_acb_poly_mullow`.
+  the complex algorithms, selected by `_acb_poly_mulmid` (and through
+  it `_acb_poly_mullow`) with `_acb_poly_mulmid_method`.
 - Over the generic ball contexts of [](gr_poly), `_gr_poly_mullow` and
   `_gr_poly_mulmid` call these functions, so that every generic
   polynomial algorithm over `arb` and `acb` coefficients uses them.

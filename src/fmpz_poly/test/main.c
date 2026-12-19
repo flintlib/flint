@@ -125,6 +125,7 @@
 #include "t-mulmid_mpn.c"
 #include "t-mulmid_classical_fft_small.c"
 #include "t-mulmid_KS.c"
+#include "t-mulmid_split.c"
 #include "t-mulmid_SS.c"
 #include "t-mulmid_toom_karatsuba.c"
 #include "t-mulmid_toom_scalar.c"
@@ -318,6 +319,7 @@ test_struct tests[] =
     TEST_FUNCTION(fmpz_poly_mulmid_mpn),
     TEST_FUNCTION(fmpz_poly_mulmid_classical_fft_small),
     TEST_FUNCTION(fmpz_poly_mulmid_KS),
+    TEST_FUNCTION(fmpz_poly_mulmid_split),
     TEST_FUNCTION(fmpz_poly_mulmid_SS),
     TEST_FUNCTION(fmpz_poly_mulmid_toom_karatsuba),
     TEST_FUNCTION(fmpz_poly_mulmid_toom_scalar),

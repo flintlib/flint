@@ -1,5 +1,5 @@
 /*
-    Copyright (C) 2014 Fredrik Johansson
+    Copyright (C) 2014, 2026 Fredrik Johansson
 
     This file is part of FLINT.
 
@@ -12,9 +12,14 @@
 #include "acb_poly.h"
 #include "bernoulli.h"
 
+/* The leaves are visited in decreasing order of j (the right half
+   first), so that the Bernoulli numbers B_(2j+2) are read in decreasing
+   order: from the cache below its size limit, and generated on the fly
+   above it. */
 static void
 bsplit(acb_ptr P, acb_ptr T, const acb_t s, const acb_t Na,
-    slong a, slong b, int cont, slong len, slong prec)
+    slong a, slong b, int cont, bernoulli_cached_rev_struct * bern,
+    slong len, slong prec)
 {
     slong plen = FLINT_MIN(2 * (b - a) + 1, len);
 
@@ -68,8 +73,11 @@ bsplit(acb_ptr P, acb_ptr T, const acb_t s, const acb_t Na,
         _acb_vec_scalar_div(P, P, plen, T, prec);
 
         /* T = P * B_{2j+2} */
-        _acb_vec_scalar_mul_fmpz(T, P, plen, fmpq_numref(bernoulli_cache + 2 * j + 2), prec);
-        _acb_vec_scalar_div_fmpz(T, T, plen, fmpq_denref(bernoulli_cache + 2 * j + 2), prec);
+        {
+            const fmpq * B = bernoulli_cached_rev_get(bern, 2 * j + 2);
+            _acb_vec_scalar_mul_fmpz(T, P, plen, fmpq_numref(B), prec);
+            _acb_vec_scalar_div_fmpz(T, T, plen, fmpq_denref(B), prec);
+        }
 
         fmpz_clear(t);
     }
@@ -90,8 +98,8 @@ bsplit(acb_ptr P, acb_ptr T, const acb_t s, const acb_t Na,
         P2 = T1 + len1;
         T2 = P2 + len2;
 
-        bsplit(P1, T1, s, Na, a, m, 1, len, prec);
-        bsplit(P2, T2, s, Na, m, b, 1, len, prec);
+        bsplit(P2, T2, s, Na, m, b, 1, bern, len, prec);
+        bsplit(P1, T1, s, Na, a, m, 1, bern, len, prec);
 
         /* P = P1 * P2 */
         if (cont)
@@ -109,6 +117,7 @@ void
 _acb_poly_zeta_em_tail_bsplit(acb_ptr z, const acb_t s, const acb_t Na, acb_srcptr Nasx, slong M, slong len, slong prec)
 {
     acb_ptr P, T;
+    bernoulli_cached_rev_t bern;
 
     if (M < 1)
     {
@@ -116,12 +125,14 @@ _acb_poly_zeta_em_tail_bsplit(acb_ptr z, const acb_t s, const acb_t Na, acb_srcp
         return;
     }
 
-    BERNOULLI_ENSURE_CACHED(2 * M);
+    bernoulli_cached_rev_init(bern, 2 * M);
 
     P = _acb_vec_init(len);
     T = _acb_vec_init(len);
 
-    bsplit(P, T, s, Na, 0, M, 0, len, prec);
+    bsplit(P, T, s, Na, 0, M, 0, bern, len, prec);
+
+    bernoulli_cached_rev_clear(bern);
 
     _acb_poly_mullow(z, T, len, Nasx, len, len, prec);
 

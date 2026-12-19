@@ -11,6 +11,7 @@
 
 #include "arb_poly.h"
 #include "arb_poly/impl.h"
+#include "arb_hypgeom.h"
 #include "arb_hypgeom/impl.h"
 
 void
@@ -73,6 +74,13 @@ _arb_poly_digamma_series(arb_ptr res, arb_srcptr h, slong hlen, slong len, slong
 
             _arb_vec_add(u, u, t, len, wp);
         }
+    }
+    else if (_arb_hypgeom_lgamma_jet_use(len + 1, prec))
+    {
+        /* psi(h + eps) = sum_i (i + 1) [eps^(i+1)] log Gamma(h + eps) eps^i */
+        arb_hypgeom_lgamma_jet(u, h, 1, len, wp);
+        for (i = 1; i < len; i++)
+            arb_mul_ui(u + i, u + i, i + 1, wp);
     }
     else
     {

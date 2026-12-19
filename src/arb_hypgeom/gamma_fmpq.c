@@ -578,6 +578,60 @@ cleanup:
     return success;
 }
 
+/* Saddle-point series (gamma_fmpq_saddle.c) for large x at high precision.
+   Its binary splitting has entries of about log2(j) + bits(p) bits per
+   step for x = p/q, so its cost grows linearly with bits(p) (that is,
+   with both the size of x and the size of q), while the Stirling series
+   hardly depends on either: the height is limited to bits(p) <= prec / 2400
+   (measured break-even bits(p) about 40, 100 and 410 at 10^5, 3 10^5 and
+   10^6 bits). Its error bound (with the exact maximum of |g| on the
+   Cauchy circle) allows x down to about 12 prec, with a number of terms
+   within a few percent of the observed minimum. Against the best of the
+   other methods (the Stirling series with a warm Bernoulli cache, or the
+   reduction to (0, 1] by an exact rising factorial for small q, whose
+   cost grows with x), measured for q = 1 and q = 7:
+     prec 1.5 10^5:  0.8 - 1.0 times (not used);
+     prec 2 10^5:    1.0 at 30 prec, 1.1 - 1.2 times faster at 50 prec;
+     prec 3 10^5:    1.1 - 1.6 times faster from 30 prec, 1.15 at 20 prec
+                     for q = 7 (0.65 for integers, which use the rising
+                     factorial there);
+     prec 6 10^5:    1.15 - 2.6 times from 30 prec, 2.2 - 3.2 at 50 prec;
+     prec 10^6:      2.5 times at 50 prec, 5.5 - 6.4 times from
+                     300 prec (0.6 at 20 prec for integers).
+   Against the Stirling series with a cold Bernoulli cache it is 1.3 - 2
+   times faster already from 10^5 bits and 20 prec. */
+#define GAMMA_FMPQ_SADDLE_PREC 200000
+#define GAMMA_FMPQ_SADDLE_HEIGHT_DIV 2400
+
+/* mult: x >= mult * prec, before (top) or after (late) the reductions for
+   small denominators have been considered */
+static double
+_gamma_fmpq_saddle_mult(slong prec, int late)
+{
+    if (prec < 300000)
+        return 50.0;
+    return late ? 20.0 : 30.0;
+}
+
+int
+_arb_hypgeom_gamma_fmpq_use_saddle(const fmpq_t x, slong prec, int late)
+{
+    slong xbits;
+
+    if (prec < GAMMA_FMPQ_SADDLE_PREC || fmpz_sgn(fmpq_numref(x)) <= 0)
+        return 0;
+
+    if ((slong) fmpz_bits(fmpq_numref(x)) > prec / GAMMA_FMPQ_SADDLE_HEIGHT_DIV)
+        return 0;
+
+    /* the parameter choice uses x as a double */
+    xbits = (slong) fmpz_bits(fmpq_numref(x)) - (slong) fmpz_bits(fmpq_denref(x));
+    if (xbits > 1000)
+        return 0;
+
+    return fmpq_get_d(x) >= _gamma_fmpq_saddle_mult(prec, late) * prec;
+}
+
 void
 arb_hypgeom_gamma_fmpq(arb_t y, const fmpq_t x, slong prec)
 {
@@ -585,6 +639,10 @@ arb_hypgeom_gamma_fmpq(arb_t y, const fmpq_t x, slong prec)
 
     p = *fmpq_numref(x);
     q = *fmpq_denref(x);
+
+    if (_arb_hypgeom_gamma_fmpq_use_saddle(x, prec, 0) &&
+        _arb_hypgeom_gamma_fmpq_saddle(y, x, prec, 3, 0.0))
+        return;
 
     if ((q == 1 || q == 2 || q == 3 || q == 4 || q == 6) && !COEFF_IS_MPZ(p))
     {
@@ -640,6 +698,10 @@ arb_hypgeom_gamma_fmpq(arb_t y, const fmpq_t x, slong prec)
 
         return;
     }
+
+    if (_arb_hypgeom_gamma_fmpq_use_saddle(x, prec, 1) &&
+        _arb_hypgeom_gamma_fmpq_saddle(y, x, prec, 3, 0.0))
+        return;
 
     if (arb_hypgeom_gamma_fmpq_taylor(y, x, prec))
         return;
