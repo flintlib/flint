@@ -48,8 +48,8 @@ Python's `math` and `cmath`.
 
 Elements belong to parent rings such as `ZZ` (the integers, `fmpz`),
 `QQ` (`fmpq`), `RR` and `CC` (real and complex balls, `arb` and `acb`),
-`QQbar` (algebraic numbers, `qqbar`) and `ZZx` (polynomials). Methods on a
-ring compute functions with values in that ring:
+`QQbar` (algebraic numbers, `qqbar`) and `ZZx` (integer polynomials,
+`fmpz_poly`). Methods on a ring compute functions with values in that ring:
 
 ```
 >>> from flint_ctypes import *
