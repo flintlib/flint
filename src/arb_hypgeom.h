@@ -165,9 +165,15 @@ void arb_hypgeom_gamma_upper_series(arb_poly_t g, const arb_t s, const arb_poly_
 
 void arb_hypgeom_gamma_upper_integration(arb_t res, const arb_t s, const arb_t z, int regularized, slong prec);
 
+void arb_hypgeom_gamma_lower_inv(arb_t res, const arb_t s, const arb_t p, slong prec);
+void arb_hypgeom_gamma_upper_inv(arb_t res, const arb_t s, const arb_t q, slong prec);
+
 void arb_hypgeom_beta_lower(arb_t res, const arb_t a, const arb_t c, const arb_t z, int regularized, slong prec);
 void arb_hypgeom_beta_lower_series(arb_poly_t res, const arb_t a, const arb_t b, const arb_poly_t z, int regularized, slong len, slong prec);
 void _arb_hypgeom_beta_lower_series(arb_ptr res, const arb_t a, const arb_t b, arb_srcptr z, slong zlen, int regularized, slong len, slong prec);
+
+void arb_hypgeom_beta_lower_inv(arb_t res, const arb_t a, const arb_t b, const arb_t p, slong prec);
+void arb_hypgeom_beta_upper_inv(arb_t res, const arb_t a, const arb_t b, const arb_t q, slong prec);
 
 void arb_hypgeom_chebyshev_t(arb_t res, const arb_t nu, const arb_t z, slong prec);
 void arb_hypgeom_chebyshev_u(arb_t res, const arb_t nu, const arb_t z, slong prec);
