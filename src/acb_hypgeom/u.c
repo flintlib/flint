@@ -1268,6 +1268,11 @@ u_poly_refine(acb_t best, slong * bestacc, const acb_t a, const acb_t b, const a
     limit = 16.0 * prec + 8.0 * nterms + 1000.0;
     limit = FLINT_MIN(limit, maxwp);
 
+    /* (parameters close to or beyond the range of a double: see
+       f_poly_refine in 2f1.c) */
+    if (!(budget < 1e300))
+        limit = FLINT_MIN(limit, 4.0 * prec + 4000.0);
+
     for (iter = 0; iter < 30 && *bestacc < accept; iter++)
     {
         wp2 = (acc >= 4) ? wp + (accept - acc) + 10 + wp / 64 : 2 * wp;

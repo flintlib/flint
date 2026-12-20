@@ -122,5 +122,52 @@ TEST_FUNCTION_START(acb_hypgeom_pfq, state)
         acb_clear(res2);
     }
 
+    /* Polynomials of a degree around and beyond the range of an slong
+       whose terms decrease from the start, summed as a power series
+       because of the pole at b = 0: the regularized 1F2(-n; 0, 1; 1/n)
+       differs from the regularized 0F2(0, 1; -1) by less than 1/n. */
+    {
+        acb_struct a[1], b[2];
+        acb_t z, res1, res2;
+        slong e;
+
+        acb_init(a);
+        acb_init(b);
+        acb_init(b + 1);
+        acb_init(z);
+        acb_init(res1);
+        acb_init(res2);
+
+        acb_one(b + 1);
+
+        for (e = FLINT_BITS - 4; e < FLINT_BITS + 4; e++)
+        {
+            acb_set_si(z, -1);
+            acb_hypgeom_pfq(res1, NULL, 0, b, 2, z, 1, 64);
+            arb_add_error_2exp_si(acb_realref(res1), -e);
+
+            acb_set_si(a, -1);
+            acb_mul_2exp_si(a, a, e);
+            acb_one(z);
+            acb_mul_2exp_si(z, z, -e);
+            acb_hypgeom_pfq(res2, a, 1, b, 2, z, 1, 64);
+
+            if (!acb_overlaps(res1, res2) || acb_rel_accuracy_bits(res2) < 50)
+            {
+                flint_printf("FAIL: polynomial of degree 2^%wd\n\n", e);
+                flint_printf("res1 = "); acb_printd(res1, 30); flint_printf("\n\n");
+                flint_printf("res2 = "); acb_printd(res2, 30); flint_printf("\n\n");
+                flint_abort();
+            }
+        }
+
+        acb_clear(a);
+        acb_clear(b);
+        acb_clear(b + 1);
+        acb_clear(z);
+        acb_clear(res1);
+        acb_clear(res2);
+    }
+
     TEST_FUNCTION_END(state);
 }

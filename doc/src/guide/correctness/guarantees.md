@@ -1,6 +1,6 @@
 ---
 title: What FLINT guarantees
-summary: Provably correct algorithms as the rule; the documented exceptions (probable primes, Monte Carlo methods, conjectures, floating point); randomised algorithms with certified output; and answers that may be "unknown".
+summary: Provably correct algorithms as the rule; the generalised Riemann hypothesis, which FLINT takes as proved; the documented exceptions (probable primes, Monte Carlo methods, floating point); randomised algorithms with certified output; and answers that may be "unknown".
 order: 1
 ---
 
@@ -28,8 +28,8 @@ small risk is acceptable in exchange for speed:
 | Proved | Not proved |
 |---|---|
 | `n_is_prime`: deterministic for every word-size $n$ | `n_is_probabprime`: obsolete, now the same as `n_is_prime` |
-| `n_ll_is_prime`: proves or disproves primality of two-limb integers up to about 81 bits, and returns $-1$ (unknown) above | |
-| `fmpz_is_prime`: a proof (Pocklington, Morrison or Brillhart–Lehmer–Selfridge tests, APRCL or ECPP) | `fmpz_is_probabprime`: exact up to 64 bits, and up to about 81 bits where `n_ll_is_prime` decides; above that the Baillie–PSW test |
+| `n_ll_is_prime`: proves or disproves primality of two-limb integers up to about 81 bits (all of them with 32-bit limbs), and returns $-1$ (unknown) above | |
+| `fmpz_is_prime`: a proof (Pocklington, Morrison or Brillhart–Lehmer–Selfridge tests, APRCL or ECPP) | `fmpz_is_probabprime`: exact up to 64 bits, and up to about 81 bits where `n_ll_is_prime` decides (64-bit limbs); above that the Baillie–PSW test |
 | `fmpzi_is_prime` | `fmpzi_is_probabprime` |
 | `fmpz_nextprime(res, n, 1)`, `fmpz_randprime(f, state, bits, 1)` | the same with `proved = 0`, which for large numbers use GMP's `mpz_nextprime` |
 | `fmpz_factor`: every factor is proved prime | `fmpz_factor_smooth(..., proved = 0)`: factors are probable primes |
@@ -88,6 +88,43 @@ A "composite" answer is always certain: a number that fails a probable
 prime test is composite. Only the answer "prime" of the probable
 versions lacks a proof.
 
+## The generalised Riemann hypothesis {#grh}
+
+FLINT takes two forms of the generalised Riemann hypothesis as theorems,
+and functions that rely on them count as proved:
+
+- *GRH for Dirichlet L-functions*: every zero of $L(s, \chi)$ with
+  $0 < \operatorname{Re}(s) < 1$ has real part $1/2$. Alpöge, working with
+  Claude, released a formal proof of it and of the Riemann hypothesis in
+  Lean in November 2026 [@Alp2026]. The Lean FRO and the Mathlib
+  Initiative certified the statement and proof of the Riemann hypothesis
+  [@LeanRH2026], and the GRH theorems were checked by Lean's kernel and by
+  independent kernels [@SutGRH2026].
+- *The extended Riemann hypothesis (ERH)*: the same for the Dedekind zeta
+  function of every number field. It implies GRH for the L-functions of
+  finite-order Hecke characters, such as the characters of a class group,
+  which are factors of the Dedekind zeta function of a ray class field.
+  OpenAI released a formal proof in Lean, which also proves GRH for
+  Dirichlet L-functions independently, in December 2026 [@OAI2026ERH]; it
+  passed the same kinds of checks [@SutERH2026].
+
+Both proofs were published as Lean formalisations and checked
+mechanically; at the time of writing (December 2026) the accompanying
+human-readable accounts had not been through journal peer review. The
+functions that depend on these theorems are:
+
+| Function | What depends on GRH or ERH |
+|---|---|
+| `n_ll_is_prime`, `n_ll_is_prime_miller` | primality of $n \ge \psi_{13} \approx 3.3 \cdot 10^{24}$ (64-bit machines), by [Miller's test](algorithms/number-theory/primality-miller) (Dirichlet GRH) |
+| `fmpz_is_prime_miller` | every answer "prime" for $n \ge \psi_{13}$ (Dirichlet GRH) |
+| `fmpz_is_prime` | with AVX-512 IFMA only: primality of $\psi_{13} \le n < 2^{256}$ (Dirichlet GRH) |
+| `qfb_exponent_grh` | that the prime forms used generate the class group (ERH) |
+
+A user who wants primality proofs that rely on neither can use
+`n_ll_is_prime_sw` (below $\psi_{13}$), `ecpp_is_prime` or
+`aprcl_is_prime`, or `ecpp_prove`, which also returns a certificate that
+can be checked independently.
+
 ## Other documented exceptions {#exceptions}
 
 - *Monte Carlo methods.* Some multimodular algorithms can stop as soon
@@ -101,8 +138,6 @@ versions lacks a proof.
   `fmpz_poly_resultant`, ...) always pass `proved = 1`.
 - *Heuristic results.* `qfb_exponent` returns the exponent of a class
   group with high probability, without a proof.
-- *Conjectures.* `qfb_exponent_grh` is correct if the generalised
-  Riemann hypothesis holds.
 - *Bounds checked numerically.* A few auxiliary bounds are verified for
   all word-size arguments but not proved in general, for example
   `arith_bell_number_size`.
@@ -215,13 +250,16 @@ the functions answering them have a way to say so:
   a real ball that contains zero. Predicates return a `truth_t`, one of
   `T_TRUE`, `T_FALSE` and `T_UNKNOWN`. See [](gr#status) and
   [](gr#truth).
-- The exact real and complex numbers of [](ca) represent numbers
-  symbolically, and equality of such numbers is not decidable in
-  general. Predicates such as `ca_check_is_zero` return `T_UNKNOWN`
-  when no proof is found; see [](ca/check-is-zero#unknown) and
-  [](algorithms/exact/zero-testing#in-practice). The
-  algebraic numbers of [](qqbar) are an exception: every question about
-  them is decided.
+- The exact real and complex numbers of tower arithmetic ([](tca),
+  and the legacy [](ca)) represent numbers symbolically, and equality
+  of such numbers is not known to be decidable in general. Predicates
+  return `T_UNKNOWN` when no proof is found within the effort limits;
+  see [](algorithms/exact/zero-testing#decided),
+  [](algorithms/exact/zero-testing#in-practice) and
+  [](ca/check-is-zero#unknown). Algebraic numbers are an exception:
+  every question about them is decided by [](qqbar), and by the `tca`
+  fields unless an effort limit is exhausted, which the unlimited mode
+  ([](algorithms/exact/effort-limits)) rules out.
 - Other functions that may fail document which return value means
   failure, such as $-1$ for `n_ll_is_prime` above, or 0 for
   `fmpz_poly_gcd_heuristic` and for `fmpz_factor_smooth` when the

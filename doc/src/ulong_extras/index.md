@@ -817,15 +817,68 @@ already known to have no small factors.
 int n_ll_is_prime(ulong nhi, ulong nlo)
 
 Primality test for the two-limb integer $n = n_{hi} B + n_{lo}$ with
-$n_{hi} \ne 0$. Returns 1 (prime), 0 (composite) or $-1$ (unknown). The
-answer is always definite below about $2^{81}$ on 64-bit machines.
+$n_{hi} \ne 0$. Returns 1 (prime) or 0 (composite). Below the
+Sorenson-Webster bound $\psi_{13} \approx 3.3 \cdot 10^{24}$ (about
+$2^{81.5}$), and for every two-limb $n$ on 32-bit machines, the answer
+rests on the Sorenson-Webster bound alone [@SorWeb2016]. Above that bound,
+on 64-bit machines, it also relies on the generalized Riemann hypothesis for Dirichlet L-functions,
+which FLINT takes as proved ([](guide/correctness/guarantees#grh)).
 
 ::: details
-For $n$ up to about 81 bits, trial division is followed by a strong probable
-prime test with the first 13 primes as bases, which proves primality in this
-range [@SorWeb2016]. For larger $n$, trial division and a base-2 test are
-done and the function returns 0 or $-1$; use `fmpz_is_prime` for a proof.
-On 32-bit machines the function currently always returns $-1$.
+This is `n_ll_is_prime_sw`, followed for $n \ge \psi_{13}$ by
+`n_ll_is_prime_miller` when the base-2 test passes. See
+[](algorithms/number-theory/primality-miller).
+:::
+:::
+
+::: function
+int n_ll_is_prime_sw(ulong nhi, ulong nlo)
+
+As `n_ll_is_prime` for $n < \psi_{13} \approx 3.3 \cdot 10^{24}$, and for every
+two-limb $n$ on 32-bit machines. For larger $n$, does trial division and a
+base-2 strong probable prime test only, and returns 0 (composite) or $-1$
+(a base-2 strong probable prime). This is what callers that only need a
+probable prime test should use: it costs a few microseconds at most.
+
+::: details
+For $n < \psi_{13}$, trial division is followed by a strong probable prime
+test with the first 13 primes as bases, which proves primality in this
+range [@SorWeb2016].
+:::
+:::
+
+::: function
+int n_ll_is_prime_miller(ulong nhi, ulong nlo)
+
+Miller's primality test for the two-limb integer $n = n_{hi} B + n_{lo}$.
+Returns 1 (prime) or 0 (composite) for every two-limb $n$. The test is
+correct by the generalized Riemann hypothesis for Dirichlet L-functions,
+which FLINT takes as proved ([](guide/correctness/guarantees#grh)). On 32-bit machines this is the same as
+`n_ll_is_prime`.
+
+::: details
+$n$ is tested for being a strong probable prime to every prime base up to
+$(\ln n)^2$, about 450 to 1000 bases; no trial division is done. With
+AVX-512 IFMA, from 103 bits, the bases are spread over the threads given
+by `flint_get_num_threads`. See [](algorithms/number-theory/primality-miller)
+for why the bases suffice, the arithmetic and timings.
+:::
+:::
+
+::: function
+int n_ll_is_strong_probabprime2(ulong nhi, ulong nlo)
+int n_ll_is_strong_probabprime(ulong nhi, ulong nlo, ulong ahi, ulong alo)
+
+Test whether the odd two-limb integer $n = n_{hi} B + n_{lo}$ ($n_{hi} \ne
+0$) is a strong probable prime to base 2, respectively to base $a = a_{hi} B
++ a_{lo}$ with $0 \le a < n$. Returns 1 or 0; as for
+`fmpz_is_strong_probabprime`, $a \in \{0, 1, n - 1\}$ gives 1.
+
+::: details
+Two-word Montgomery arithmetic with 4-bit windows; for base 2 below about
+$2^{92}$ ($n_{hi} < B^{1/2}/12$), the "1.5-limb" Barrett arithmetic of
+`n_ll_small_2_powmod`, where the doublings cost almost nothing. Used by
+`n_ll_is_prime` and by `fmpz_is_strong_probabprime` for two-limb $n$.
 :::
 :::
 
@@ -1149,6 +1202,27 @@ directly when an `nmod_t` for $p$ is available.
 :::
 
 ::: function
+int n_ll_sqrtmod(nn_ptr r, ulong ahi, ulong alo, ulong nhi, ulong nlo)
+
+Square root of $a = a_{hi} B + a_{lo}$ modulo the odd two-limb prime $n =
+n_{hi} B + n_{lo}$ ($n_{hi} \ne 0$), for $0 \le a < n$, with the conventions
+of `flint_mpn_sqrtmod`: sets $(r, 2)$ to a square root and returns 1;
+returns 0, setting $r$ to zero, if the Jacobi symbol $(a/n)$ is $-1$
+(conclusive whether or not $n$ is prime), and $-1$ if the algorithm failed
+(for $n$ not prime, or, as for `flint_mpn_sqrtmod`, for a prime whose least
+quadratic nonresidue exceeds $2^{20}$, which is not known to occur). A
+returned root is always genuine.
+
+::: details
+Two-word Montgomery arithmetic: for $n - 1 = 2^s q$ with $q$ odd, a single
+exponentiation when $s \le 2$ ($a^{(n+1)/4}$, or Atkin's formula), and
+Tonelli–Shanks with a small nonresidue otherwise, which costs two
+exponentiations plus $O(s^2)$ products (`flint_mpn_sqrtmod` uses this
+function for two limbs when $s < 32$, and Müller's algorithm beyond).
+:::
+:::
+
+::: function
 slong n_sqrtmod_2pow(ulong ** sqrt, ulong a, slong exp)
 slong n_sqrtmod_primepow(ulong ** sqrt, ulong a, ulong p, slong exp)
 slong n_sqrtmodn(ulong ** sqrt, ulong a, n_factor_t * fac)
@@ -1254,6 +1328,17 @@ ulong n_randprime(flint_rand_t state, ulong bits, int proved)
 Returns a random prime with exactly `bits` bits, where
 $2 \le \mathit{bits} \le \bits$. The result is always a proved prime;
 the flag `proved` has no effect.
+:::
+
+::: function
+ulong n_randprime_mod(flint_rand_t state, ulong bits, ulong r, ulong m, int proved)
+
+A random prime (`proved` = 1) or probable prime (`proved` = 0) of
+`bits` bits congruent to $r$ modulo $m$, where $0 \le r < m$ and
+$\gcd(r, m) = 1$; an exception is thrown otherwise, or if there is no
+such prime (which can happen when $m$ is large relative to
+$2^{\mathit{bits}}$). For $r = 1$ these are the primes which split
+completely in the cyclotomic field of order $m$.
 :::
 
 ::: function

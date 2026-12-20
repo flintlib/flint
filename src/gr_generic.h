@@ -129,6 +129,7 @@ WARN_UNUSED_RESULT int gr_generic_set_fmpq(gr_ptr res, const fmpq_t y, gr_ctx_t 
 #define GR_PARSE_RING_EXPONENTS 2
 
 WARN_UNUSED_RESULT int gr_generic_set_str_expr(gr_ptr res, const char * s, int flags, gr_ctx_t ctx);
+WARN_UNUSED_RESULT int gr_generic_set_str_expr_terminals(gr_ptr res, const char * s, int flags, const char ** names, gr_srcptr values, slong num, int use_gens, gr_ctx_t ctx);
 WARN_UNUSED_RESULT int gr_generic_set_str(gr_ptr res, const char * s, gr_ctx_t ctx);
 WARN_UNUSED_RESULT int gr_generic_set_str_balance_additions(gr_ptr res, const char * s, gr_ctx_t ctx);
 WARN_UNUSED_RESULT int gr_generic_set_str_ring_exponents(gr_ptr res, const char * s, gr_ctx_t ctx);
@@ -218,6 +219,13 @@ WARN_UNUSED_RESULT int gr_generic_cmp(int * res, gr_srcptr x, gr_srcptr y, gr_ct
 WARN_UNUSED_RESULT int gr_generic_cmpabs(int * res, gr_srcptr x, gr_srcptr y, gr_ctx_t ctx);
 WARN_UNUSED_RESULT int gr_generic_cmp_other(int * res, gr_srcptr x, gr_srcptr y, gr_ctx_t y_ctx, gr_ctx_t ctx);
 WARN_UNUSED_RESULT int gr_generic_cmpabs_other(int * res, gr_srcptr x, gr_srcptr y, gr_ctx_t y_ctx, gr_ctx_t ctx);
+WARN_UNUSED_RESULT int gr_generic_sgn_re(int * res, gr_srcptr x, gr_ctx_t ctx);
+WARN_UNUSED_RESULT int gr_generic_sgn_im(int * res, gr_srcptr x, gr_ctx_t ctx);
+WARN_UNUSED_RESULT int gr_generic_cmp_re(int * res, gr_srcptr x, gr_srcptr y, gr_ctx_t ctx);
+WARN_UNUSED_RESULT int gr_generic_cmp_im(int * res, gr_srcptr x, gr_srcptr y, gr_ctx_t ctx);
+WARN_UNUSED_RESULT int gr_generic_cmpabs_re(int * res, gr_srcptr x, gr_srcptr y, gr_ctx_t ctx);
+WARN_UNUSED_RESULT int gr_generic_cmpabs_im(int * res, gr_srcptr x, gr_srcptr y, gr_ctx_t ctx);
+truth_t gr_generic_is_real(gr_srcptr x, gr_ctx_t ctx);
 
 WARN_UNUSED_RESULT int gr_generic_poly_factor_roots(gr_ptr c, gr_vec_t fac, fmpz_vec_t mult, gr_srcptr elt, int flags, gr_ctx_t ctx);
 WARN_UNUSED_RESULT int gr_generic_poly_factor(gr_ptr c, gr_vec_t fac, fmpz_vec_t mult, gr_srcptr elt, int flags, gr_ctx_t ctx);

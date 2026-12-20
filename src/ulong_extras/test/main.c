@@ -63,6 +63,8 @@
 #include "t-is_strong_probabprime_precomp.c"
 #include "t-jacobi.c"
 #include "t-ll_is_prime.c"
+#include "t-ll_is_strong_probabprime.c"
+#include "t-ll_sqrtmod.c"
 #include "t-lll_mod_preinv.c"
 #include "t-ll_factor_ecm.c"
 #include "t-ll_factor_rho.c"
@@ -84,6 +86,7 @@
 #include "t-nextprime.c"
 #include "t-nonzero_sizeinbase10.c"
 #include "t-nth_prime_bounds.c"
+#include "t-randprime_mod.c"
 #include "t-urandint.c"
 #include "t-pow.c"
 #include "t-powmod2.c"
@@ -169,6 +172,8 @@ test_struct tests[] =
     TEST_FUNCTION(n_is_strong_probabprime_precomp),
     TEST_FUNCTION(n_jacobi),
     TEST_FUNCTION(n_ll_is_prime),
+    TEST_FUNCTION(n_ll_is_strong_probabprime),
+    TEST_FUNCTION(n_ll_sqrtmod),
     TEST_FUNCTION(n_lll_mod_preinv),
     TEST_FUNCTION(n_ll_factor_ecm),
     TEST_FUNCTION(n_ll_factor_rho),
@@ -190,6 +195,7 @@ test_struct tests[] =
     TEST_FUNCTION(n_nextprime),
     TEST_FUNCTION(n_nonzero_sizeinbase10),
     TEST_FUNCTION(n_nth_prime_bounds),
+    TEST_FUNCTION(n_randprime_mod),
     TEST_FUNCTION(n_urandint),
     TEST_FUNCTION(n_pow),
     TEST_FUNCTION(n_powmod2),

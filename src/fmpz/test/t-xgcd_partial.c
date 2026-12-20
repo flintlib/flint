@@ -68,5 +68,87 @@ TEST_FUNCTION_START(fmpz_xgcd_partial, state)
         fmpz_clear(t2);
     }
 
+    /* The result is the first pair of consecutive remainders with
+       r1 <= L, as in the plain Euclidean algorithm */
+    for (i = 0; i < 1000 * flint_test_multiplier(); i++)
+    {
+        fmpz_t co1, co2, f, g, a, b, c, t1, L;
+        slong bits;
+
+        fmpz_init(co1);
+        fmpz_init(co2);
+        fmpz_init(f);
+        fmpz_init(g);
+        fmpz_init(a);
+        fmpz_init(b);
+        fmpz_init(c);
+        fmpz_init(t1);
+        fmpz_init(L);
+
+        bits = 2 + n_randint(state, 400);
+        fmpz_randtest_unsigned(g, state, bits);
+        fmpz_add_ui(g, g, 2);
+        fmpz_randm(f, state, g);
+        fmpz_add_ui(f, f, 1);
+        if (fmpz_equal(f, g))
+            fmpz_sub_ui(f, f, 1);
+
+        switch (n_randint(state, 3))
+        {
+            case 0:
+                fmpz_randtest_unsigned(L, state, n_randint(state, bits + 2));
+                break;
+            case 1:
+                /* about sqrt(g), as in qfb and Cornacchia */
+                fmpz_sqrt(L, g);
+                if (n_randint(state, 2))
+                    fmpz_add_si(L, L, (slong) n_randint(state, 5) - 2);
+                break;
+            default:
+                /* a remainder of the sequence, or a neighbour */
+                fmpz_set(a, g);
+                fmpz_set(b, f);
+                while (!fmpz_is_zero(b) && n_randint(state, 8) != 0)
+                {
+                    fmpz_mod(c, a, b);
+                    fmpz_swap(a, b);
+                    fmpz_swap(b, c);
+                }
+                fmpz_add_si(L, b, (slong) n_randint(state, 3) - 1);
+        }
+
+        fmpz_set(a, g);
+        fmpz_set(b, f);
+        while (!fmpz_is_zero(b) && fmpz_cmp(b, L) > 0)
+        {
+            fmpz_mod(c, a, b);
+            fmpz_swap(a, b);
+            fmpz_swap(b, c);
+        }
+
+        fmpz_set(t1, g);
+        fmpz_xgcd_partial(co2, co1, g, f, L);
+
+        if (!fmpz_equal(g, a) || !fmpz_equal(f, b))
+            TEST_FUNCTION_FAIL("remainders\nr2 = %{fmpz}, r1 = %{fmpz}\n"
+                "expected %{fmpz}, %{fmpz}\nL = %{fmpz}\n", g, f, a, b, L);
+
+        fmpz_mul(c, co2, f);
+        fmpz_submul(c, co1, g);
+        fmpz_abs(c, c);
+        if (!fmpz_equal(c, t1))
+            TEST_FUNCTION_FAIL("cofactors\n");
+
+        fmpz_clear(co1);
+        fmpz_clear(co2);
+        fmpz_clear(f);
+        fmpz_clear(g);
+        fmpz_clear(a);
+        fmpz_clear(b);
+        fmpz_clear(c);
+        fmpz_clear(t1);
+        fmpz_clear(L);
+    }
+
     TEST_FUNCTION_END(state);
 }

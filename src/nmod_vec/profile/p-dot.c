@@ -23,6 +23,14 @@
 /* direct: dot / dot_rev / dot expr   */
 /*------------------------------------*/
 
+/* the operands are aligned on 64 bytes: the SIMD dot products depend on
+   their placement (up to 1.45 times slower off a 64-byte boundary on Ice
+   Lake, at 1024 entries), so all variants are timed on the same one */
+static nn_ptr vec_init_aligned(ulong len)
+{
+    return flint_aligned_alloc(64, ((FLINT_MAX(len, 1) + 7) & ~(ulong) 7) * sizeof(ulong));
+}
+
 // timings excluding dot_params
 void time_dot(ulong len, ulong n, flint_rand_t state)
 {
@@ -30,9 +38,9 @@ void time_dot(ulong len, ulong n, flint_rand_t state)
     nmod_init(&mod, n);
     const dot_params_t params = _nmod_vec_dot_params(len, mod);
 
-    nn_ptr v1 = _nmod_vec_init(len);
+    nn_ptr v1 = vec_init_aligned(len);
     _nmod_vec_rand(v1, state, len, mod);
-    nn_ptr v2 = _nmod_vec_init(len);
+    nn_ptr v2 = vec_init_aligned(len);
     _nmod_vec_rand(v2, state, len, mod);
 
     // store results in volatile variable to avoid that they
@@ -47,8 +55,8 @@ void time_dot(ulong len, ulong n, flint_rand_t state)
 
     printf("%.2e", twall);
 
-    _nmod_vec_clear(v1);
-    _nmod_vec_clear(v2);
+    flint_aligned_free(v1);
+    flint_aligned_free(v2);
 }
 
 void time_dot_rev(ulong len, ulong n, flint_rand_t state)
@@ -57,9 +65,9 @@ void time_dot_rev(ulong len, ulong n, flint_rand_t state)
     nmod_init(&mod, n);
     const dot_params_t params = _nmod_vec_dot_params(len, mod);
 
-    nn_ptr v1 = _nmod_vec_init(len);
+    nn_ptr v1 = vec_init_aligned(len);
     _nmod_vec_rand(v1, state, len, mod);
-    nn_ptr v2 = _nmod_vec_init(len);
+    nn_ptr v2 = vec_init_aligned(len);
     _nmod_vec_rand(v2, state, len, mod);
 
     // store results in volatile variable to avoid that they
@@ -74,8 +82,8 @@ void time_dot_rev(ulong len, ulong n, flint_rand_t state)
 
     printf("%.2e", twall);
 
-    _nmod_vec_clear(v1);
-    _nmod_vec_clear(v2);
+    flint_aligned_free(v1);
+    flint_aligned_free(v2);
 }
 
 void time_dot_ptr(ulong len, ulong n, flint_rand_t state)
@@ -86,9 +94,9 @@ void time_dot_ptr(ulong len, ulong n, flint_rand_t state)
 
     const ulong offset = UWORD(7);
 
-    nn_ptr v1 = _nmod_vec_init(len);
+    nn_ptr v1 = vec_init_aligned(len);
     _nmod_vec_rand(v1, state, len, mod);
-    nn_ptr v2tmp = _nmod_vec_init(len);
+    nn_ptr v2tmp = vec_init_aligned(len);
     _nmod_vec_rand(v2tmp, state, len, mod);
     nn_ptr * v2 = flint_malloc(sizeof(nn_ptr) * len);
     for (ulong i = 0; i < len; i++)
@@ -106,8 +114,8 @@ void time_dot_ptr(ulong len, ulong n, flint_rand_t state)
 
     printf("%.2e", twall);
 
-    _nmod_vec_clear(v1);
-    _nmod_vec_clear(v2tmp);
+    flint_aligned_free(v1);
+    flint_aligned_free(v2tmp);
     flint_free(v2);
 }
 
@@ -117,9 +125,9 @@ void time_dot_incparams(ulong len, ulong n, flint_rand_t state)
     nmod_t mod;
     nmod_init(&mod, n);
 
-    nn_ptr v1 = _nmod_vec_init(len);
+    nn_ptr v1 = vec_init_aligned(len);
     _nmod_vec_rand(v1, state, len, mod);
-    nn_ptr v2 = _nmod_vec_init(len);
+    nn_ptr v2 = vec_init_aligned(len);
     _nmod_vec_rand(v2, state, len, mod);
 
     // store results in volatile variable to avoid that they
@@ -135,8 +143,8 @@ void time_dot_incparams(ulong len, ulong n, flint_rand_t state)
 
     printf("%.2e", twall);
 
-    _nmod_vec_clear(v1);
-    _nmod_vec_clear(v2);
+    flint_aligned_free(v1);
+    flint_aligned_free(v2);
 }
 
 void time_dot_rev_incparams(ulong len, ulong n, flint_rand_t state)
@@ -144,9 +152,9 @@ void time_dot_rev_incparams(ulong len, ulong n, flint_rand_t state)
     nmod_t mod;
     nmod_init(&mod, n);
 
-    nn_ptr v1 = _nmod_vec_init(len);
+    nn_ptr v1 = vec_init_aligned(len);
     _nmod_vec_rand(v1, state, len, mod);
-    nn_ptr v2 = _nmod_vec_init(len);
+    nn_ptr v2 = vec_init_aligned(len);
     _nmod_vec_rand(v2, state, len, mod);
 
     // store results in volatile variable to avoid that they
@@ -162,8 +170,8 @@ void time_dot_rev_incparams(ulong len, ulong n, flint_rand_t state)
 
     printf("%.2e", twall);
 
-    _nmod_vec_clear(v1);
-    _nmod_vec_clear(v2);
+    flint_aligned_free(v1);
+    flint_aligned_free(v2);
 }
 
 void time_dot_ptr_incparams(ulong len, ulong n, flint_rand_t state)
@@ -173,9 +181,9 @@ void time_dot_ptr_incparams(ulong len, ulong n, flint_rand_t state)
 
     const ulong offset = UWORD(7);
 
-    nn_ptr v1 = _nmod_vec_init(len);
+    nn_ptr v1 = vec_init_aligned(len);
     _nmod_vec_rand(v1, state, len, mod);
-    nn_ptr v2tmp = _nmod_vec_init(len);
+    nn_ptr v2tmp = vec_init_aligned(len);
     _nmod_vec_rand(v2tmp, state, len, mod);
     nn_ptr * v2 = flint_malloc(sizeof(nn_ptr) * len);
     for (ulong i = 0; i < len; i++)
@@ -194,8 +202,8 @@ void time_dot_ptr_incparams(ulong len, ulong n, flint_rand_t state)
 
     printf("%.2e", twall);
 
-    _nmod_vec_clear(v1);
-    _nmod_vec_clear(v2tmp);
+    flint_aligned_free(v1);
+    flint_aligned_free(v2tmp);
     flint_free(v2);
 }
 

@@ -28,6 +28,8 @@
 #include "decimal.h"
 #include "qqbar.h"
 #include "gr.h"
+#include "gr_tower.h"
+#include "tca.h"
 #include "gr/impl.h"
 #include "gr_generic.h"
 #include "gr_vec.h"
@@ -259,6 +261,15 @@ _gr_acb_set_other(acb_t res, gr_srcptr x, gr_ctx_t x_ctx, gr_ctx_t ctx)
         case GR_CTX_CC_CA:
         case GR_CTX_COMPLEX_ALGEBRAIC_CA:
             return _gr_ca_get_acb_with_prec(res, x, x_ctx, ACB_CTX_PREC(ctx));
+
+        case GR_CTX_GR_TOWER_FIELD:
+            return gr_tower_field_get_acb(res, x, ACB_CTX_PREC(ctx), x_ctx);
+
+        case GR_CTX_GR_TOWER_FIELD_FLAT:
+            return gr_tower_field_flat_get_acb(res, x, ACB_CTX_PREC(ctx), x_ctx);
+
+        case GR_CTX_TCA:
+            return tca_get_acb(res, x, ACB_CTX_PREC(ctx), x_ctx);
 
         case GR_CTX_REAL_FLOAT_ARF:
             if (arf_is_finite(x))
@@ -1066,6 +1077,70 @@ _gr_acb_cmp(int * res, const acb_t x, const acb_t y, const gr_ctx_t ctx)
         *res = 0;
         return GR_UNABLE;
     }
+}
+
+/* Signs and comparisons of the parts: decided when the balls are exact
+   or do not overlap, as for _gr_arb_cmp. */
+static int
+_arb_sgn_get_int(int * res, const arb_t x)
+{
+    if (arb_is_zero(x))
+        *res = 0;
+    else if (arb_is_positive(x))
+        *res = 1;
+    else if (arb_is_negative(x))
+        *res = -1;
+    else
+    {
+        *res = 0;
+        return GR_UNABLE;
+    }
+    return GR_SUCCESS;
+}
+
+static int
+_arb_cmp_get_int(int * res, const arb_t x, const arb_t y, int abs)
+{
+    int status = GR_SUCCESS;
+
+    if (abs)
+    {
+        arb_t t, u;
+        arb_init(t);
+        arb_init(u);
+        arb_abs(t, x);
+        arb_abs(u, y);
+        status = _arb_cmp_get_int(res, t, u, 0);
+        arb_clear(t);
+        arb_clear(u);
+        return status;
+    }
+
+    if ((arb_is_exact(x) && arb_is_exact(y)) || !arb_overlaps(x, y))
+        *res = arf_cmp(arb_midref(x), arb_midref(y));
+    else
+    {
+        *res = 0;
+        status = GR_UNABLE;
+    }
+    return status;
+}
+
+static int _gr_acb_sgn_re(int * res, const acb_t x, const gr_ctx_t ctx) { return _arb_sgn_get_int(res, acb_realref(x)); }
+static int _gr_acb_sgn_im(int * res, const acb_t x, const gr_ctx_t ctx) { return _arb_sgn_get_int(res, acb_imagref(x)); }
+static int _gr_acb_cmp_re(int * res, const acb_t x, const acb_t y, const gr_ctx_t ctx) { return _arb_cmp_get_int(res, acb_realref(x), acb_realref(y), 0); }
+static int _gr_acb_cmp_im(int * res, const acb_t x, const acb_t y, const gr_ctx_t ctx) { return _arb_cmp_get_int(res, acb_imagref(x), acb_imagref(y), 0); }
+static int _gr_acb_cmpabs_re(int * res, const acb_t x, const acb_t y, const gr_ctx_t ctx) { return _arb_cmp_get_int(res, acb_realref(x), acb_realref(y), 1); }
+static int _gr_acb_cmpabs_im(int * res, const acb_t x, const acb_t y, const gr_ctx_t ctx) { return _arb_cmp_get_int(res, acb_imagref(x), acb_imagref(y), 1); }
+
+static truth_t
+_gr_acb_is_real(const acb_t x, const gr_ctx_t ctx)
+{
+    if (arb_is_zero(acb_imagref(x)))
+        return T_TRUE;
+    if (!arb_contains_zero(acb_imagref(x)))
+        return T_FALSE;
+    return T_UNKNOWN;
 }
 
 static int
@@ -2576,6 +2651,13 @@ gr_method_tab_input _acb_methods_input[] =
     {GR_METHOD_ARG,             (gr_funcptr) _gr_acb_arg},
     {GR_METHOD_CMP,             (gr_funcptr) _gr_acb_cmp},
     {GR_METHOD_CMPABS,          (gr_funcptr) _gr_acb_cmpabs},
+    {GR_METHOD_CMP_RE,          (gr_funcptr) _gr_acb_cmp_re},
+    {GR_METHOD_CMP_IM,          (gr_funcptr) _gr_acb_cmp_im},
+    {GR_METHOD_CMPABS_RE,       (gr_funcptr) _gr_acb_cmpabs_re},
+    {GR_METHOD_CMPABS_IM,       (gr_funcptr) _gr_acb_cmpabs_im},
+    {GR_METHOD_SGN_RE,          (gr_funcptr) _gr_acb_sgn_re},
+    {GR_METHOD_SGN_IM,          (gr_funcptr) _gr_acb_sgn_im},
+    {GR_METHOD_IS_REAL,         (gr_funcptr) _gr_acb_is_real},
     {GR_METHOD_MIN,             (gr_funcptr) _gr_acb_min},
     {GR_METHOD_MAX,             (gr_funcptr) _gr_acb_max},
     {GR_METHOD_PI,              (gr_funcptr) _gr_acb_pi},

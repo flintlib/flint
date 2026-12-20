@@ -36,6 +36,7 @@ ulong n_randlimb(flint_rand_t state);
 ulong n_urandint(flint_rand_t state, ulong limit);
 ulong n_randbits(flint_rand_t state, unsigned int bits);
 ulong n_randprime(flint_rand_t state, ulong bits, int proved);
+ulong n_randprime_mod(flint_rand_t state, ulong bits, ulong r, ulong m, int proved);
 
 ulong n_randtest_bits(flint_rand_t state, int bits);
 ulong n_randtest(flint_rand_t state);
@@ -856,6 +857,11 @@ void n_prime_pi_bounds(ulong *lo, ulong *hi, ulong n);
 ulong n_nextprime(ulong n, int FLINT_UNUSED(proved));
 
 int n_ll_is_prime(ulong nhi, ulong nlo);
+int n_ll_is_prime_miller(ulong nhi, ulong nlo);
+int n_ll_is_prime_sw(ulong nhi, ulong nlo);
+int n_ll_is_strong_probabprime2(ulong nhi, ulong nlo);
+int n_ll_is_strong_probabprime(ulong nhi, ulong nlo, ulong ahi, ulong alo);
+int n_ll_sqrtmod(nn_ptr r, ulong ahi, ulong alo, ulong nhi, ulong nlo);
 
 /* Factorisation *************************************************************/
 

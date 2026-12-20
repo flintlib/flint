@@ -86,5 +86,59 @@ TEST_FUNCTION_START(nmod_mat_mul_nmod_vec, state)
         flint_free(bb);
     }
 
+    /* against one dot product per row (_nmod_vec_dot), moduli up to 2^31
+       and just above (the NEON tier), long vectors with many folds, entries
+       at n - 1 at times, 1 to 10 rows (three per pass and the rest) */
+    for (i = 0; i < 300 * flint_test_multiplier(); i++)
+    {
+        nmod_mat_t A;
+        ulong * b, * c, p;
+        slong j, m, len;
+        int top = n_randint(state, 4) == 0;
+        dot_params_t params;
+
+        switch (n_randint(state, 6))
+        {
+            case 0: p = UWORD(1) << 31; break;
+            case 1: p = (UWORD(1) << 31) - 1; break;
+            case 2: p = (UWORD(1) << 31) + 1; break;
+            case 3: p = 2 + n_randint(state, UWORD(1) << 20); break;
+            default: p = 2 + n_randint(state, UWORD(1) << 31); break;
+        }
+        m = 1 + n_randint(state, 10);
+        len = n_randint(state, 2) ? n_randint(state, 40) : n_randint(state, 1100);
+
+        nmod_mat_init(A, m, len, p);
+        b = _nmod_vec_init(len);
+        c = _nmod_vec_init(m);
+
+        if (top)
+        {
+            for (j = 0; j < m * len; j++)
+                nmod_mat_entry(A, j / FLINT_MAX(len, 1), j % FLINT_MAX(len, 1)) = p - 1;
+            for (j = 0; j < len; j++)
+                b[j] = p - 1;
+        }
+        else
+        {
+            nmod_mat_randfull(A, state);
+            for (j = 0; j < len; j++)
+                b[j] = n_randint(state, p);
+        }
+
+        nmod_mat_mul_nmod_vec(c, A, b, len);
+
+        params = _nmod_vec_dot_params(len, A->mod);
+        for (j = 0; j < m; j++)
+            if (c[j] != _nmod_vec_dot(nmod_mat_entry_ptr(A, j, 0), b, len,
+                                      A->mod, params))
+                TEST_FUNCTION_FAIL("p = %wu, m = %wd, len = %wd, row %wd\n",
+                                   p, m, len, j);
+
+        nmod_mat_clear(A);
+        _nmod_vec_clear(b);
+        _nmod_vec_clear(c);
+    }
+
     TEST_FUNCTION_END(state);
 }

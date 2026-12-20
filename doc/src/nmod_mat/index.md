@@ -662,6 +662,20 @@ otherwise overlap them.
 :::
 
 ::: function
+int _nmod_mat_mul_rows_u32(uint32_t * C, slong Cstride, const uint32_t * A, slong Astride, const uint32_t * B, slong Bstride, slong m, slong k, slong n, nmod_t mod)
+
+Sets $C = AB$ on arrays of 32-bit entries laid out as for
+`_nmod_mat_mul_u32`, for a modulus `mod.n` $\le 2^{31}$, and returns 1.
+This is meant for few rows: $B$ is read as stored, once per group of 4
+rows of $A$, without packing. At 30 bits it was faster than
+`_nmod_mat_mul_u32` up to 16 rows for $k = n = 1024$ (1.4 to 10 times),
+and up to about 10 rows for $k = n = 256$. Returns 0 without doing
+anything if `mod.n` $> 2^{31}$, or if FLINT was not compiled for x86 with
+AVX2 or for AArch64 with NEON (or on 32-bit machines). $C$ must not
+overlap $A$ or $B$. Uses one thread.
+:::
+
+::: function
 int nmod_mat_mul_u52(nmod_mat_t C, const nmod_mat_t A, const nmod_mat_t B)
 
 Sets $C = AB$ for a modulus $n \le 2^{52}$ with the AVX512-IFMA

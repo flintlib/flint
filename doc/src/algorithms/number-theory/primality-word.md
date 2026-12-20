@@ -58,7 +58,12 @@ applications, or as certificates:
 - `n_is_prime_pocklington` [@Poc1914; @BLS1975] and
   `n_is_prime_pseudosquare` [@LukPatWil1996] produce proofs that do not
   depend on tables;
-- `n_ll_is_prime` handles two-word integers, deterministically below about
-  $2^{81}$, with the double-word exponentiations `n_ll_small_2_powmod` and
-  `n_ll_small_powmod_triple` reduced with the two-word Barrett
-  inverse $\lfloor B^3/n \rfloor$ computed by `n_ll_small_preinv`.
+- `n_ll_is_prime` handles two-word integers. Below
+  $\psi_{13} \approx 2^{81.5}$ the first 13 primes as bases are a proof
+  [@SorWeb2016], with the double-word exponentiations `n_ll_small_2_powmod`
+  and `n_ll_small_powmod_triple` reduced with the two-word Barrett inverse
+  $\lfloor B^3/n \rfloor$ computed by `n_ll_small_preinv`; with 32-bit
+  words, this decides every two-word integer. Above $\psi_{13}$ it runs
+  [Miller's test](algorithms/number-theory/primality-miller), a proof by
+  GRH for Dirichlet L-functions. For general bases (`n_ll_is_strong_probabprime`), the
+  exponentiations use two-word Montgomery arithmetic with 4-bit windows.

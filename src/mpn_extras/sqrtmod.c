@@ -404,6 +404,11 @@ flint_mpn_sqrtmod_preinv(nn_ptr res, nn_srcptr a, nn_srcptr d, mp_size_t n,
         return (n_jacobi_unsigned(a[0], d[0]) == -1) ? 0 : -1;
     }
 
+    /* two limbs: Montgomery arithmetic (n_ll_sqrtmod uses Tonelli-Shanks,
+       whose O(s^2) steps are cheap for 2^s || d - 1 with s < 32) */
+    if (n == 2 && d[0] != 1 && flint_ctz(d[0] - 1) < 32)
+        return n_ll_sqrtmod(res, a[1], a[0], d[1], d[0]);
+
     return _flint_mpn_sqrtmod(res, a, d, n, dinv, norm);
 }
 

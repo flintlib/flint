@@ -24,6 +24,8 @@
 #include "gr_vec.h"
 #include "gr_poly.h"
 #include "ca.h"
+#include "gr_tower.h"
+#include "tca.h"
 
 typedef struct
 {
@@ -347,6 +349,22 @@ _gr_qqbar_set_other(qqbar_t res, gr_srcptr x, gr_ctx_t x_ctx, gr_ctx_t ctx)
 
         case GR_CTX_CC_ACB:
             return gr_generic_set_acb(res, x, ctx);
+
+        case GR_CTX_TCA:
+            {
+                int status = tca_get_qqbar(res, x, x_ctx);
+
+                if (status != GR_SUCCESS)
+                    return status;
+
+                if (ctx->which_ring == GR_CTX_REAL_ALGEBRAIC_QQBAR && !qqbar_is_real(res))
+                {
+                    qqbar_zero(res);
+                    return GR_DOMAIN;
+                }
+
+                return GR_SUCCESS;
+            }
     }
 
     return gr_generic_set_other(res, x, x_ctx, ctx);
@@ -1102,7 +1120,78 @@ _gr_qqbar_cmpabs(int * res, const qqbar_t x, const qqbar_t y, const gr_ctx_t ctx
     return GR_SUCCESS;
 }
 
-/* todo: 2 pi reduction for bignum numerators */
+static int
+_gr_qqbar_sgn_re(int * res, const qqbar_t x, const gr_ctx_t ctx)
+{
+    *res = qqbar_sgn_re(x);
+    return GR_SUCCESS;
+}
+
+static int
+_gr_qqbar_sgn_im(int * res, const qqbar_t x, const gr_ctx_t ctx)
+{
+    *res = qqbar_sgn_im(x);
+    return GR_SUCCESS;
+}
+
+static int
+_gr_qqbar_cmp_re(int * res, const qqbar_t x, const qqbar_t y, const gr_ctx_t ctx)
+{
+    *res = qqbar_cmp_re(x, y);
+    return GR_SUCCESS;
+}
+
+static int
+_gr_qqbar_cmp_im(int * res, const qqbar_t x, const qqbar_t y, const gr_ctx_t ctx)
+{
+    *res = qqbar_cmp_im(x, y);
+    return GR_SUCCESS;
+}
+
+static int
+_gr_qqbar_cmpabs_re(int * res, const qqbar_t x, const qqbar_t y, const gr_ctx_t ctx)
+{
+    *res = qqbar_cmpabs_re(x, y);
+    return GR_SUCCESS;
+}
+
+static int
+_gr_qqbar_cmpabs_im(int * res, const qqbar_t x, const qqbar_t y, const gr_ctx_t ctx)
+{
+    *res = qqbar_cmpabs_im(x, y);
+    return GR_SUCCESS;
+}
+
+static truth_t
+_gr_qqbar_is_real(const qqbar_t x, const gr_ctx_t ctx)
+{
+    return qqbar_is_real(x) ? T_TRUE : T_FALSE;
+}
+
+/* x = p / q for the trigonometric functions of pi x, all of period 2;
+   a bignum numerator is reduced mod 2q */
+static int
+_qqbar_trig_pi_args(slong * p, slong * q, const qqbar_t x)
+{
+    const fmpz * c = QQBAR_COEFFS(x);
+
+    if (COEFF_IS_MPZ(c[1]))
+        return 0;
+
+    *q = c[1];
+
+    if (COEFF_IS_MPZ(c[0]))
+    {
+        ulong r = fmpz_fdiv_ui(c, 2 * (ulong) *q);
+        *p = (r == 0) ? 0 : (slong) (2 * (ulong) *q - r);
+    }
+    else
+    {
+        *p = -c[0];
+    }
+
+    return 1;
+}
 
 #define TRIG(fn, real_check) \
 static int \
@@ -1112,13 +1201,11 @@ _gr_qqbar_ ## fn(qqbar_t res, const qqbar_t x, const gr_ctx_t ctx) \
     { \
         return GR_DOMAIN; \
     } \
-    else if (COEFF_IS_MPZ(QQBAR_COEFFS(x)[0]) || COEFF_IS_MPZ(QQBAR_COEFFS(x)[1])) \
-    { \
-        return GR_UNABLE; \
-    } \
     else \
     { \
-        slong p = -QQBAR_COEFFS(x)[0], q = QQBAR_COEFFS(x)[1]; \
+        slong p, q; \
+        if (!_qqbar_trig_pi_args(&p, &q, x)) \
+            return GR_UNABLE; \
         if (q > QQBAR_CTX(ctx)->deg_limit) \
             return GR_UNABLE; \
         qqbar_ ## fn(res, p, q); \
@@ -1136,13 +1223,11 @@ _gr_qqbar_ ## fn(qqbar_t res, const qqbar_t x, const gr_ctx_t ctx) \
     { \
         return GR_DOMAIN; \
     } \
-    else if (COEFF_IS_MPZ(QQBAR_COEFFS(x)[0]) || COEFF_IS_MPZ(QQBAR_COEFFS(x)[1])) \
-    { \
-        return GR_UNABLE; \
-    } \
     else \
     { \
-        slong p = -QQBAR_COEFFS(x)[0], q = QQBAR_COEFFS(x)[1]; \
+        slong p, q; \
+        if (!_qqbar_trig_pi_args(&p, &q, x)) \
+            return GR_UNABLE; \
         if (q > QQBAR_CTX(ctx)->deg_limit) \
             return GR_UNABLE; \
         return qqbar_ ## fn(res, p, q) ? GR_SUCCESS : GR_DOMAIN; \
@@ -1528,6 +1613,13 @@ gr_method_tab_input _qqbar_methods_input[] =
 
     {GR_METHOD_CMP,             (gr_funcptr) _gr_qqbar_cmp},
     {GR_METHOD_CMPABS,          (gr_funcptr) _gr_qqbar_cmpabs},
+    {GR_METHOD_CMP_RE,          (gr_funcptr) _gr_qqbar_cmp_re},
+    {GR_METHOD_CMP_IM,          (gr_funcptr) _gr_qqbar_cmp_im},
+    {GR_METHOD_CMPABS_RE,       (gr_funcptr) _gr_qqbar_cmpabs_re},
+    {GR_METHOD_CMPABS_IM,       (gr_funcptr) _gr_qqbar_cmpabs_im},
+    {GR_METHOD_SGN_RE,          (gr_funcptr) _gr_qqbar_sgn_re},
+    {GR_METHOD_SGN_IM,          (gr_funcptr) _gr_qqbar_sgn_im},
+    {GR_METHOD_IS_REAL,         (gr_funcptr) _gr_qqbar_is_real},
 
     {GR_METHOD_I,               (gr_funcptr) _gr_qqbar_i},
     {GR_METHOD_ABS,             (gr_funcptr) _gr_qqbar_abs},

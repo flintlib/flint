@@ -238,9 +238,10 @@ dividing imprimitive prime forms by their content.
 int qfb_exponent_grh(fmpz_t exponent, fmpz_t n, ulong B1, ulong B2_sqrt)
 
 As `qfb_exponent`, but uses the prime forms of all primes $p < 6 \log^2
-|n|$ that split or ramify. Assuming the generalised Riemann hypothesis,
-these generate the class group [@Bach1990], [@BD1992], so the result is
-the exponent of the class group if the function returns 1.
+|n|$ that split or ramify. These generate the class group by Bach's
+theorem [@Bach1990], [@BD1992], which relies on the extended Riemann
+hypothesis, taken as proved in FLINT ([](guide/correctness/guarantees#grh)), so the result is the exponent
+of the class group if the function returns 1.
 :::
 
 ## Hash tables {#hash}

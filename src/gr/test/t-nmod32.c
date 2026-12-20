@@ -11,6 +11,7 @@
 
 #include "test_helpers.h"
 #include "gr.h"
+#include "gr_mat.h"
 
 TEST_FUNCTION_START(gr_nmod32, state)
 {
@@ -18,6 +19,58 @@ TEST_FUNCTION_START(gr_nmod32, state)
     int flags = GR_TEST_ALWAYS_ABLE;
     ulong n;
     int i;
+
+    /* matrix products against the classical code, in particular the
+       shapes that the SIMD kernel takes (k and n not small, any number of
+       rows), on windows of larger matrices half of the time */
+    for (i = 0; i < 100 * flint_test_multiplier(); i++)
+    {
+        gr_mat_t A, B, C, D, PA, PB, PC;
+        slong m, k, nc, o;
+        int win = n_randint(state, 2);
+        int status = GR_SUCCESS;
+
+        n = (unsigned int) n_randtest(state);
+        /* the largest modulus of the rows product on uint32 entries */
+        if (n_randint(state, 8) == 0)
+            n = UWORD(1) << 31;
+        if (n == 0)
+            n = 1;
+        gr_ctx_init_nmod32(ZZn, n);
+
+        m = 1 + n_randint(state, 12);
+        k = 1 + n_randint(state, n_randint(state, 4) ? 80 : 300);
+        nc = 1 + n_randint(state, 80);
+        o = win ? 1 + n_randint(state, 3) : 0;
+
+        gr_mat_init(PA, m + o, k + o, ZZn);
+        gr_mat_init(PB, k + o, nc + o, ZZn);
+        gr_mat_init(PC, m + o, nc + o, ZZn);
+        gr_mat_init(D, m, nc, ZZn);
+        status |= gr_mat_randtest(PA, state, ZZn);
+        status |= gr_mat_randtest(PB, state, ZZn);
+        status |= gr_mat_randtest(PC, state, ZZn);
+
+        gr_mat_window_init(A, PA, o, 0, o + m, k, ZZn);
+        gr_mat_window_init(B, PB, 0, o, k, o + nc, ZZn);
+        gr_mat_window_init(C, PC, o, o, o + m, o + nc, ZZn);
+
+        status |= gr_mat_mul(C, A, B, ZZn);
+        status |= gr_mat_mul_classical(D, A, B, ZZn);
+
+        if (status != GR_SUCCESS || gr_mat_equal(C, D, ZZn) != T_TRUE)
+            TEST_FUNCTION_FAIL("mat_mul: n = %wu, m = %wd, k = %wd, nc = %wd, "
+                               "windows = %d\n", n, m, k, nc, win);
+
+        gr_mat_window_clear(A, ZZn);
+        gr_mat_window_clear(B, ZZn);
+        gr_mat_window_clear(C, ZZn);
+        gr_mat_clear(PA, ZZn);
+        gr_mat_clear(PB, ZZn);
+        gr_mat_clear(PC, ZZn);
+        gr_mat_clear(D, ZZn);
+        gr_ctx_clear(ZZn);
+    }
 
     for (i = 0; i < 100; i++)
     {

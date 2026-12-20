@@ -645,6 +645,74 @@ _gr_complex_pi(gr_ptr x, gr_complex_ctx_t ctx)
 }
 
 
+/* Signs and comparisons of the parts, in the ring of the parts (the
+   complex ring itself has no order: the generic fallbacks, which
+   compare Re(x) and Re(y) as complex numbers, would fail). */
+static int
+_gr_complex_sgn_part(int * res, gr_srcptr x, int im, gr_complex_ctx_t ctx)
+{
+    gr_ctx_struct * real_ctx = REAL_CTX(ctx);
+    gr_ptr z;
+    int status;
+
+    *res = 0;
+    GR_TMP_INIT(z, real_ctx);
+    status = gr_zero(z, real_ctx);
+    if (status == GR_SUCCESS)
+        status = gr_cmp(res, im ? IM(x, ctx) : RE(x, ctx), z, real_ctx);
+    GR_TMP_CLEAR(z, real_ctx);
+    return status;
+}
+
+static int _gr_complex_sgn_re(int * res, gr_srcptr x, gr_complex_ctx_t ctx) { return _gr_complex_sgn_part(res, x, 0, ctx); }
+static int _gr_complex_sgn_im(int * res, gr_srcptr x, gr_complex_ctx_t ctx) { return _gr_complex_sgn_part(res, x, 1, ctx); }
+static int _gr_complex_cmp_re(int * res, gr_srcptr x, gr_srcptr y, gr_complex_ctx_t ctx) { return gr_cmp(res, RE(x, ctx), RE(y, ctx), REAL_CTX(ctx)); }
+static int _gr_complex_cmp_im(int * res, gr_srcptr x, gr_srcptr y, gr_complex_ctx_t ctx) { return gr_cmp(res, IM(x, ctx), IM(y, ctx), REAL_CTX(ctx)); }
+static int _gr_complex_cmpabs_re(int * res, gr_srcptr x, gr_srcptr y, gr_complex_ctx_t ctx) { return gr_cmpabs(res, RE(x, ctx), RE(y, ctx), REAL_CTX(ctx)); }
+static int _gr_complex_cmpabs_im(int * res, gr_srcptr x, gr_srcptr y, gr_complex_ctx_t ctx) { return gr_cmpabs(res, IM(x, ctx), IM(y, ctx), REAL_CTX(ctx)); }
+static truth_t _gr_complex_is_real(gr_srcptr x, gr_complex_ctx_t ctx) { return gr_is_zero(IM(x, ctx), REAL_CTX(ctx)); }
+
+/* the order of two real elements */
+static int
+_gr_complex_cmp(int * res, gr_srcptr x, gr_srcptr y, gr_complex_ctx_t ctx)
+{
+    gr_ctx_struct * real_ctx = REAL_CTX(ctx);
+    truth_t real = truth_and(gr_is_zero(IM(x, ctx), real_ctx), gr_is_zero(IM(y, ctx), real_ctx));
+
+    *res = 0;
+    if (real == T_FALSE)
+        return GR_DOMAIN;
+    if (real == T_UNKNOWN)
+        return GR_UNABLE;
+    return gr_cmp(res, RE(x, ctx), RE(y, ctx), real_ctx);
+}
+
+/* |x| against |y|: the squares of the absolute values, in the ring of
+   the parts */
+static int
+_gr_complex_cmpabs(int * res, gr_srcptr x, gr_srcptr y, gr_complex_ctx_t ctx)
+{
+    gr_ctx_struct * real_ctx = REAL_CTX(ctx);
+    gr_ptr t, u, v;
+    int status = GR_SUCCESS;
+
+    *res = 0;
+    if (gr_is_zero(IM(x, ctx), real_ctx) == T_TRUE && gr_is_zero(IM(y, ctx), real_ctx) == T_TRUE)
+        return gr_cmpabs(res, RE(x, ctx), RE(y, ctx), real_ctx);
+
+    GR_TMP_INIT3(t, u, v, real_ctx);
+    status |= gr_sqr(t, RE(x, ctx), real_ctx);
+    status |= gr_sqr(v, IM(x, ctx), real_ctx);
+    status |= gr_add(t, t, v, real_ctx);
+    status |= gr_sqr(u, RE(y, ctx), real_ctx);
+    status |= gr_sqr(v, IM(y, ctx), real_ctx);
+    status |= gr_add(u, u, v, real_ctx);
+    if (status == GR_SUCCESS)
+        status = gr_cmp(res, t, u, real_ctx);
+    GR_TMP_CLEAR3(t, u, v, real_ctx);
+    return status;
+}
+
 int _gr_complex_methods_initialized = 0;
 
 gr_static_method_table _gr_complex_methods;
@@ -742,6 +810,15 @@ gr_method_tab_input _gr_complex_methods_input[] =
     {GR_METHOD_RE,               (gr_funcptr) _gr_complex_re},
     {GR_METHOD_IM,               (gr_funcptr) _gr_complex_im},
     {GR_METHOD_CONJ,             (gr_funcptr) _gr_complex_conj},
+    {GR_METHOD_CMP,              (gr_funcptr) _gr_complex_cmp},
+    {GR_METHOD_CMPABS,           (gr_funcptr) _gr_complex_cmpabs},
+    {GR_METHOD_CMP_RE,           (gr_funcptr) _gr_complex_cmp_re},
+    {GR_METHOD_CMP_IM,           (gr_funcptr) _gr_complex_cmp_im},
+    {GR_METHOD_CMPABS_RE,        (gr_funcptr) _gr_complex_cmpabs_re},
+    {GR_METHOD_CMPABS_IM,        (gr_funcptr) _gr_complex_cmpabs_im},
+    {GR_METHOD_SGN_RE,           (gr_funcptr) _gr_complex_sgn_re},
+    {GR_METHOD_SGN_IM,           (gr_funcptr) _gr_complex_sgn_im},
+    {GR_METHOD_IS_REAL,          (gr_funcptr) _gr_complex_is_real},
 
     {GR_METHOD_I,               (gr_funcptr) _gr_complex_i},
     {GR_METHOD_PI,              (gr_funcptr) _gr_complex_pi},

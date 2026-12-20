@@ -1050,6 +1050,13 @@ f_poly_refine(acb_t best, slong * bestacc, const acb_t a, const acb_t b, const a
     limit = 16.0 * prec + 8.0 * nterms + 1000.0;
     limit = FLINT_MIN(limit, maxwp);
 
+    /* (For parameters close to or beyond the range of a double, the cost
+       and the budget are infinite and do not end the loop.  There, powers
+       like (1 - z)^(-a) need as many more bits as the exponent of a: the
+       limit leaves room for most parameters up to about 2^2000.) */
+    if (!(budget < 1e300))
+        limit = FLINT_MIN(limit, 4.0 * prec + 4000.0);
+
     for (iter = 0; iter < 30 && *bestacc < accept; iter++)
     {
         wp2 = (acc >= 4) ? wp + (accept - acc) + 10 + wp / 64 : 2 * wp;

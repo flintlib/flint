@@ -304,6 +304,10 @@ typedef enum
     GR_METHOD_CMPABS,
     GR_METHOD_CMP_OTHER,
     GR_METHOD_CMPABS_OTHER,
+    GR_METHOD_CMP_RE,
+    GR_METHOD_CMP_IM,
+    GR_METHOD_CMPABS_RE,
+    GR_METHOD_CMPABS_IM,
     GR_METHOD_MIN,
     GR_METHOD_MAX,
 
@@ -315,6 +319,8 @@ typedef enum
     GR_METHOD_IM,
     GR_METHOD_SGN,
     GR_METHOD_CSGN,
+    GR_METHOD_SGN_RE,
+    GR_METHOD_SGN_IM,
     GR_METHOD_ARG,
     GR_METHOD_CANONICAL_ASSOCIATE,
 
@@ -769,7 +775,7 @@ typedef enum
     GR_CTX_DFLOAT, GR_CTX_DFLOAT_BALL,
     GR_CTX_DFLOAT_COMPLEX, GR_CTX_DFLOAT_COMPLEX_BALL,
     GR_CTX_MPF,
-    GR_CTX_GR_POLY_QUOTIENT,
+    GR_CTX_GR_POLY_QUOTIENT, GR_CTX_GR_TOWER_FIELD, GR_CTX_GR_TOWER_FIELD_FLAT, GR_CTX_TCA,
     GR_CTX_FMPZ_POLY, GR_CTX_FMPQ_POLY, GR_CTX_GR_POLY,
     GR_CTX_GR_TRANSFORMED_POLY,
     GR_CTX_GR_TRANSFORMED_MPN,
@@ -861,6 +867,7 @@ typedef int ((*gr_method_fmpz_binary_op)(gr_ptr, const fmpz_t, gr_srcptr, gr_ctx
 typedef int ((*gr_method_fmpq_binary_op)(gr_ptr, const fmpq_t, gr_srcptr, gr_ctx_ptr));
 typedef int ((*gr_method_binary_op_ui_ui)(gr_ptr, ulong, ulong, gr_ctx_ptr));
 typedef int ((*gr_method_binary_op_ui_si)(gr_ptr, ulong, slong, gr_ctx_ptr));
+typedef int ((*gr_method_unary_op_get_int)(int *, gr_srcptr, gr_ctx_ptr));
 typedef int ((*gr_method_binary_op_get_int)(int *, gr_srcptr, gr_srcptr, gr_ctx_ptr));
 typedef int ((*gr_method_binary_op_other_get_int)(int *, gr_srcptr, gr_srcptr, gr_ctx_ptr, gr_ctx_ptr));
 typedef int ((*gr_method_binary_binary_op)(gr_ptr, gr_ptr, gr_srcptr, gr_srcptr, gr_ctx_ptr));
@@ -1030,6 +1037,7 @@ typedef int ((*gr_method_set_fexpr_op)(gr_ptr, fexpr_vec_t, gr_vec_t, const fexp
 #define GR_UI_BINARY_OP(ctx, NAME) (((gr_method_ui_binary_op *) ctx->methods)[GR_METHOD_ ## NAME])
 #define GR_FMPZ_BINARY_OP(ctx, NAME) (((gr_method_fmpz_binary_op *) ctx->methods)[GR_METHOD_ ## NAME])
 #define GR_FMPQ_BINARY_OP(ctx, NAME) (((gr_method_fmpq_binary_op *) ctx->methods)[GR_METHOD_ ## NAME])
+#define GR_UNARY_OP_GET_INT(ctx, NAME) (((gr_method_unary_op_get_int *) ctx->methods)[GR_METHOD_ ## NAME])
 #define GR_BINARY_OP_GET_INT(ctx, NAME) (((gr_method_binary_op_get_int *) ctx->methods)[GR_METHOD_ ## NAME])
 #define GR_BINARY_OP_OTHER_GET_INT(ctx, NAME) (((gr_method_binary_op_other_get_int *) ctx->methods)[GR_METHOD_ ## NAME])
 #define GR_BINARY_BINARY_OP(ctx, NAME) (((gr_method_binary_binary_op *) ctx->methods)[GR_METHOD_ ## NAME])
@@ -1307,6 +1315,9 @@ GR_INLINE WARN_UNUSED_RESULT int gr_re(gr_ptr res, gr_srcptr x, gr_ctx_t ctx) { 
 GR_INLINE WARN_UNUSED_RESULT int gr_im(gr_ptr res, gr_srcptr x, gr_ctx_t ctx) { return GR_UNARY_OP(ctx, IM)(res, x, ctx); }
 GR_INLINE WARN_UNUSED_RESULT int gr_sgn(gr_ptr res, gr_srcptr x, gr_ctx_t ctx) { return GR_UNARY_OP(ctx, SGN)(res, x, ctx); }
 GR_INLINE WARN_UNUSED_RESULT int gr_csgn(gr_ptr res, gr_srcptr x, gr_ctx_t ctx) { return GR_UNARY_OP(ctx, CSGN)(res, x, ctx); }
+GR_INLINE WARN_UNUSED_RESULT int gr_sgn_re(int * res, gr_srcptr x, gr_ctx_t ctx) { return GR_UNARY_OP_GET_INT(ctx, SGN_RE)(res, x, ctx); }
+GR_INLINE WARN_UNUSED_RESULT int gr_sgn_im(int * res, gr_srcptr x, gr_ctx_t ctx) { return GR_UNARY_OP_GET_INT(ctx, SGN_IM)(res, x, ctx); }
+GR_INLINE truth_t gr_is_real(gr_srcptr x, gr_ctx_t ctx) { return GR_UNARY_PREDICATE(ctx, IS_REAL)(x, ctx); }
 GR_INLINE WARN_UNUSED_RESULT int gr_arg(gr_ptr res, gr_srcptr x, gr_ctx_t ctx) { return GR_UNARY_OP(ctx, ARG)(res, x, ctx); }
 GR_INLINE WARN_UNUSED_RESULT int gr_canonical_associate(gr_ptr res1, gr_ptr res2, gr_srcptr x, gr_ctx_t ctx) { return GR_BINARY_UNARY_OP(ctx, CANONICAL_ASSOCIATE)(res1, res2, x, ctx); }
 
@@ -1320,6 +1331,10 @@ GR_INLINE WARN_UNUSED_RESULT int gr_cmp(int * res, gr_srcptr x, gr_srcptr y, gr_
 GR_INLINE WARN_UNUSED_RESULT int gr_cmpabs(int * res, gr_srcptr x, gr_srcptr y, gr_ctx_t ctx) { return GR_BINARY_OP_GET_INT(ctx, CMPABS)(res, x, y, ctx); }
 GR_INLINE WARN_UNUSED_RESULT int gr_cmp_other(int * res, gr_srcptr x, gr_srcptr y, gr_ctx_t y_ctx, gr_ctx_t ctx) { return GR_BINARY_OP_OTHER_GET_INT(ctx, CMP_OTHER)(res, x, y, y_ctx, ctx); }
 GR_INLINE WARN_UNUSED_RESULT int gr_cmpabs_other(int * res, gr_srcptr x, gr_srcptr y, gr_ctx_t y_ctx, gr_ctx_t ctx) { return GR_BINARY_OP_OTHER_GET_INT(ctx, CMPABS_OTHER)(res, x, y, y_ctx, ctx); }
+GR_INLINE WARN_UNUSED_RESULT int gr_cmp_re(int * res, gr_srcptr x, gr_srcptr y, gr_ctx_t ctx) { return GR_BINARY_OP_GET_INT(ctx, CMP_RE)(res, x, y, ctx); }
+GR_INLINE WARN_UNUSED_RESULT int gr_cmp_im(int * res, gr_srcptr x, gr_srcptr y, gr_ctx_t ctx) { return GR_BINARY_OP_GET_INT(ctx, CMP_IM)(res, x, y, ctx); }
+GR_INLINE WARN_UNUSED_RESULT int gr_cmpabs_re(int * res, gr_srcptr x, gr_srcptr y, gr_ctx_t ctx) { return GR_BINARY_OP_GET_INT(ctx, CMPABS_RE)(res, x, y, ctx); }
+GR_INLINE WARN_UNUSED_RESULT int gr_cmpabs_im(int * res, gr_srcptr x, gr_srcptr y, gr_ctx_t ctx) { return GR_BINARY_OP_GET_INT(ctx, CMPABS_IM)(res, x, y, ctx); }
 
 #define __GR_CMP(cfun, expr) \
     int cmp; \
@@ -1728,6 +1743,8 @@ const gr_poly_struct * gr_poly_quotient_ctx_zero_divisor(gr_ctx_t ctx, slong i);
 void gr_poly_quotient_ctx_clear_zero_divisors(gr_ctx_t ctx);
 WARN_UNUSED_RESULT int gr_poly_quotient_get_poly(gr_poly_t res, gr_srcptr x, gr_ctx_t ctx);
 WARN_UNUSED_RESULT int gr_poly_quotient_set_poly(gr_ptr res, const gr_poly_t x, gr_ctx_t ctx);
+WARN_UNUSED_RESULT int gr_poly_quotient_norm_poly(gr_poly_t res, const gr_poly_t M, gr_ctx_t ctx);
+WARN_UNUSED_RESULT int gr_poly_quotient_norm(gr_ptr res, gr_srcptr x, gr_ctx_t ctx);
 
 /* Multivariate */
 
@@ -1740,6 +1757,7 @@ void gr_ctx_init_gr_mpoly(gr_ctx_t ctx, gr_ctx_t base_ring, slong nvars, const o
 #ifdef FMPZ_MPOLY_Q_H
 void gr_ctx_init_fmpz_mpoly_q(gr_ctx_t ctx, slong nvars, const ordering_t ord);
 void gr_ctx_init_fmpz_mpoly_q_factored(gr_ctx_t ctx, slong nvars, const ordering_t ord);
+fmpz_mpoly_ctx_struct * gr_ctx_fmpz_mpoly_q_mctx(gr_ctx_t ctx);
 #endif
 
 #ifdef FMPZ_MOD_MPOLY_Q_H
