@@ -15,6 +15,7 @@
 #include "t-chebyshev.c"
 #include "t-fac.c"
 #include "t-fib.c"
+#include "t-gamma_beta_inv.c"
 
 /* Array of test functions ***************************************************/
 
@@ -23,7 +24,8 @@ test_struct tests[] =
     TEST_FUNCTION(gr_bessel_j_jet),
     TEST_FUNCTION(gr_special_chebyshev),
     TEST_FUNCTION(gr_special_fac),
-    TEST_FUNCTION(gr_special_fib)
+    TEST_FUNCTION(gr_special_fib),
+    TEST_FUNCTION(gr_special_gamma_beta_inv)
 };
 
 /* main function *************************************************************/
