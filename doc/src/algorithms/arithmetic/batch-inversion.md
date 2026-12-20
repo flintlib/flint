@@ -41,13 +41,17 @@ uses $k - 1$ multiplications and step 3 uses $2(k - 1)$.
 :::
 
 If some $v_j$ is not invertible, then neither is $p_{k-1}$, and step 2
-fails without revealing which element is at fault. Step 3 reads $v_j$
-after writing $r_j$, so the output cannot overwrite the input.
+fails without revealing which element is at fault. The prefix
+products are stored apart and step 3 reads $v_j$ before writing $r_j$, so
+the output may overwrite the input.
 
 ## Use in FLINT {#use}
 
-`_nmod_vec_invert` implements [](#alg-batch). `_nmod_vec_invert_generic`
-stores the prefix products and multiplies with `nmod_mul`.
+`_nmod_vec_invert` implements [](#alg-batch), from 8 elements with four
+interleaved chains of prefix products whose products do not wait on each
+other ([](nmod_vec/invert#chains)). `_nmod_vec_invert_generic`
+stores the prefix products and multiplies with the half-limb or bounded
+products where $n$ allows them, and with `nmod_mul` otherwise.
 `_nmod_vec_invert_shoup`, used when $n < 2^{\bits - 1}$, stores with every
 $p_j$ its precomputed [Shoup](algorithms/arithmetic/shoup) quotient
 $\lfloor p_j 2^{\bits} / n \rfloor$, and with every $v_j$ its quotient

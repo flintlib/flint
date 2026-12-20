@@ -10,12 +10,14 @@
 */
 
 /*
-    Selection of the dot product method. This is not an inline function in
-    nmod_vec.h: the choice depends on the kernels the library was compiled
-    with (AVX2, AVX-512, IFMA), which a calling translation unit compiled
-    with other flags cannot see. The split methods _DOT2_SPLIT and
-    _DOT2_HALF have no length bound (their final step is a two-word
-    reduction, see _NMOD_VEC_DOT_SPLIT_COMBINE in nmod_vec.h).
+    Selection of the dot product band: the number of limbs of the unreduced
+    sum and the range of n. The kernel (AVX2, AVX-512, IFMA, NEON or
+    scalar) is chosen from n and the length by the function of the band
+    (dot.c), which follows the instruction sets the library was compiled
+    with. The split bands _DOT2_SPLIT and _DOT2_HALF have no length bound
+    below 2^32 (their final step is a two-word reduction, see
+    _NMOD_VEC_DOT_SPLIT_COMBINE in nmod_vec.h; their h32 kernels need
+    len < 2^32).
 */
 
 #include "nmod.h"
@@ -101,13 +103,6 @@ dot_params_t _nmod_vec_dot_params(ulong len, nmod_t mod)
         }
 
         // u1 != 0 <=> 2 limbs
-#if defined(NMOD_VEC_DOT2_SPLIT_MAX_LEN)
-        if (len >= NMOD_VEC_DOT2_SPLIT_MAX_LEN)
-        {
-            dot_params_t params = {_DOT2, UWORD(0)};
-            return params;
-        }
-#endif
 #if (FLINT_BITS == 64) // _SPLIT: see the end of dot.c for this constraint
         if (mod.n <= UWORD(1515531528))
         {
@@ -121,9 +116,6 @@ dot_params_t _nmod_vec_dot_params(ulong len, nmod_t mod)
         ulong pow2_precomp;
         NMOD_RED(pow2_precomp, (UWORD(1) << DOT_SPLIT_BITS), mod);
         dot_params_t params = {_DOT2_HALF, pow2_precomp};
-        return params;
-#elif defined(NMOD_VEC_DOT2_SPLIT_MAX_LEN)
-        dot_params_t params = {_DOT2, UWORD(0)};
         return params;
 #else // (FLINT_BITS == 64) && defined(__AVX2__)
         dot_params_t params = {_DOT2_HALF, UWORD(0)};
@@ -141,55 +133,12 @@ dot_params_t _nmod_vec_dot_params(ulong len, nmod_t mod)
 
     if (t2 == 0) // 2 limbs
     {
-#if NMOD_VEC_HAVE_DOT_U52
-        if (mod.n <= (UWORD(1) << 52) && len >= NMOD_VEC_DOT_U52_MIN_LEN)
-        {
-            dot_params_t params = {_DOT_U52, UWORD(0)};
-            return params;
-        }
-#endif
-#if NMOD_VEC_DOT_SPLIT_LIMBS_ENABLED
-        // up to NMOD_VEC_DOT_SPLIT_LIMBS_MAX_BITS bits (with IFMA, _DOT_U64
-        // is faster beyond)
-        if (len >= NMOD_VEC_DOT_SPLIT_LIMBS_MIN_LEN
-                && mod.n <= NMOD_VEC_DOT_SPLIT_LIMBS_MAX_N)
-        {
-            dot_params_t params = {_DOT_SPLIT_LIMBS, UWORD(0)};
-            return params;
-        }
-#endif
-#if NMOD_VEC_HAVE_DOT_U64
-        if (mod.n > (UWORD(1) << 52) && len >= NMOD_VEC_DOT_U64_MIN_LEN)
-        {
-            dot_params_t params = {_DOT_U64, UWORD(0)};
-            return params;
-        }
-#endif
         dot_params_t params = {_DOT2, UWORD(0)};
         return params;
     }
 
-    // 3 limbs:
-#if NMOD_VEC_DOT_SPLIT_LIMBS_ENABLED
-    if (len >= NMOD_VEC_DOT_SPLIT_LIMBS_MIN_LEN
-            && mod.n <= NMOD_VEC_DOT_SPLIT_LIMBS_MAX_N)
-    {
-        dot_params_t params = {_DOT3_SPLIT_LIMBS, UWORD(0)};
-        return params;
-    }
-#endif
-#if NMOD_VEC_HAVE_DOT_U64
-    if (len >= NMOD_VEC_DOT3_U64_MIN_LEN)
-    {
-        dot_params_t params = {_DOT3_U64, UWORD(0)};
-        return params;
-    }
-#endif
-#if (FLINT_BITS == 64)
-    if (mod.n <= UWORD(6521908912666391107))  // room for accumulating 8 terms
-#else
-    if (mod.n <= UWORD(1518500250))           // room for accumulating 8 terms
-#endif
+    // 3 limbs
+    if (mod.n <= _NMOD_VEC_DOT3_ACC_BOUND)  // room for accumulating 8 terms
     {
         dot_params_t params = {_DOT3_ACC, UWORD(0)};
         return params;

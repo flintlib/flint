@@ -406,7 +406,7 @@ static void
 cols_neon(nmod_mat_t C, const nmod_mat_t A, const ulong * bt, slong kp, int r)
 {
     const slong m = A->r, k = A->c;
-    const slong F = _nmod_mat_mul_folds(A->mod.n);
+    const slong F = _nmod_vec_dot_folds(A->mod.n);
     const ulong * y[4];
     slong i;
     int j;

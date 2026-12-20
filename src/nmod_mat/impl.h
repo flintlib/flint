@@ -105,7 +105,7 @@
     Whether the products of this directory have their NEON integer paths
     for the moduli up to 2^31 (AArch64): 32 x 32 -> 64-bit products
     accumulated in 64-bit lanes by umlal, folded every few products as in
-    the fold path of x86 (see _nmod_mat_mul_folds below): the rows path
+    the fold path of x86 (see _nmod_vec_dot_folds in nmod_vec.h): the rows path
     (nmod_mat_nmod_vec_mul and the products with few rows),
     nmod_mat_mul_nmod_vec, the few-columns path and the products with few
     rows on uint32 entries.
@@ -350,41 +350,7 @@
 #include "nmod_types.h"
 #include "nmod.h"
 
-#if FLINT_BITS == 64
-/*
-    The products per 64-bit lane between two folds in the paths which
-    accumulate 32 x 32 -> 64-bit products in 64-bit lanes (the fold path of
-    the rows engine, x86 or NEON, and the other NEON paths for n <= 2^31):
-    a lane starting below 2^32 is still below 2^32 + F (n - 1)^2 < 2^64
-    after F products, and then hi += lo >> 32 and lo is cut to its low 32
-    bits; the total hi 2^32 + lo is reduced at the end
-    (_nmod_mat_fold_reduce). F = floor((2^64 - 1 - 2^32) / (n - 1)^2) when
-    it is at least 4 (n <= 2^31; F = 4 for n = 2^31, 15 at 30 bits, about
-    2^24 at 20 bits), capped at 2^30, otherwise 0.
-*/
-FLINT_FORCE_INLINE slong
-_nmod_mat_mul_folds(ulong n)
-{
-    const ulong room = UWORD_MAX - (UWORD(1) << 32);
-    ulong p1, p0;
-
-    umul_ppmm(p1, p0, n - 1, n - 1);
-    if (p1 != 0 || p0 > room / 4)
-        return 0;
-    return (slong) FLINT_MIN(room / FLINT_MAX(p0, 1), (ulong) (WORD(1) << 30));
-}
-
-/* the residue of hi 2^32 + lo (any hi, lo) */
-FLINT_FORCE_INLINE ulong
-_nmod_mat_fold_reduce(ulong hi, ulong lo, nmod_t mod)
-{
-    ulong t1, t0, r;
-
-    add_ssaaaa(t1, t0, hi >> 32, hi << 32, UWORD(0), lo);
-    NMOD2_RED2(r, t1, t0, mod);
-    return r;
-}
-#endif
+#include "nmod_vec.h"   /* _nmod_vec_dot_folds, _nmod_vec_dot_fold_reduce */
 
 #if NMOD_MAT_HAVE_VECMAT_NEON
 #include <arm_neon.h>
@@ -421,13 +387,13 @@ _nmod_mat_neon_mac(uint64x2_t * x, uint32x4_t b, uint32x4_t a)
 /*
     c[j] = sum_{i < len} x[i] y[j][i] mod n for 1 <= R <= 4 vectors y[j]
     sharing the loads of x, for n <= 2^31 (entries reduced), F =
-    _nmod_mat_mul_folds(n), len < 2^34 (mul_nmod_vec.c): the matrix-vector
+    _nmod_vec_dot_folds(n), len < 2^34 (mul_nmod_vec.c): the matrix-vector
     products and the few-columns path on NEON.
 */
 void _nmod_mat_neon_dots(ulong * c, const ulong * x, const ulong * const * y,
                          slong R, slong len, nmod_t mod, slong F);
 
-/* the fold of a lane (see _nmod_mat_mul_folds): returns x >> 32 and cuts x
+/* the fold of a lane (see _nmod_vec_dot_folds): returns x >> 32 and cuts x
    to its low 32 bits */
 FLINT_FORCE_INLINE uint64x2_t
 _nmod_mat_neon_fold(uint64x2_t * x)

@@ -166,19 +166,25 @@
     above 2^32) is used from this length on (0: never), up to this modulus
     bit size (u64 beyond); with AVX512-IFMA, the u52 one (moduli above 2^32
     up to 2^52) from this length on; see src/nmod_vec.h (measured on Intel
-    Core i7-1165G7: split limbs 0.81x of u64 at 61 bits, on par at 62)
+    Core i7-1165G7: split limbs 0.81x of u64 at 61 bits, on par at 62;
+    split limbs never, as on Ice Lake and Sapphire Rapids, Dec 2026, not
+    measured again on this target)
 */
-#define FLINT_NMOD_VEC_DOT_SPLIT_LIMBS_MIN_LEN 80
+#define FLINT_NMOD_VEC_DOT_SPLIT_LIMBS_MIN_LEN 0
 #define FLINT_NMOD_VEC_DOT_SPLIT_LIMBS_MAX_BITS 61
 #define FLINT_NMOD_VEC_DOT_U52_MIN_LEN 32
 
 /*
-    nmod_vec: the 512-bit kernels of _nmod_vec_reduce, _mul,
-    _scalar_mul_nmod and _scalar_addmul_nmod run from this length on
-    (NMOD_VEC_SIMD_MIN_LEN in src/nmod_vec.h). On Intel, a 512-bit load of
-    entries written just before by narrow stores waits for these stores
-    (no store forwarding): 8-15 such entries ran at 0.60-0.95x, and from
-    16 entries the kernels gained (Ice Lake, Cascade Lake, Nov 2026)
+    nmod_vec: with the 512-bit kernels, FLINT's callers of _nmod_vec_reduce
+    and _nmod_vec_mul keep inline loops below this length
+    (NMOD_VEC_SIMD_MIN_LEN in src/nmod_vec.h); these functions run their
+    kernels from this length (NMOD_VEC_SIMD_REDUCE_MUL_MIN_LEN), and the
+    products by a scalar from half of it (NMOD_VEC_SIMD_SCALAR_MIN_LEN). On
+    Intel, a 512-bit load of entries written just before by narrow stores
+    waits for these stores (no store forwarding): 8-15 such entries ran at
+    0.60-0.95x (Nov 2026); the kernels of reduce and mul won from 10-13
+    such entries, and from 2-5 entries otherwise (Ice Lake, Cascade Lake,
+    Dec 2026)
 */
 #define FLINT_NMOD_VEC_AVX512_MIN_LEN 16
 

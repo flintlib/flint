@@ -71,10 +71,16 @@ product $\ell (n - 1)^2$ directly, as does `_nmod_vec_dot_bound_limbs`.
 
 ## Choice of method {#methods}
 
-`_nmod_vec_dot_params` returns one of the values of `dot_method_t`. The
-values are ordered so that the number of words of $S$ can be read off the
-method, which `_nmod_vec_dot_bound_limbs_from_params` does. They are tried
-in this order:
+`_nmod_vec_dot_params` returns one of the values of `dot_method_t`, which
+names a band: the number of words of $S$ and the range of $n$. The values
+are ordered so that the number of words can be read off the method, which
+`_nmod_vec_dot_bound_limbs_from_params` does. The kernel is then chosen by
+the function of the band (one per band and per form: `_nmod_vec_dot2`,
+`_nmod_vec_dot2_rev`, `_nmod_vec_dot2_ptr`, and so on), from $n$ and the
+length of each call; the inline `_nmod_vec_dot`, `_nmod_vec_dot_rev` and
+`_nmod_vec_dot_ptr` only call the function that the method names, after
+their unrolled code for at most 11 terms. The bands are tried in this
+order:
 
 1. `_DOT0` if $\ell = 0$ or $n = 1$. The result is 0.
 2. `_DOT_POW2` if $n$ is a power of 2 (see [](#one-limb)).
@@ -82,23 +88,25 @@ in this order:
    words, by [](#thm-limbs). These are handled by unrolled inline code.
 4. If $n \le 2^{\beta/2}$: `_DOT1` if one word suffices. Otherwise, on
    64-bit machines, `_DOT2_SPLIT` if $n \le 1515531528$, and
-   `_DOT2_HALF` in the remaining cases (always on 32-bit machines). On
-   AArch64, `_DOT2` is used instead of `_DOT2_HALF`, and also instead of
-   `_DOT2_SPLIT` when $\ell \ge 160$.
-5. If two words suffice: `_DOT_U52`, `_DOT_SPLIT_LIMBS` or `_DOT_U64` if
-   available and the length is large enough (see [](#simd)), and otherwise
-   `_DOT2`.
-6. If three words are needed: `_DOT3_SPLIT_LIMBS` or `_DOT3_U64` if
-   available and the length is large enough, otherwise `_DOT3_ACC` if
-   $n \le 6521908912666391107$ ($n \le 1518500250$ on 32-bit machines),
-   otherwise `_DOT3`.
+   `_DOT2_HALF` in the remaining cases (always on 32-bit machines). The
+   functions of these bands run the vector kernels of [](#simd32) from
+   their thresholds. On AArch64, `NMOD_VEC_DOT` and the `_ptr` functions
+   run the loop of `_DOT2` instead of that of `_DOT2_HALF`, and also
+   instead of that of `_DOT2_SPLIT` when $\ell \ge 160$.
+5. If two words suffice: `_DOT2`. Its functions run the kernels of
+   [](#simd) (u52, split limbs or u64) when they are available and the
+   length is large enough, and otherwise the loop of `_DOT2`.
+6. If three words are needed: `_DOT3_ACC` if $n \le 6521908912666391107$
+   ($n \le 1518500250$ on 32-bit machines), otherwise `_DOT3`. Their
+   functions run split limbs or u64 when they are available and the
+   length is large enough, and otherwise their own loop.
 
 The parameters are valid for every length up to $\ell$, because each
-method's conditions only get weaker as the length decreases. When a SIMD
-method is used with a length below its threshold, `_nmod_vec_dot` and
-`_nmod_vec_dot_rev` fall back to the scalar code of the same band (`_DOT2`,
-`_DOT3_ACC` or `_DOT3`). `_nmod_vec_dot_ptr` and `NMOD_VEC_DOT` always use
-this scalar code instead of the SIMD methods for $n > 2^{32}$.
+band's conditions only get weaker as the length decreases, and the
+function of the band chooses the kernel for the length of each call.
+`_nmod_vec_dot_ptr` and `NMOD_VEC_DOT` always use the scalar code instead
+of the kernels for $n > 2^{32}$, and on 64-bit machines `NMOD_VEC_DOT` also
+uses the loop of `_DOT2` for `_DOT2_HALF`.
 
 ## One word {#one-limb}
 
@@ -288,6 +296,78 @@ is reduced correctly with a single two-word reduction.
 The value of `pow2_precomp` is computed for `_DOT2_HALF` exactly when
 FLINT itself was built with AVX2.
 
+### Vector kernels up to $2^{32}$ {#simd32}
+
+For $n \le 2^{32}$ the entries fit in 32 bits, and one vector instruction
+(`vpmuludq`) forms the 64-bit products of four (AVX2) or eight (AVX-512)
+pairs. Three kernels accumulate them in 64-bit lanes, with four
+accumulators each, in the plain and `_rev` forms:
+
+- *dot1*, for `_DOT1`: the lanes add the products, since the whole sum is
+  below $2^{64}$.
+- *fold*, for $n \le 2^{31}$: each lane adds $F$ products between two
+  folds, which add the high 32 bits of the lane to a second accumulator $h$
+  and keep the low 32 bits $l$. A lane below $2^{32}$ stays below
+  $2^{32} + F m^2 < 2^{64}$ after $F$ more products for
+  $F \le \lfloor (2^{64} - 2^{32} - 1) / m^2 \rfloor$ (at least 8 for
+  $n \le 1518500250$, at least 4 for $n \le 2^{31}$), and the result is
+  $(h \, 2^{32} + l) \bmod n$, reduced as a two-word integer.
+- *h32*, for $n \le 2^{32}$: for each product $p$, a lane adds $p$ modulo
+  $2^{64}$ to $x$ and $\lfloor p / 2^{32} \rfloor$ to $h$. Then
+  $x - 2^{32} h$ modulo $2^{64}$ is the sum of the low halves
+  $p \bmod 2^{32}$ over all lanes, exact for $\ell < 2^{32}$ products in
+  all, and the result is again $(h \, 2^{32} + l) \bmod n$.
+
+With AVX-512, `_nmod_vec_dot1` uses dot1 from 16 terms when both vectors
+are on 64-byte boundaries and from 256 terms otherwise,
+`_nmod_vec_dot2_split` uses fold with $F = 8$ from 384 terms, and
+`_nmod_vec_dot2_half` uses h32 from 96 terms. Their `_rev` forms use dot1
+from 16 terms and fold from 384 terms only when `vec1` and `vec2 + len` are
+on 64-byte boundaries, and h32 from 32 terms. With AVX2 only,
+`_nmod_vec_dot2_half` uses fold with $F = 4$ for $n \le 2^{31}$ and h32
+above from 256 terms, and its `_rev` form from 32 terms; `_DOT1` and
+`_DOT2_SPLIT` keep the AVX2 loops above. Computing the largest $F$ on each call cost more
+than the extra folds of a fixed $F$. Against the AVX2 loops (Dec 2026), on
+aligned vectors: dot1 1.07-1.56x on Ice Lake and Cascade Lake and
+0.99-1.41x on Zen 4; fold from 256 terms 1.01-1.54x, 0.97-1.45x and
+0.90-1.07x. Off 64-byte boundaries, loads that cross cache lines slowed
+dot1 1.4-2.2x at 64-192 terms (Ice Lake), so that it lost to the AVX2 loop
+at 16-224 terms (0.80-0.89x), and the `_rev` forms of dot1 and fold lost at
+every length (0.71-0.98x). h32 lost at 32-56 terms (0.77-0.94x), was level
+at 64-224 and gained 1.04-1.69x from 256 terms; its `_rev` form gained
+1.01-1.30x at 16 terms and 1.27-1.86x at 24-32. In the callers, with
+inputs off 64-byte boundaries (Dec 2026), the thresholds moved
+to where the kernels win: fold lost at 256 terms (0.82-0.88x on Ice Lake,
+Zen 4 and Sapphire Rapids) and gained from 384 (1.17-1.24x on Intel,
+level on Zen 4); h32 lost at 64 terms (0.89-0.93x) and gained from 96
+(1.04-1.11x); its `_rev` form lost at 16-24 terms (0.62-1.09x) and gained
+from 32 (0.98-1.37x). On Meteor Lake, h32 and fold with AVX2 lost at
+32-128 terms (0.76-0.99x), were level at 256 and gained 1.01-1.08x from
+384; their `_rev` forms gained 1.43-2.28x from 48 terms.
+
+From 256 terms, when `vec1` and `vec2` are not both on 64-byte boundaries,
+the 512-bit kernels of the plain forms (dot1, fold, h32 and the
+u52 kernel of [](#simd)) read both with aligned loads: a head of
+at most 7 entries, with masked loads, brings `vec1` to a boundary, and
+each vector of `vec2`, if its offset then differs, is rebuilt from two
+aligned blocks by one `vpermt2q`; the first block and the last entries
+are read with masked loads, so that nothing outside either vector is
+read. Loads that cross cache lines
+cost more than the shuffles there: 1.18-2.41x on Ice Lake, 1.06-1.72x on
+Cascade Lake and 0.90-1.60x on Zen 4 from 256 terms (0.53-1.84x at 64-128
+terms), level when both are aligned (Dec 2026). The `_rev` forms keep
+plain loads, and the AVX2 loops off 64-byte boundaries.
+
+With NEON, `_nmod_vec_dot2_split` and `_nmod_vec_dot2_half`, and their
+`_rev` forms, use h32 from 16 terms, with 8 entries per step (`umull`,
+`add`, `usra`); `_nmod_vec_dot1` uses it from 384 terms and its `_rev` form
+from 128. Below 16 terms, `_nmod_vec_dot2_half` runs the loop of `_DOT2`.
+On Apple M4 (Dec 2026, vectors off 64-byte boundaries), against the scalar
+code: 1.14-1.82x in the `_DOT2_SPLIT` and `_DOT2_HALF` bands from 16 terms,
+plain and `_rev`; in the `_DOT1` band 0.88-0.97x at 28-256 terms and
+1.02-1.30x from 384, the `_rev` form 1.04-1.44x from 96-128. Fold was close
+but behind at 16-32 terms.
+
 ## SIMD kernels for moduli above $2^{32}$ {#simd}
 
 For $n > 2^{32}$ the products have more than 64 bits and the vector
@@ -354,18 +434,20 @@ The kernels are compiled only for $\beta = 64$, `split_limbs` with AVX2
 and the IFMA kernels with AVX-512F, AVX-512DQ and AVX512-IFMA, and neither
 when `FLINT_MACHINE_VECTORS_FORCE_GENERIC` or
 `FLINT_MACHINE_VECTORS_STRICT_C` is defined. In the two-word band,
-`_nmod_vec_dot_params` tries `_DOT_U52`, then `_DOT_SPLIT_LIMBS`, then
-`_DOT_U64`; in the three-word band `_DOT3_SPLIT_LIMBS`, then `_DOT3_U64`.
-Each is subject to these parameters:
+the functions of `_DOT2` try u52 (for $2^{32} < n \le 2^{52}$), then split
+limbs (for $2^{32} < n$), then u64 (for $n > 2^{52}$); in the three-word
+band, those of `_DOT3_ACC` and `_DOT3` try split limbs, then u64. Each is
+subject to these parameters:
 
 | Parameter | Defined in | Meaning |
 |---|---|---|
-| `FLINT_NMOD_VEC_DOT_U52_MIN_LEN` | `flint-mparam.h` | least length for `_DOT_U52` (32 or 40 in the shipped files) |
-| `FLINT_NMOD_VEC_DOT_SPLIT_LIMBS_MIN_LEN` | `flint-mparam.h` | least length for split limbs; 0 disables them (48 on Zen 4 up to 160 on Meteor Lake, 0 on Broadwell, 96 by default) |
-| `FLINT_NMOD_VEC_DOT_SPLIT_LIMBS_MAX_BITS` | `flint-mparam.h` | split limbs only for $n \le 2^{\text{this}}$; 64 or more means no limit (60 to 64 in the shipped files; 60 on IFMA machines, where `_DOT_U64` is faster above) |
-| `NMOD_VEC_DOT_U64_MIN_LEN` | `nmod_vec.h` | least length for `_DOT_U64`, and only for $n > 2^{52}$ (80) |
-| `NMOD_VEC_DOT3_U64_MIN_LEN` | `nmod_vec.h` | least length for `_DOT3_U64` (48) |
-| `NMOD_VEC_DOT2_SPLIT_MAX_LEN` | `nmod_vec.h` | AArch64 only: `_DOT2` instead of `_DOT2_SPLIT` from this length (160) |
+| `FLINT_NMOD_VEC_DOT_U52_MIN_LEN` | `flint-mparam.h` | least length for u52 (32 or 40 in the shipped files) |
+| `FLINT_NMOD_VEC_DOT_SPLIT_LIMBS_MIN_LEN` | `flint-mparam.h` | least length for split limbs in the two-word band; 0 disables them (64 on Arrow Lake up to 192 on Skylake-X and Cascade Lake, 0 on Broadwell, 96 by default; with IFMA, where u64 competes, 192 on Zen 4 and by default, 0 on Ice Lake, Tiger Lake and Sapphire Rapids) |
+| `FLINT_NMOD_VEC_DOT_SPLIT_LIMBS_MAX_BITS` | `flint-mparam.h` | split limbs only for $n \le 2^{\text{this}}$; 64 or more means no limit (60 to 64 in the shipped files; 60 on IFMA machines, where u64 is faster above) |
+| `FLINT_NMOD_VEC_DOT3_SPLIT_LIMBS_MIN_LEN` | `flint-mparam.h`, optional | least length for split limbs in the three-word band; the two-word value by default (128 on Skylake-X and Cascade Lake) |
+| `NMOD_VEC_DOT_U64_MIN_LEN` | `nmod_vec.h` | least length for u64 in the two-word band, and only for $n > 2^{52}$ (48) |
+| `NMOD_VEC_DOT3_U64_MIN_LEN` | `nmod_vec.h` | least length for u64 in the three-word band (48) |
+| `NMOD_VEC_DOT2_SPLIT_MAX_LEN` | `nmod_vec.h` | AArch64 only: `NMOD_VEC_DOT` and `_nmod_vec_dot2_split_ptr` run the loop of `_DOT2` instead of that of `_DOT2_SPLIT` from this length (160) |
 
 The `_ptr` forms of the kernels exist but are not
 selected, since loading `vec2[i][offset]` needs gathers, which measured

@@ -18,7 +18,7 @@
 /*
     c[j] = sum_{i < len} x[i] y[j][i] for R <= 4 vectors y[j] sharing the
     loads of x, NEON, entries below n <= 2^31 (ulong), F products per lane
-    between two folds (_nmod_mat_mul_folds). Each step of 8 entries feeds
+    between two folds (_nmod_vec_dot_folds). Each step of 8 entries feeds
     four accumulators per y[j] (lanes 0-1 and 2-3 of its two vectors of 4
     entries, umlal and umlal2), so that the latency of umlal is hidden; the
     pattern of the split dot products of msolve's sparse FGLM (3 rows per
@@ -120,7 +120,7 @@ void nmod_mat_mul_nmod_vec(
 #if NMOD_MAT_HAVE_VECMAT_NEON
     if (A->mod.n <= (UWORD(1) << 31) && len >= 1)
     {
-        const slong F = _nmod_mat_mul_folds(A->mod.n);
+        const slong F = _nmod_vec_dot_folds(A->mod.n);
         const ulong * y[3];
         slong i, j, R;
 

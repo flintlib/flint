@@ -56,18 +56,21 @@ _nmod_vec_mul_scalar(nn_ptr res, nn_srcptr vec1, nn_srcptr vec2, slong len, nmod
     }
     else if (mod.norm == 0)
     {
-        /* 1.06-1.23x the loop of nmod_mul (Nov 2026) */
+        /* 1.06-1.23x the loop of nmod_mul (Nov 2026); _NV_MUL_PRENORM is
+           NMOD_MUL_FULLWORD for norm = 0 (impl_simd.h: clang) */
         for (i = 0; i < len; i++)
-            NMOD_MUL_FULLWORD(res[i], vec1[i], vec2[i], mod);
+            _NV_MUL_PRENORM(res[i], vec1[i], vec2[i], mod, 0);
     }
     else
     {
-        /* 63 bits: clang compiles this loop slower than the same loops
-           inline in the callers of main on older machines such as Cascade Lake
+        /* 63 bits: nmod_mul, with the hint of impl_simd.h for clang, which
+           without it compiled this loop slower than the same loops inline
+           in the callers of main on older machines such as Cascade Lake
            (0.70x) and Broadwell (0.77x), Nov 2026; see doc:
            algorithms/arithmetic/moller-granlund#branches */
+        const unsigned int norm = mod.norm;
         for (i = 0; i < len; i++)
-            res[i] = nmod_mul(vec1[i], vec2[i], mod);
+            _NV_MUL_PRENORM(res[i], vec1[i], vec2[i] << norm, mod, norm);
     }
 }
 
@@ -508,7 +511,7 @@ _mul_lazy_simd(nn_ptr res, nn_srcptr vec1, nn_srcptr vec2, slong len, nmod_t mod
     _nmod_vec_mul_simd(res, vec1, vec2, len, mod, 1);
 }
 
-# define _MUL_SIMD_APPLIES(len, mod) ((len) >= NMOD_VEC_SIMD_MIN_LEN \
+# define _MUL_SIMD_APPLIES(len, mod) ((len) >= NMOD_VEC_SIMD_REDUCE_MUL_MIN_LEN \
         && NMOD_BITS(mod) <= NMOD_VEC_SIMD_MUL_MAX_BITS && (mod).n > 1)
 
 #endif

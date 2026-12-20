@@ -26,17 +26,16 @@
 
 /*
     SIMD dot products for moduli above 2^32 (see dot_u52.c, dot_u64.c,
-    dot_split_limbs.c):
+    dot_split_limbs.c), which the functions of the two-limb and three-limb
+    bands (_nmod_vec_dot2, _nmod_vec_dot3_acc, _nmod_vec_dot3 and their rev
+    forms) choose from n and the length:
     - on AVX512-IFMA, the strategy of nmod_mat_mul_u52 for moduli up to 2^52
-      (_DOT_U52, only when the unreduced dot product fits in two limbs), and
-      for larger moduli the products of the 32-bit halves of the entries
-      (_DOT_U64 in the two-limb band, _DOT3_U64 in the three-limb one);
+      (u52, in the two-limb band only), and for larger moduli the products
+      of the 32-bit halves of the entries (u64, in both bands);
     - on AVX2 / AVX-512, the entries split into two limbs of at most 32 bits
-      multiplied with vpmuludq (_DOT_SPLIT_LIMBS / _DOT3_SPLIT_LIMBS), for
-      moduli above 2^32 up to 2^NMOD_VEC_DOT_SPLIT_LIMBS_MAX_BITS (with IFMA,
-      from 53 bits on).
-    The limb-count convention on dot_method_t is kept: each method appears
-    in the band(s) it can serve.
+      multiplied with vpmuludq (split limbs, in both bands), for moduli
+      above 2^32 up to 2^NMOD_VEC_DOT_SPLIT_LIMBS_MAX_BITS (with IFMA, from
+      53 bits on).
 */
 #if FLINT_BITS == 64 && defined(__AVX512F__) && defined(__AVX512DQ__) \
         && defined(__AVX512IFMA__) \
@@ -69,30 +68,43 @@
 #endif
 
 /*
-    The length from which _nmod_vec_reduce, _nmod_vec_mul,
-    _nmod_vec_scalar_mul_nmod, _nmod_vec_scalar_addmul_nmod and their lazy
-    variants run their SIMD kernels (doc: nmod_vec/simd), below which they
-    run their scalar code: FLINT_NMOD_VEC_AVX512_MIN_LEN of flint-mparam.h
-    with the 512-bit kernels (16 on Intel), else 8. A caller with short
-    vectors can keep an inline loop below this length.
+    NMOD_VEC_SIMD_MIN_LEN: the length below which a caller with short
+    vectors can keep an inline loop rather than call the vector functions
+    (doc: nmod_vec/simd): FLINT_NMOD_VEC_AVX512_MIN_LEN of flint-mparam.h
+    with the 512-bit kernels (16 on Intel), else 8.
+    NMOD_VEC_SIMD_REDUCE_MUL_MIN_LEN: the length from which _nmod_vec_reduce
+    and _nmod_vec_mul and their lazy variants run their SIMD kernels, below
+    which they run their scalar code: NMOD_VEC_SIMD_MIN_LEN.
+    NMOD_VEC_SIMD_SCALAR_MIN_LEN(add, lazy): the same for
+    _nmod_vec_scalar_mul_nmod (add = 0), _nmod_vec_scalar_addmul_nmod
+    (add = 1) and their lazy variants (lazy = 1): half of
+    FLINT_NMOD_VEC_AVX512_MIN_LEN with the 512-bit kernels (8 on Intel, 4
+    on Zen 4), else 4, except 8 for _nmod_vec_scalar_addmul_nmod with AVX2
+    and for both scalar_addmul with NEON.
     NMOD_VEC_SIMD_SCALAR_MAX_BITS(add): the largest number of bits of n for
-    which _nmod_vec_scalar_mul_nmod (add = 0), _nmod_vec_scalar_addmul_nmod
-    (add = 1) and their lazy variants have a kernel, 0 without SIMD.
+    which these products have a kernel, 0 without SIMD.
     impl_simd.h checks that these conditions are those of its kernels.
 */
 #if FLINT_BITS == 64 && !defined(FLINT_MACHINE_VECTORS_FORCE_GENERIC) \
         && !defined(FLINT_MACHINE_VECTORS_STRICT_C)
 # if defined(__AVX512F__) && defined(__AVX512DQ__) && defined(__AVX512VL__)
 #  define NMOD_VEC_SIMD_MIN_LEN FLINT_NMOD_VEC_AVX512_MIN_LEN
+#  define NMOD_VEC_SIMD_SCALAR_MIN_LEN(add, lazy) (FLINT_NMOD_VEC_AVX512_MIN_LEN / 2)
 #  define NMOD_VEC_SIMD_SCALAR_MAX_BITS(add) 63
 # elif defined(__AVX2__)
+#  define NMOD_VEC_SIMD_SCALAR_MIN_LEN(add, lazy) (((add) && !(lazy)) ? 8 : 4)
 #  define NMOD_VEC_SIMD_SCALAR_MAX_BITS(add) 50
 # elif defined(__ARM_NEON) && defined(__aarch64__)
+#  define NMOD_VEC_SIMD_SCALAR_MIN_LEN(add, lazy) ((add) ? 8 : 4)
 #  define NMOD_VEC_SIMD_SCALAR_MAX_BITS(add) ((add) ? 32 : 50)
 # endif
 #endif
 #ifndef NMOD_VEC_SIMD_MIN_LEN
 # define NMOD_VEC_SIMD_MIN_LEN 8
+#endif
+#define NMOD_VEC_SIMD_REDUCE_MUL_MIN_LEN NMOD_VEC_SIMD_MIN_LEN
+#ifndef NMOD_VEC_SIMD_SCALAR_MIN_LEN
+# define NMOD_VEC_SIMD_SCALAR_MIN_LEN(add, lazy) 8
 #endif
 #ifndef NMOD_VEC_SIMD_SCALAR_MAX_BITS
 # define NMOD_VEC_SIMD_SCALAR_MAX_BITS(add) 0
@@ -102,12 +114,16 @@
     Minimal lengths for these to beat the scalar code, measured on Ice Lake,
     Zen 4, Cascade Lake, Broadwell and Emerald Rapids. For u64, measured
     against _DOT2 in the two-limb band and against _DOT3_ACC / _DOT3 in the
-    three-limb one, the crossovers are 40-80 and 32-56 on the IFMA machines
-    measured, around these compromises. The split-limbs crossover varies from 48 (Zen 4) to 128 (Cascade
+    three-limb one: from 48 terms on Ice Lake and Zen 4 in the two-limb band
+    (Dec 2026; the crossovers were 40-80 in Nov) and 32-56 in the three-limb
+    one. The split-limbs crossover varies from 48 (Zen 4) to 128 (Cascade
     Lake) and never (Broadwell), and the u52 one from 32 (Ice Lake, Emerald
     Rapids: 1.1x and 1.5x faster than _DOT2 at lengths 32 to 39) to 40 (Zen
     4: 1.1x slower at 32), hence parameters of flint-mparam.h (for split
-    limbs, 0 means never).
+    limbs, 0 means never). With IFMA, split limbs only serve 53 to 60 bits,
+    against u64, from a longer length (Zen 4: 192) or never (Ice Lake,
+    where u64 was faster from 64 to 1024 terms and split limbs at most 3%
+    faster at 4096).
 */
 #if !defined(FLINT_NMOD_VEC_DOT_U52_MIN_LEN) \
     || !defined(FLINT_NMOD_VEC_DOT_SPLIT_LIMBS_MIN_LEN) \
@@ -115,11 +131,21 @@
 # error "flint-mparam.h must define FLINT_NMOD_VEC_DOT_U52_MIN_LEN, FLINT_NMOD_VEC_DOT_SPLIT_LIMBS_MIN_LEN and FLINT_NMOD_VEC_DOT_SPLIT_LIMBS_MAX_BITS"
 #endif
 #define NMOD_VEC_DOT_U52_MIN_LEN FLINT_NMOD_VEC_DOT_U52_MIN_LEN
-#define NMOD_VEC_DOT_U64_MIN_LEN 80
+#define NMOD_VEC_DOT_U64_MIN_LEN 48
 #define NMOD_VEC_DOT3_U64_MIN_LEN 48
 #define NMOD_VEC_DOT_SPLIT_LIMBS_MIN_LEN FLINT_NMOD_VEC_DOT_SPLIT_LIMBS_MIN_LEN
 #define NMOD_VEC_DOT_SPLIT_LIMBS_ENABLED \
     (NMOD_VEC_HAVE_DOT_SPLIT_LIMBS && NMOD_VEC_DOT_SPLIT_LIMBS_MIN_LEN > 0)
+/* the three-limb band: its own split-limbs threshold where flint-mparam.h
+   gives one (Cascade Lake: split limbs still win at 128 terms there, not in
+   the two-limb band), else the two-limb one */
+#if defined(FLINT_NMOD_VEC_DOT3_SPLIT_LIMBS_MIN_LEN)
+# define NMOD_VEC_DOT3_SPLIT_LIMBS_MIN_LEN FLINT_NMOD_VEC_DOT3_SPLIT_LIMBS_MIN_LEN
+#else
+# define NMOD_VEC_DOT3_SPLIT_LIMBS_MIN_LEN NMOD_VEC_DOT_SPLIT_LIMBS_MIN_LEN
+#endif
+#define NMOD_VEC_DOT3_SPLIT_LIMBS_ENABLED \
+    (NMOD_VEC_HAVE_DOT_SPLIT_LIMBS && NMOD_VEC_DOT3_SPLIT_LIMBS_MIN_LEN > 0)
 
 /* with AVX512-IFMA, typical largest modulus size for split limbs: they
    are faster than u64 up to 60 bits on Ice Lake (61 on Zen 4, a tie at 61
@@ -145,26 +171,26 @@
 /*
     AArch64: the scalar _DOT2_SPLIT is faster than the two-chain _DOT2 up
     to about this length only, and _DOT2_HALF (scalar without AVX2) never
-    (Apple M4); on x86 _DOT2_SPLIT and _DOT2_HALF are vectorized with AVX2
+    (Apple M4). _nmod_vec_dot and _nmod_vec_dot_rev run a NEON kernel for
+    both from 16 terms (nmod_vec/dot.c); NMOD_VEC_DOT and the _ptr
+    functions of these bands, which have no vector code, run the loop of
+    _DOT2 for _DOT2_SPLIT from this length and for _DOT2_HALF at every
+    length.
 */
 #if FLINT_BITS == 64 && defined(__aarch64__)
 # define NMOD_VEC_DOT2_SPLIT_MAX_LEN 160
+# define _NMOD_VEC_DOT2_SPLIT_SCALAR(len) ((len) < NMOD_VEC_DOT2_SPLIT_MAX_LEN)
+#else
+# define _NMOD_VEC_DOT2_SPLIT_SCALAR(len) 1
 #endif
 
-/* below their minimal length (parameters computed for a longer length, as
-   for the short dot products of a classical polynomial product), the SIMD
-   methods go directly to the scalar code of their band: _DOT2 (two) or
-   _DOT3_ACC / _DOT3 (three limbs) */
+/* the largest modulus of the _DOT3_ACC band: 8 products, each below
+   (n - 1)^2, add up in two limbs */
 #if FLINT_BITS == 64
 # define _NMOD_VEC_DOT3_ACC_BOUND UWORD(6521908912666391107)
 #else
 # define _NMOD_VEC_DOT3_ACC_BOUND UWORD(1518500250)
 #endif
-#define _NMOD_VEC_DOT_SCALAR(two, mod, SUF, ...)                         \
-    ((two) ? _nmod_vec_dot2 ## SUF(__VA_ARGS__)                           \
-     : ((mod).n <= _NMOD_VEC_DOT3_ACC_BOUND)                              \
-       ? _nmod_vec_dot3_acc ## SUF(__VA_ARGS__)                           \
-       : _nmod_vec_dot3 ## SUF(__VA_ARGS__))
 
 #ifdef __cplusplus
 extern "C" {
@@ -346,6 +372,45 @@ void _nmod_vec_invert_shoup(nn_ptr res, nn_srcptr vec, ulong len, nmod_t mod);
         else                                                            \
             NMOD_RED2(res, c1xx, c0xx, mod);                            \
     } while (0)
+
+/*
+    The folds of the dot kernels which accumulate 32 x 32 -> 64-bit products
+    in 64-bit lanes, for n <= 2^31 (the fold kernels of nmod_vec/dot.c and
+    the fold path of nmod_mat_mul, x86 or NEON): a lane starting below 2^32
+    is still below 2^32 + F (n - 1)^2 < 2^64 after F products, and then
+    hi += lo >> 32 and lo is cut to its low 32 bits; the total hi 2^32 + lo
+    is reduced at the end (_nmod_vec_dot_fold_reduce).
+    _nmod_vec_dot_folds(n) returns F = floor((2^64 - 1 - 2^32) / (n - 1)^2)
+    when it is at least 4 (n <= 2^31; F = 4 for n = 2^31, 8 up to n =
+    1518500250, 15 just above 2^30, 16 at n = 2^30, about 2^24 at 20
+    bits), capped at 2^30,
+    otherwise 0. The dot kernels of nmod_vec/dot.c take a fixed F valid on
+    their band instead (8 for _DOT2_SPLIT, 4 for _DOT2_HALF up to 2^31): the
+    division, on every call, cost them about 10 ns at 256-512 terms (Sapphire
+    Rapids), while F = 8 instead of the exact value lost nothing measurable.
+*/
+FLINT_FORCE_INLINE slong
+_nmod_vec_dot_folds(ulong n)
+{
+    const ulong room = UWORD_MAX - (UWORD(1) << 32);
+    ulong p1, p0;
+
+    umul_ppmm(p1, p0, n - 1, n - 1);
+    if (p1 != 0 || p0 > room / 4)
+        return 0;
+    return (slong) FLINT_MIN(room / FLINT_MAX(p0, 1), (ulong) (WORD(1) << 30));
+}
+
+/* the residue of hi 2^32 + lo (any hi, lo) */
+FLINT_FORCE_INLINE ulong
+_nmod_vec_dot_fold_reduce(ulong hi, ulong lo, nmod_t mod)
+{
+    ulong t1, t0, r;
+
+    add_ssaaaa(t1, t0, hi >> 32, hi << 32, UWORD(0), lo);
+    NMOD2_RED2(r, t1, t0, mod);
+    return r;
+}
 #endif // FLINT_BITS == 64
 
 dot_params_t _nmod_vec_dot_params(ulong len, nmod_t mod);
@@ -355,6 +420,11 @@ int _nmod_vec_dot_bound_limbs_from_params(slong len, nmod_t mod, dot_params_t pa
 
 
 /* ------ dot product, specific algorithms ------ */
+
+/* one function per band and form (the inline _nmod_vec_dot, _rev and _ptr
+   call the one that the parameters name), which chooses its kernel from
+   mod.n and the length; and the SIMD kernels for moduli above 2^32, which
+   run at any length (doc: nmod_vec, dot product kernels) */
 
 /* vec1[i] * vec2[i] */
 ulong _nmod_vec_dot_pow2(nn_srcptr vec1, nn_srcptr vec2, slong len, nmod_t mod);
@@ -405,7 +475,11 @@ ulong _nmod_vec_dot_split_limbs_ptr(nn_srcptr vec1, const nn_ptr * vec2, slong o
 /* ------------- dot product, general --------------- */
 
 /* (hi B + lo) mod n for a dot product, reduction chosen from nu and len:
-   doc/src/algorithms/linear-algebra/dot-products.md, proposition final2 */
+   doc/src/algorithms/linear-algebra/dot-products.md, proposition final2.
+   The choice assumes entries below n, so that hi B + lo <= len (n - 1)^2:
+   with unreduced entries, hi may exceed what NMOD_RED2_BOUNDED or NMOD_RED2
+   accept, even when hi B + lo fits two words, so the dot products of this
+   file need reduced entries. */
 #define _NMOD_VEC_DOT2_RED(res, hi, lo, len, mod)                     \
 do                                                                    \
 {                                                                     \
@@ -476,9 +550,9 @@ do                                                                    \
         }                                                    \
 
 /* - supports 1 <= len <= 11, requires method==DOT1|DOT2|DOT3|DOT_POW2          */
-/* - the SIMD methods are left out on purpose (a short length with them only    */
+/* - the other bands are left out on purpose (a short length with them only     */
 /*   occurs with parameters computed for a longer length, and their functions   */
-/*   fall back to the scalar code): testing them here too made can slow down    */
+/*   run their scalar code there): testing them here too can slow down          */
 /*   the callers' loops (e.g. _nmod_poly_mul_classical) at short lengths        */
 /* - i must be already initialized at the first wanted value                    */
 #define _NMOD_VEC_DOT_SHORT(i, expr1, expr2, len, mod, method)          \
@@ -538,6 +612,7 @@ FLINT_FORCE_INLINE ulong _nmod_vec_dot(nn_srcptr vec1, nn_srcptr vec2, slong len
         _NMOD_VEC_DOT_SHORT(i, vec1[i], vec2[i], len, mod, params.method);
     }
 
+    /* the band; its function chooses the kernel from mod.n and len */
     if (params.method == _DOT1)
         return _nmod_vec_dot1(vec1, vec2, len, mod);
 
@@ -548,22 +623,6 @@ FLINT_FORCE_INLINE ulong _nmod_vec_dot(nn_srcptr vec1, nn_srcptr vec2, slong len
 
     if (params.method == _DOT2)
         return _nmod_vec_dot2(vec1, vec2, len, mod);
-
-    if (params.method == _DOT_U52)
-        return (len >= NMOD_VEC_DOT_U52_MIN_LEN)
-            ? _nmod_vec_dot_u52(vec1, vec2, len, mod)
-            : _nmod_vec_dot2(vec1, vec2, len, mod);
-
-    if (params.method == _DOT_SPLIT_LIMBS || params.method == _DOT3_SPLIT_LIMBS)
-        return (len >= NMOD_VEC_DOT_SPLIT_LIMBS_MIN_LEN)
-            ? _nmod_vec_dot_split_limbs(vec1, vec2, len, mod)
-            : _NMOD_VEC_DOT_SCALAR(params.method == _DOT_SPLIT_LIMBS, mod, , vec1, vec2, len, mod);
-
-    if (params.method == _DOT_U64 || params.method == _DOT3_U64)
-        return (len >= ((params.method == _DOT_U64) ? NMOD_VEC_DOT_U64_MIN_LEN
-                                                    : NMOD_VEC_DOT3_U64_MIN_LEN))
-            ? _nmod_vec_dot_u64(vec1, vec2, len, mod)
-            : _NMOD_VEC_DOT_SCALAR(params.method == _DOT_U64, mod, , vec1, vec2, len, mod);
 
     if (params.method == _DOT3_ACC)
         return _nmod_vec_dot3_acc(vec1, vec2, len, mod);
@@ -595,6 +654,7 @@ FLINT_FORCE_INLINE ulong _nmod_vec_dot_rev(nn_srcptr vec1, nn_srcptr vec2, slong
         _NMOD_VEC_DOT_SHORT(i, vec1[i], vec2[len-1-i], len, mod, params.method);
     }
 
+    /* the band; its function chooses the kernel from mod.n and len */
     if (params.method == _DOT1)
         return _nmod_vec_dot1_rev(vec1, vec2, len, mod);
 
@@ -605,22 +665,6 @@ FLINT_FORCE_INLINE ulong _nmod_vec_dot_rev(nn_srcptr vec1, nn_srcptr vec2, slong
 
     if (params.method == _DOT2)
         return _nmod_vec_dot2_rev(vec1, vec2, len, mod);
-
-    if (params.method == _DOT_U52)
-        return (len >= NMOD_VEC_DOT_U52_MIN_LEN)
-            ? _nmod_vec_dot_u52_rev(vec1, vec2, len, mod)
-            : _nmod_vec_dot2_rev(vec1, vec2, len, mod);
-
-    if (params.method == _DOT_SPLIT_LIMBS || params.method == _DOT3_SPLIT_LIMBS)
-        return (len >= NMOD_VEC_DOT_SPLIT_LIMBS_MIN_LEN)
-            ? _nmod_vec_dot_split_limbs_rev(vec1, vec2, len, mod)
-            : _NMOD_VEC_DOT_SCALAR(params.method == _DOT_SPLIT_LIMBS, mod, _rev, vec1, vec2, len, mod);
-
-    if (params.method == _DOT_U64 || params.method == _DOT3_U64)
-        return (len >= ((params.method == _DOT_U64) ? NMOD_VEC_DOT_U64_MIN_LEN
-                                                    : NMOD_VEC_DOT3_U64_MIN_LEN))
-            ? _nmod_vec_dot_u64_rev(vec1, vec2, len, mod)
-            : _NMOD_VEC_DOT_SCALAR(params.method == _DOT_U64, mod, _rev, vec1, vec2, len, mod);
 
     if (params.method == _DOT3_ACC)
         return _nmod_vec_dot3_acc_rev(vec1, vec2, len, mod);
@@ -652,6 +696,11 @@ FLINT_FORCE_INLINE ulong _nmod_vec_dot_ptr(nn_srcptr vec1, const nn_ptr * vec2, 
         _NMOD_VEC_DOT_SHORT(i, vec1[i], vec2[i][offset], len, mod, params.method);
     }
 
+    /* the band; its function chooses the code from len (the SIMD kernels
+       for moduli above 2^32 are not used here: their _ptr variants load vec2
+       through gathers, slower than the scalar code on most machines
+       measured, Skylake to Ice Lake, where the microcode mitigation of
+       Gather Data Sampling makes them 2-3x slower, but also Zen 4) */
     if (params.method == _DOT1)
         return _nmod_vec_dot1_ptr(vec1, vec2, offset, len, mod);
 
@@ -660,28 +709,23 @@ FLINT_FORCE_INLINE ulong _nmod_vec_dot_ptr(nn_srcptr vec1, const nn_ptr * vec2, 
         return _nmod_vec_dot2_split_ptr(vec1, vec2, offset, len, mod, params.pow2_precomp);
 #endif // FLINT_BITS == 64
 
-    /* the SIMD methods are not used here: their _ptr variants load vec2
-       through gathers, slower than this scalar code on most machines
-       measured (Skylake to Ice Lake, where the microcode mitigation
-       of Gather Data Sampling makes them 2-3x slower; but also Zen4
-       although it was not affected by this mitigation) */
-    if (params.method == _DOT2 || params.method == _DOT_U52
-            || params.method == _DOT_SPLIT_LIMBS || params.method == _DOT_U64)
+    if (params.method == _DOT2)
         return _nmod_vec_dot2_ptr(vec1, vec2, offset, len, mod);
 
     if (params.method == _DOT3_ACC)
         return _nmod_vec_dot3_acc_ptr(vec1, vec2, offset, len, mod);
 
-    if (params.method == _DOT3 || params.method == _DOT3_U64
-            || params.method == _DOT3_SPLIT_LIMBS)
-    {
-        if (mod.n <= _NMOD_VEC_DOT3_ACC_BOUND)  /* as in _nmod_vec_dot_params */
-            return _nmod_vec_dot3_acc_ptr(vec1, vec2, offset, len, mod);
+    if (params.method == _DOT3)
         return _nmod_vec_dot3_ptr(vec1, vec2, offset, len, mod);
-    }
 
     if (params.method == _DOT2_HALF)
+#if defined(NMOD_VEC_DOT2_SPLIT_MAX_LEN)
+        /* AArch64: _DOT2 at every length; called from here, since
+           _nmod_vec_dot2_half_ptr would copy the modulus to call it */
+        return _nmod_vec_dot2_ptr(vec1, vec2, offset, len, mod);
+#else
         return _nmod_vec_dot2_half_ptr(vec1, vec2, offset, len, mod);
+#endif
 
     if (params.method == _DOT_POW2)
     {
@@ -893,28 +937,25 @@ do                                                                    \
 
 #if (FLINT_BITS == 64)
 
+/* the _DOT2_HALF band takes the loop of _DOT2: 1.06-1.99x at 16-64 terms
+   on Ice Lake, Cascade Lake and Meteor Lake, 0.89-1.37x on Zen 4, level on
+   Apple M4 (Dec 2026) */
 #define NMOD_VEC_DOT(res, i, len, expr1, expr2, mod, params)          \
 do                                                                    \
 {                                                                     \
     res = UWORD(0);   /* covers _DOT0 */                              \
     if (params.method == _DOT1 || params.method == _DOT_POW2)         \
         _NMOD_VEC_DOT1(res, i, len, expr1, expr2, mod)                \
-    else if (params.method == _DOT2_SPLIT)                            \
+    else if (params.method == _DOT2_SPLIT                             \
+             && _NMOD_VEC_DOT2_SPLIT_SCALAR(len))                     \
         _NMOD_VEC_DOT2_SPLIT(res, i, len, expr1, expr2, mod,          \
                 params.pow2_precomp)                                  \
-    else if (params.method == _DOT2_HALF)                             \
-        _NMOD_VEC_DOT2_HALF(res, i, len, expr1, expr2, mod)           \
-    else if (params.method == _DOT2 || params.method == _DOT_U52      \
-             || params.method == _DOT_SPLIT_LIMBS                     \
-             || params.method == _DOT_U64)                            \
+    else if (params.method == _DOT2 || params.method == _DOT2_HALF    \
+             || params.method == _DOT2_SPLIT)                         \
         _NMOD_VEC_DOT2(res, i, len, expr1, expr2, mod)                \
-    else if (params.method == _DOT3_ACC                               \
-             || ((params.method == _DOT3_U64                          \
-                  || params.method == _DOT3_SPLIT_LIMBS)              \
-                 && (mod).n <= _NMOD_VEC_DOT3_ACC_BOUND))             \
+    else if (params.method == _DOT3_ACC)                              \
         _NMOD_VEC_DOT3_ACC(res, i, len, expr1, expr2, mod)            \
-    else if (params.method == _DOT3 || params.method == _DOT3_U64     \
-             || params.method == _DOT3_SPLIT_LIMBS)                   \
+    else if (params.method == _DOT3)                                  \
         _NMOD_VEC_DOT3(res, i, len, expr1, expr2, mod)                \
 } while(0);
 

@@ -28,9 +28,11 @@ with many short dot products of varying length, such as
 This is always correct, because a method that is valid for a length is
 valid for every shorter one.
 
-`_nmod_vec_dot_params` is a library function, not an inline one, so the
-method it selects always matches the kernels FLINT was compiled with
-(AVX2, AVX-512, IFMA), whatever the compiler flags of the calling program.
+The parameters name a band (the number of limbs and the range of $n$);
+the library function of the band chooses the kernel from $n$ and the
+length of each call, so that the kernel always matches the instruction
+sets FLINT was compiled with (AVX2, AVX-512, IFMA, NEON), whatever the
+compiler flags of the calling program.
 
 All entries must be reduced modulo $n$. The method is chosen from the bound
 $\mathit{len} \, (n - 1)^2$ on the unreduced sum, so unreduced entries can
@@ -50,7 +52,15 @@ make the sum overflow without any warning.
   `vec2[i * stride2]`. The strides may be negative or zero. It is an inline
   function built on `NMOD_VEC_DOT`.
 - `NMOD_VEC_DOT` takes two arbitrary expressions in the loop variable. It
-  is expanded inline and is not explicitly vectorised.
+  is expanded inline and is not explicitly vectorised. On 64-bit machines,
+  for the method `_DOT2_HALF` it runs the two-word loop of `_DOT2`, which
+  was faster than the loop splitting each product (1.06-1.99x at 16-64
+  terms on Ice Lake, Cascade Lake and Meteor Lake, 0.89-1.37x on Zen 4,
+  level on Apple M4, Dec 2026). In the loops of the basic code of
+  `_nmod_mat_mul_classical_op`, the one-word loop `_NMOD_VEC_DOT2_HALF`
+  was faster (1.17-1.39x for 16 x 16 matrices on Ice Lake, Cascade Lake,
+  Zen 4 and Meteor Lake), and that code runs it for `_DOT2_HALF`, except on
+  AArch64.
 
 The first three variants handle lengths up to 11 with fully unrolled inline
 code when the method is a plain one-, two- or three-limb accumulation, which

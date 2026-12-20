@@ -85,6 +85,12 @@ int check_nmod_vec_invert(slong len, ulong p, flint_rand_t state)
     if (!_nmod_vec_equal(res2, res1, len))
         res = 5;
 
+    _nmod_vec_zero(res2, len);
+    _nmod_vec_invert(res2, vec, len, mod);
+
+    if (!_nmod_vec_equal(res2, res1, len))
+        res = 6;
+
     _nmod_vec_clear(vec);
     _nmod_vec_clear(res1);
     _nmod_vec_clear(res2);
@@ -101,7 +107,9 @@ TEST_FUNCTION_START(nmod_vec_invert, state)
     for (i = 0; i < 200 * flint_test_multiplier(); i++)
     {
         ulong p = n_randtest_prime(state, 1);
-        ulong len = 1 + n_randint(state, 1000);
+        /* short lengths half of the time: the choice of variant below 8
+           entries and the first partial block of the four chains */
+        ulong len = 1 + n_randint(state, n_randint(state, 2) ? 40 : 1000);
 
         result = check_nmod_vec_invert(len, p, state);
 
