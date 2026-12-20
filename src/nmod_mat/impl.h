@@ -160,10 +160,13 @@
 #if NMOD_MAT_HAVE_MUL_U52
 # define NMOD_MAT_MUL_COLS_IS_SIMD(n) ((n) <= (UWORD(1) << 52))
 # define NMOD_MAT_MUL_COLS_MAX 8
-#else
+#elif FLINT_BITS == 64
 # define NMOD_MAT_MUL_COLS_IS_SIMD(n) \
     (NMOD_MAT_HAVE_VECMAT_NEON ? (n) <= (UWORD(1) << 31) \
      : (NMOD_MAT_HAVE_FPV && (n) > (UWORD(1) << 32) && (n) < (UWORD(1) << 50)))
+# define NMOD_MAT_MUL_COLS_MAX 4
+#else
+# define NMOD_MAT_MUL_COLS_IS_SIMD(n) 0
 # define NMOD_MAT_MUL_COLS_MAX 4
 #endif
 
@@ -303,8 +306,9 @@
    _nmod_mat_mul_rows_simd for the shapes both can take: moduli below 2^32
    when the rows engine only has its floating point tier for them (no
    IFMA, no x86 integer tier; on NEON above 2^31, where it has no fold
-   tier), where nmod_mat_mul_u32 is faster */
-#if NMOD_MAT_HAVE_MUL_U52 || NMOD_MAT_HAVE_VECMAT_U32
+   tier), where nmod_mat_mul_u32 is faster (no such kernel on 32-bit
+   targets) */
+#if FLINT_BITS != 64 || NMOD_MAT_HAVE_MUL_U52 || NMOD_MAT_HAVE_VECMAT_U32
 # define NMOD_MAT_MUL_ROWS_PREFER_KERNEL(n) 0
 #elif NMOD_MAT_HAVE_VECMAT_NEON
 # define NMOD_MAT_MUL_ROWS_PREFER_KERNEL(n) \

@@ -218,7 +218,8 @@
     ((bits) <= 20 ? 192 : (bits) <= 26 ? 511 : (bits) <= 45 ? 384 \
      : (bits) <= 52 ? 511 : 256)
 #define FLINT_NMOD_POLY_IFMA_MAX_LEN_FFT_PRIME 96
-#define FLINT_NMOD_POLY_IFMA_LOW_MAX_LEN(bits) ((bits) <= 4 ? 511 : 768)
+#define FLINT_NMOD_POLY_IFMA_LOW_MAX_LEN(bits) \
+    ((bits) <= 4 ? 511 : (bits) <= 20 ? 736 : (bits) <= 52 ? 768 : 511)
 #define FLINT_NMOD_POLY_IFMA_LOW_MAX_LEN_FFT_PRIME 511
 #define FLINT_NMOD_POLY_IFMA_LOW_MAX_LEN_DIRECT(bits) \
     FLINT_NMOD_POLY_IFMA_LOW_MAX_LEN(bits)

@@ -141,5 +141,33 @@ TEST_FUNCTION_START(nmod_poly_interpolate_geometric_nmod_vec_fast, state)
         flint_free(y);
     }
 
+    /* no point: the zero polynomial */
+    {
+        nmod_poly_t P;
+        nmod_geometric_progression_t G;
+        ulong mod = UWORD(1000003);
+        ulong r = n_primitive_root_prime(mod);
+
+        nmod_poly_init(P, mod);
+        nmod_poly_set_coeff_ui(P, 3, 7);
+        nmod_poly_interpolate_geometric_nmod_vec_fast(P, r, NULL, 0);
+        result = nmod_poly_is_zero(P);
+
+        nmod_poly_set_coeff_ui(P, 3, 7);
+        _nmod_geometric_progression_init_function(G, r, 0, P->mod, UWORD(2));
+        nmod_poly_interpolate_geometric_nmod_vec_fast_precomp(P, NULL, G, 0);
+        result = result && nmod_poly_is_zero(P);
+        nmod_geometric_progression_clear(G);
+
+        if (!result)
+        {
+            flint_printf("FAIL (no point)\n");
+            fflush(stdout);
+            flint_abort();
+        }
+
+        nmod_poly_clear(P);
+    }
+
     TEST_FUNCTION_END(state);
 }

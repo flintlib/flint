@@ -23,6 +23,10 @@ void _nmod_poly_evaluate_geometric_nmod_vec_fast_precomp(nn_ptr vs, nn_srcptr po
     FLINT_ASSERT(len <= G->len);
     FLINT_ASSERT(plen <= G->len);
 
+    /* no output: the product below must not get an empty window */
+    if (len == 0)
+        return;
+
     /* val = valuation of poly */
     slong val = 0;
     for ( ; val < plen; val++)
