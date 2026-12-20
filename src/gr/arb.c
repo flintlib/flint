@@ -1250,6 +1250,34 @@ _gr_arb_beta_lower(arb_t res, const arb_t x, const arb_t y, const arb_t z, int r
 }
 
 static int
+_gr_arb_gamma_lower_inv(arb_t res, const arb_t x, const arb_t y, const gr_ctx_t ctx)
+{
+    arb_hypgeom_gamma_lower_inv(res, x, y, ARB_CTX_PREC(ctx));
+    return arb_is_finite(res) ? GR_SUCCESS : GR_UNABLE;
+}
+
+static int
+_gr_arb_gamma_upper_inv(arb_t res, const arb_t x, const arb_t y, const gr_ctx_t ctx)
+{
+    arb_hypgeom_gamma_upper_inv(res, x, y, ARB_CTX_PREC(ctx));
+    return arb_is_finite(res) ? GR_SUCCESS : GR_UNABLE;
+}
+
+static int
+_gr_arb_beta_lower_inv(arb_t res, const arb_t x, const arb_t y, const arb_t z, const gr_ctx_t ctx)
+{
+    arb_hypgeom_beta_lower_inv(res, x, y, z, ARB_CTX_PREC(ctx));
+    return arb_is_finite(res) ? GR_SUCCESS : GR_UNABLE;
+}
+
+static int
+_gr_arb_beta_upper_inv(arb_t res, const arb_t x, const arb_t y, const arb_t z, const gr_ctx_t ctx)
+{
+    arb_hypgeom_beta_upper_inv(res, x, y, z, ARB_CTX_PREC(ctx));
+    return arb_is_finite(res) ? GR_SUCCESS : GR_UNABLE;
+}
+
+static int
 _gr_arb_exp_integral(arb_t res, const arb_t x, const arb_t y, const gr_ctx_t ctx)
 {
     arb_hypgeom_expint(res, x, y, ARB_CTX_PREC(ctx));
@@ -2206,6 +2234,10 @@ gr_method_tab_input _arb_methods_input[] =
     {GR_METHOD_GAMMA_UPPER,     (gr_funcptr) _gr_arb_gamma_upper},
     {GR_METHOD_GAMMA_LOWER,     (gr_funcptr) _gr_arb_gamma_lower},
     {GR_METHOD_BETA_LOWER,      (gr_funcptr) _gr_arb_beta_lower},
+    {GR_METHOD_GAMMA_LOWER_INV, (gr_funcptr) _gr_arb_gamma_lower_inv},
+    {GR_METHOD_GAMMA_UPPER_INV, (gr_funcptr) _gr_arb_gamma_upper_inv},
+    {GR_METHOD_BETA_LOWER_INV,  (gr_funcptr) _gr_arb_beta_lower_inv},
+    {GR_METHOD_BETA_UPPER_INV,  (gr_funcptr) _gr_arb_beta_upper_inv},
     {GR_METHOD_EXP_INTEGRAL,    (gr_funcptr) _gr_arb_exp_integral},
     {GR_METHOD_EXP_INTEGRAL_EI, (gr_funcptr) _gr_arb_exp_integral_ei},
     {GR_METHOD_SIN_INTEGRAL,    (gr_funcptr) _gr_arb_sin_integral},

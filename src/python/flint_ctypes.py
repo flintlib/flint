@@ -2306,6 +2306,38 @@ class gr_ctx:
         """
         return ctx._ternary_op_with_flag(a, b, x, regularized, libgr.gr_beta_lower, "beta_lower($a, $b, $x)")
 
+    def gamma_lower_inv(ctx, s, p):
+        """
+            >>> RR.gamma_lower_inv(3, 0.25)
+            [1.727299417860519 +/- 4.38e-16]
+            >>> CC.gamma_lower_inv(3, 0.25+1j)
+            Traceback (most recent call last):
+              ...
+            FlintUnableError: failed to compute gamma_lower_inv(s, p) in {Complex numbers (acb, prec = 53)} for {s = 3.000000000000000}, {p = (0.2500000000000000 + 1.000000000000000*I)}
+        """
+        return ctx._binary_op(s, p, libgr.gr_gamma_lower_inv, "gamma_lower_inv($s, $p)")
+
+    def gamma_upper_inv(ctx, s, q):
+        """
+            >>> RR.gamma_upper(3, RR.gamma_upper_inv(3, 0.25), regularized=True)
+            [0.250000000000000 +/- 2.17e-16]
+        """
+        return ctx._binary_op(s, q, libgr.gr_gamma_upper_inv, "gamma_upper_inv($s, $q)")
+
+    def beta_lower_inv(ctx, a, b, p):
+        """
+            >>> RR.beta_lower_inv(2, 3, 0.5)
+            [0.3857275681323895 +/- 6.45e-17]
+        """
+        return ctx._ternary_op(a, b, p, libgr.gr_beta_lower_inv, "beta_lower_inv($a, $b, $p)")
+
+    def beta_upper_inv(ctx, a, b, q):
+        """
+            >>> RR.beta_lower(2, 3, RR.beta_upper_inv(2, 3, 0.25), regularized=True)
+            [0.75000000000000 +/- 2.11e-15]
+        """
+        return ctx._ternary_op(a, b, q, libgr.gr_beta_upper_inv, "beta_upper_inv($a, $b, $q)")
+
     def exp_integral(ctx, x, y):
         """
             >>> RR.exp_integral(1, 2)

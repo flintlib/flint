@@ -386,6 +386,15 @@ Sets `res` to the incomplete beta function $B(a, b; z) = \int_0^z t^{a-1} (1-t)^
 :::
 
 ::: function
+int gr_gamma_lower_inv(gr_ptr res, gr_srcptr x, gr_srcptr y, gr_ctx_t ctx)
+int gr_gamma_upper_inv(gr_ptr res, gr_srcptr x, gr_srcptr y, gr_ctx_t ctx)
+int gr_beta_lower_inv(gr_ptr res, gr_srcptr x, gr_srcptr y, gr_srcptr z, gr_ctx_t ctx)
+int gr_beta_upper_inv(gr_ptr res, gr_srcptr x, gr_srcptr y, gr_srcptr z, gr_ctx_t ctx)
+
+Set `res` to the inverse of a regularized incomplete gamma or beta function, for real arguments, as for `arb_hypgeom_gamma_lower_inv` and `arb_hypgeom_beta_lower_inv`: with $s = x > 0$, the $t \ge 0$ with $P(s, t) = y$ for $0 \le y < 1$, respectively $Q(s, t) = y$ for $0 < y \le 1$; with $a = x > 0$ and $b = y > 0$, the $t \in [0, 1]$ with $I(a, b; t) = z$, respectively $1 - I(a, b; t) = z$, for $0 \le z \le 1$.
+:::
+
+::: function
 int gr_exp_integral(gr_ptr res, gr_srcptr x, gr_srcptr y, gr_ctx_t ctx)
 int gr_exp_integral_ei(gr_ptr res, gr_srcptr x, gr_ctx_t ctx)
 

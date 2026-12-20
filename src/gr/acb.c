@@ -1507,6 +1507,68 @@ _gr_acb_beta_lower(acb_t res, const acb_t x, const acb_t y, const acb_t z, int r
 }
 
 static int
+_gr_acb_gamma_lower_inv(acb_t res, const acb_t x, const acb_t y, const gr_ctx_t ctx)
+{
+    if (acb_is_real(x) && acb_is_real(y))
+    {
+        arb_hypgeom_gamma_lower_inv(acb_realref(res), acb_realref(x), acb_realref(y), ACB_CTX_PREC(ctx));
+        arb_zero(acb_imagref(res));
+    }
+    else
+    {
+        acb_indeterminate(res);
+    }
+    return acb_is_finite(res) ? GR_SUCCESS : GR_UNABLE;
+}
+
+static int
+_gr_acb_gamma_upper_inv(acb_t res, const acb_t x, const acb_t y, const gr_ctx_t ctx)
+{
+    if (acb_is_real(x) && acb_is_real(y))
+    {
+        arb_hypgeom_gamma_upper_inv(acb_realref(res), acb_realref(x), acb_realref(y), ACB_CTX_PREC(ctx));
+        arb_zero(acb_imagref(res));
+    }
+    else
+    {
+        acb_indeterminate(res);
+    }
+    return acb_is_finite(res) ? GR_SUCCESS : GR_UNABLE;
+}
+
+static int
+_gr_acb_beta_lower_inv(acb_t res, const acb_t x, const acb_t y, const acb_t z, const gr_ctx_t ctx)
+{
+    if (acb_is_real(x) && acb_is_real(y) && acb_is_real(z))
+    {
+        arb_hypgeom_beta_lower_inv(acb_realref(res), acb_realref(x), acb_realref(y),
+            acb_realref(z), ACB_CTX_PREC(ctx));
+        arb_zero(acb_imagref(res));
+    }
+    else
+    {
+        acb_indeterminate(res);
+    }
+    return acb_is_finite(res) ? GR_SUCCESS : GR_UNABLE;
+}
+
+static int
+_gr_acb_beta_upper_inv(acb_t res, const acb_t x, const acb_t y, const acb_t z, const gr_ctx_t ctx)
+{
+    if (acb_is_real(x) && acb_is_real(y) && acb_is_real(z))
+    {
+        arb_hypgeom_beta_upper_inv(acb_realref(res), acb_realref(x), acb_realref(y),
+            acb_realref(z), ACB_CTX_PREC(ctx));
+        arb_zero(acb_imagref(res));
+    }
+    else
+    {
+        acb_indeterminate(res);
+    }
+    return acb_is_finite(res) ? GR_SUCCESS : GR_UNABLE;
+}
+
+static int
 _gr_acb_exp_integral(acb_t res, const acb_t x, const acb_t y, const gr_ctx_t ctx)
 {
     acb_hypgeom_expint(res, x, y, ACB_CTX_PREC(ctx));
@@ -2722,6 +2784,10 @@ gr_method_tab_input _acb_methods_input[] =
     {GR_METHOD_GAMMA_UPPER,     (gr_funcptr) _gr_acb_gamma_upper},
     {GR_METHOD_GAMMA_LOWER,     (gr_funcptr) _gr_acb_gamma_lower},
     {GR_METHOD_BETA_LOWER,      (gr_funcptr) _gr_acb_beta_lower},
+    {GR_METHOD_GAMMA_LOWER_INV, (gr_funcptr) _gr_acb_gamma_lower_inv},
+    {GR_METHOD_GAMMA_UPPER_INV, (gr_funcptr) _gr_acb_gamma_upper_inv},
+    {GR_METHOD_BETA_LOWER_INV,  (gr_funcptr) _gr_acb_beta_lower_inv},
+    {GR_METHOD_BETA_UPPER_INV,  (gr_funcptr) _gr_acb_beta_upper_inv},
     {GR_METHOD_EXP_INTEGRAL,    (gr_funcptr) _gr_acb_exp_integral},
     {GR_METHOD_EXP_INTEGRAL_EI, (gr_funcptr) _gr_acb_exp_integral_ei},
     {GR_METHOD_SIN_INTEGRAL,    (gr_funcptr) _gr_acb_sin_integral},
