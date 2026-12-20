@@ -191,6 +191,7 @@
 #include "t-tdiv_ui.c"
 #include "t-perfect_sqrt.c"
 #include "t-tstbit.c"
+#include "t-ui_pow_ui.c"
 #include "t-val2.c"
 #include "t-xgcd.c"
 #include "t-xgcd_canonical_bezout.c"
@@ -367,6 +368,7 @@ test_struct tests[] =
     TEST_FUNCTION(fmpz_tdiv_ui),
     TEST_FUNCTION(fmpz_perfect_sqrt),
     TEST_FUNCTION(fmpz_tstbit),
+    TEST_FUNCTION(fmpz_ui_pow_ui),
     TEST_FUNCTION(fmpz_val2),
     TEST_FUNCTION(fmpz_xgcd),
     TEST_FUNCTION(fmpz_xgcd_canonical_bezout),
