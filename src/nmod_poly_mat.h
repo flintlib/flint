@@ -76,10 +76,10 @@ void nmod_poly_mat_transpose(nmod_poly_mat_t B, const nmod_poly_mat_t A);
 
 void nmod_poly_mat_set_trunc(nmod_poly_mat_t res,
                              const nmod_poly_mat_t pmat,
-                             long len);
+                             slong len);
 
 NMOD_POLY_MAT_INLINE
-void nmod_poly_mat_truncate(nmod_poly_mat_t pmat, long len)
+void nmod_poly_mat_truncate(nmod_poly_mat_t pmat, slong len)
 {
     nmod_poly_mat_set_trunc(pmat, pmat, len);
 }

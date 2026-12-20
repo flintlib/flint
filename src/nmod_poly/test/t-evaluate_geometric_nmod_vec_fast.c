@@ -83,5 +83,79 @@ TEST_FUNCTION_START(nmod_poly_evaluate_geometric_nmod_vec_fast, state)
         _nmod_vec_clear(z);
     }
 
+    /* the _precomp function writes exactly olen values, also for olen = 0
+       (guard words on both sides), with polynomials of any valuation */
+    for (i = 0; i < 200 * flint_test_multiplier(); i++)
+    {
+        nmod_t mod;
+        nmod_geometric_progression_t G;
+        nn_ptr poly, vs, ws;
+        ulong p, r;
+        slong glen, plen, olen, j;
+
+        glen = 1 + n_randint(state, 40);
+        plen = n_randint(state, glen + 1);
+        olen = (i % 4 == 0) ? 0 : n_randint(state, glen + 1);
+
+        do
+        {
+            p = n_randtest_prime(state, 1);
+        }
+        while (p <= (ulong) (2 * glen + 1));
+        nmod_init(&mod, p);
+        r = n_primitive_root_prime(p);
+
+        _nmod_geometric_progression_init_function(G, r, glen, mod, UWORD(1));
+
+        poly = _nmod_vec_init(plen + 1);
+        vs = _nmod_vec_init(olen + 2);
+        ws = _nmod_vec_init(olen + 1);
+
+        _nmod_vec_randtest(poly, state, plen, mod);
+        for (j = 0; j < plen && n_randint(state, 2); j++)
+            poly[j] = 0;
+
+        vs[0] = vs[olen + 1] = p;   /* never a reduced value */
+        _nmod_poly_evaluate_geometric_nmod_vec_fast_precomp(vs + 1, poly, plen, G, olen, mod);
+        _nmod_poly_evaluate_geometric_nmod_vec_iter(ws, poly, plen, r, olen, mod);
+
+        result = (vs[0] == p && vs[olen + 1] == p
+                  && _nmod_vec_equal(vs + 1, ws, olen));
+
+        if (!result)
+        {
+            flint_printf("FAIL (_precomp, guard words):\n");
+            flint_printf("p = %wu, glen = %wd, plen = %wd, olen = %wd\n",
+                         p, glen, plen, olen);
+            fflush(stdout);
+            flint_abort();
+        }
+
+        _nmod_vec_clear(poly);
+        _nmod_vec_clear(vs);
+        _nmod_vec_clear(ws);
+        nmod_geometric_progression_clear(G);
+    }
+
+    /* a progression of length 0 */
+    {
+        nmod_t mod;
+        nmod_geometric_progression_t G;
+        ulong p = UWORD(1000003);
+        ulong v = p;
+
+        nmod_init(&mod, p);
+        nmod_geometric_progression_init(G, n_primitive_root_prime(p), 0, mod);
+        _nmod_poly_evaluate_geometric_nmod_vec_fast_precomp(&v, NULL, 0, G, 0, mod);
+        nmod_geometric_progression_clear(G);
+
+        if (v != p)
+        {
+            flint_printf("FAIL (progression of length 0)\n");
+            fflush(stdout);
+            flint_abort();
+        }
+    }
+
     TEST_FUNCTION_END(state);
 }

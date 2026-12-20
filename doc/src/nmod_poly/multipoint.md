@@ -67,9 +67,10 @@ in an `nmod_geometric_progression_t`, which also accepts the
 costs two transforms instead of three (for evaluation and extrapolation,
 transposed transforms of the length of the fixed polynomial; see
 [](algorithms/polynomials/subproduct-tree#geometric)). For prime $n$, the points are
-distinct if the multiplicative order of $q$ is at least $m$; a primitive
-root modulo $n$, or a root of unity of large order for FFT-friendly
-primes, is a safe choice.
+distinct if the multiplicative order of $q$ is at least $m$. With $r$ a
+primitive root modulo $n$, $q = r^2$ has order $(n - 1)/2$, which suffices
+when $n \ge 2m + 1$; for FFT-friendly primes, $r$ can also be a root of
+unity of order at least $2m$.
 
 ## Examples {#examples}
 
