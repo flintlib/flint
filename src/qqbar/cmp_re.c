@@ -14,8 +14,12 @@
 #include "qqbar.h"
 #include "qqbar/impl.h"
 
-/* The number whose part is the exact midpoint of p (imaginary if imag). */
-static void
+/*
+    The number whose part is the exact midpoint of p (imaginary if imag).
+    p may be a part of the stored enclosure of d: the midpoint is read into
+    integers before d is written.
+*/
+void
 _qqbar_from_exact_part(qqbar_t d, const arb_t p, int imag)
 {
     fmpz_t m, k;

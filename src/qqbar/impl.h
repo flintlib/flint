@@ -31,5 +31,6 @@ void _qqbar_conjugate_pair_op(qqbar_t res, const qqbar_t x, const qqbar_t y, int
 
 void _qqbar_enclosure_detect_dyadic(arb_t p, const qqbar_t x, slong wp, slong prec, int imag);
 int _qqbar_cmp_detect_dyadic(int * res, const qqbar_t x, const qqbar_t y, arb_t p1, arb_t p2, slong wp, int imag);
+void _qqbar_from_exact_part(qqbar_t d, const arb_t p, int imag);
 
 #endif
