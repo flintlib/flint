@@ -44,12 +44,20 @@ fmpz_poly_randtest_irreducible1(fmpz_poly_t p, flint_rand_t state, slong len, fl
         fmpz_randprime(c, state, bits, 0);
     fmpz_mod_ctx_init(ctx, c);
     fmpz_mod_poly_init(q, ctx);
-    fmpz_mod_poly_randtest_irreducible(q, state, n, ctx);
 
-    while (bits == 1 && fmpz_mod_poly_degree(q, ctx) < 1)
+    while (1)
     {
+        /* A nonzero constant is lifted to the prime c below, so do not
+           depend on whether fmpz_mod_poly_is_irreducible accepts it. */
+        if (n == 1)
+            fmpz_mod_poly_randtest_not_zero(q, state, 1, ctx);
+        else
+            fmpz_mod_poly_randtest_irreducible(q, state, n, ctx);
+
+        if (bits != 1 || fmpz_mod_poly_degree(q, ctx) >= 1)
+            break;
+
         n = 1 + n_randint(state, len);
-        fmpz_mod_poly_randtest_irreducible(q, state, n, ctx);
     }
 
     fmpz_mod_poly_get_fmpz_poly(p, q, ctx);
