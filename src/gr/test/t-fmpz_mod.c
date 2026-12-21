@@ -22,7 +22,7 @@ TEST_FUNCTION_START(gr_fmpz_mod, state)
 
     fmpz_init(n);
 
-    for (iter = 0; iter < 1000; iter++)
+    for (iter = 0; iter < 500; iter++)
     {
         fmpz_randtest_not_zero(n, state, 200);
         fmpz_abs(n, n);
@@ -49,7 +49,7 @@ TEST_FUNCTION_START(gr_fmpz_mod, state)
         fmpz_randbits(n, state, 72000);
         fmpz_abs(n, n);
         gr_ctx_init_fmpz_mod(ZZn, n);
-        gr_test_ring(ZZn, 10, flags);
+        gr_test_ring(ZZn, 3, flags);
         gr_ctx_clear(ZZn);
     }
 

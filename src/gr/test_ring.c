@@ -885,7 +885,9 @@ gr_test_set_other(gr_ctx_t R, flint_rand_t state, int test_flags)
     }
     else
     {
-        gr_ctx_init_random(R2ctx, state);
+        /* (also the Calcium fields, which accept conversions from many
+           rings, and are cheap here since no algorithm runs over them) */
+        gr_ctx_init_random_flags(R2ctx, state, GR_RANDOM_CA);
         R2 = R2ctx;
     }
 
@@ -1230,7 +1232,9 @@ gr_test_binary_op_other_variants(gr_ctx_t R,
     }
     else
     {
-        gr_ctx_init_random(R2ctx, state);
+        /* (also the Calcium fields, which accept conversions from many
+           rings, and are cheap here since no algorithm runs over them) */
+        gr_ctx_init_random_flags(R2ctx, state, GR_RANDOM_CA);
         R2 = R2ctx;
     }
 

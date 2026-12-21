@@ -13,8 +13,6 @@
 #include "ulong_extras.h"
 #include "gr_poly.h"
 
-FLINT_DLL extern gr_static_method_table _ca_methods;
-
 int
 test_mul(flint_rand_t state, int which)
 {
@@ -30,10 +28,7 @@ test_mul(flint_rand_t state, int which)
     gr_poly_init(C, ctx);
     gr_poly_init(D, ctx);
 
-    if (ctx->methods == _ca_methods)
-        n = 4;
-    else
-        n = 10;
+    n = 10;
 
     GR_MUST_SUCCEED(gr_poly_randtest(A, state, 1 + n_randint(state, n), ctx));
     GR_MUST_SUCCEED(gr_poly_randtest(B, state, 1 + n_randint(state, n), ctx));

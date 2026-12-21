@@ -13,8 +13,6 @@
 #include "gr_mat.h"
 #include "gr_poly.h"
 
-FLINT_DLL extern gr_static_method_table _ca_methods;
-
 TEST_GR_FUNCTION_START(gr_mat_pow_scalar, state, count_success, count_domain, count_unable)
 {
     slong iter;
@@ -37,10 +35,7 @@ TEST_GR_FUNCTION_START(gr_mat_pow_scalar, state, count_success, count_domain, co
             gr_ctx_clear(ctx);
         }
 
-        if (ctx->methods == _ca_methods)
-            n = n_randint(state, 3);
-        else
-            n = n_randint(state, 6);
+        n = n_randint(state, 6);
 
         which = n_randint(state, 2);
 

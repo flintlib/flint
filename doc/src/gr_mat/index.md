@@ -1242,7 +1242,9 @@ works on rows because the matrices are stored by rows.
 `nfloat`). Aliasing of $A$ and $Q$ is handled in place; aliasing of $A$
 with $R$ or $L$ uses a temporary copy. The functions return `GR_DOMAIN`
 for incompatible shapes, rank-deficient input, or when the divisions or
-square roots of the normalisation are not possible in the ring.
+square roots of the normalisation are not possible in the ring. The
+generic algorithms return `GR_UNABLE` over a ring which is not known to
+be commutative.
 :::
 :::
 

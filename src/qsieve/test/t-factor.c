@@ -253,9 +253,11 @@ TEST_FUNCTION_START(qsieve_factor, state)
       polynomials run out with too few relations and qsieve has to increase the
       factor base and redo the linear algebra setup.  qsieve_linalg_realloc,
       and with it the resizing of the large prime hash table, is reached only
-      this way, and nothing else in the suite takes that path.
+      this way, and nothing else in the suite takes that path. (A few runs
+      cover it; they do not scale with the multiplier since a run can try
+      very many polynomials, which costs quadratic time in qsieve_A_is_new.)
    */
-   for (i = 0; i < 3 * flint_test_multiplier(); i++)
+   for (i = 0; i < 3; i++)
    {
       fmpz_t prod, pw;
       slong k;

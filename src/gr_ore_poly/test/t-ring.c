@@ -15,8 +15,6 @@
 
 /* This is mostly a copy of src/gr_mpoly/test/t-ring.c */
 
-FLINT_DLL extern gr_static_method_table _ca_methods;
-
 TEST_FUNCTION_START(gr_ore_poly_ring, state)
 {
     slong iter;
@@ -37,10 +35,6 @@ TEST_FUNCTION_START(gr_ore_poly_ring, state)
             gr_ctx_has_real_prec(ctx) == T_TRUE)
         {
             reps = 10;
-        }
-        else if (ctx->methods == _ca_methods) /* hack: slow */
-        {
-            reps = 1;
         }
         else
         {

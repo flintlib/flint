@@ -34,7 +34,10 @@ TEST_FUNCTION_START(ecpp_poly_find_root, state)
 
         /* sizes covering both the mpn_mod and the fmpz_mod contexts */
         bits = (n_randint(state, 20) == 0) ? 1000 + n_randint(state, 200) : 8 + n_randint(state, 200);
-        composite = (n_randint(state, 8) == 0) && bits > 20;
+        /* (for composite N the root finding typically gives up only after
+           all its attempts, which is slow for large N; composite N of one
+           limb already take the fmpz_mod path) */
+        composite = (n_randint(state, 8) == 0) && bits > 20 && bits < 1000;
 
         if (composite)
         {

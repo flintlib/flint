@@ -854,6 +854,17 @@ TEST_FUNCTION_START(decimal_via_arb, state)
                 default:
                     /* moderate random */
                     k = 0;
+                    if (tab[which].method == GR_METHOD_BARNES_G)
+                    {
+                        /* (Barnes G is very slow to resolve far out on the
+                           negative axis, so |x| < 50 for it) */
+                        fmpq_t q;
+                        fmpq_init(q);
+                        fmpq_set_si(q, (slong) n_randint(state, 10000) - 5000, 100);
+                        GR_MUST_SUCCEED(decfloat_set_round_fmpq(x, q, prec, DECIMAL_RND_DOWN, ctx));
+                        fmpq_clear(q);
+                        break;
+                    }
                     GR_MUST_SUCCEED(decfloat_randtest(x, state, ctx));
                     if (!DECFLOAT_IS_SPECIAL(x))
                         fmpz_set_si(&x->exp, (slong) n_randint(state, 4) - 2);

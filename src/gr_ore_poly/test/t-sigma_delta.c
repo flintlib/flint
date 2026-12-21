@@ -12,8 +12,6 @@
 #include "test_helpers.h"
 #include "gr_ore_poly.h"
 
-FLINT_DLL extern gr_static_method_table _ca_methods;
-
 TEST_FUNCTION_START(gr_ore_poly_sigma_delta, state)
 {
     for (slong iter = 0; iter < 1000 * flint_test_multiplier(); iter++)

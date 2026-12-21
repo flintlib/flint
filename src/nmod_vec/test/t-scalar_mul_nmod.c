@@ -57,13 +57,16 @@ _smul_modulus(flint_rand_t state, int nu, int k)
    128, offsets 0, 1, 2 and 7 words from a 64-byte boundary, in place and
    not; the lazy outputs must be below 2n, and the lazy scalar_addmul gets
    res in [0, 2n) (reduced in place, where it is also the input vec); the
-   words around the output must not change; returns 0 on success */
+   words around the output must not change; returns 0 on success. Every
+   combination of bit size, modulus, c and length is checked with reps of
+   the combinations of offset, add, in place and lazy (all for reps = 32). */
 static int
-_smul_check_all(flint_rand_t state)
+_smul_check_all(flint_rand_t state, slong reps)
 {
     const ulong guard = UWORD_MAX / 3;
     nn_ptr a, r, r0, want;
-    slong i, len, off;
+    slong i, len, off, rep;
+    ulong count = 0;
     int nu, k, ci, add, inplace, lazy, bad = 0;
 
     a = flint_aligned_alloc(64, (SMUL_MAXLEN + 16) * sizeof(ulong));
@@ -84,12 +87,18 @@ _smul_check_all(flint_rand_t state)
                     : (ci == 3) ? n_randint(state, n) : (ci == 4) ? 1 : n - 1;
 
             for (len = 0; len <= 140; len += (len < 35 || len >= 120) ? 1 : 17)
-            for (off = 0; off < 8; off += (off < 2) ? 1 : 5)
-            for (add = 0; add < 2; add++)
-            for (inplace = 0; inplace < 2; inplace++)
-            for (lazy = 0; lazy < 1 + (nu <= FLINT_BITS - 2); lazy++)
+            for (rep = 0; rep < reps; rep++)
             {
-                nn_srcptr src = inplace ? r + off : a + off;
+                /* the 32 combinations of offset, add, in place and lazy,
+                   in turn (so each of them meets every nu, n and c) */
+                int sel = (int) (count++ % 32);
+                nn_srcptr src;
+
+                off = (sel & 3) == 3 ? 7 : (sel & 3);
+                add = (sel >> 2) & 1;
+                inplace = (sel >> 3) & 1;
+                lazy = ((sel >> 4) & 1) && (nu <= FLINT_BITS - 2);
+                src = inplace ? r + off : a + off;
 
                 for (i = 0; i < SMUL_MAXLEN + 16; i++)
                 {
@@ -153,7 +162,7 @@ TEST_FUNCTION_START(nmod_vec_scalar_mul_nmod, state)
 {
     int i, result;
 
-    if (_smul_check_all(state))
+    if (_smul_check_all(state, FLINT_MIN(32, (slong) (2 * flint_test_multiplier()) + 1)))
         TEST_FUNCTION_FAIL("scalar_mul / scalar_addmul (lazy or not): wrong result (see above)\n");
 
     {

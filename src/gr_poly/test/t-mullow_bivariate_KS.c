@@ -25,13 +25,7 @@ TEST_FUNCTION_START(gr_poly_mullow_bivariate_KS, state)
         int status = GR_SUCCESS;
         int aliasing = n_randint(state, 5);
 
-        while (1)
-        {
-            gr_ctx_init_random(ctx2, state);
-            if (ctx2->methods != _ca_methods)
-                break;
-            gr_ctx_clear(ctx2);
-        }
+        gr_ctx_init_random(ctx2, state);
 
         if (n_randint(state, 2))
         {

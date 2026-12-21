@@ -13,8 +13,6 @@
 #include "ulong_extras.h"
 #include "gr_poly.h"
 
-FLINT_DLL extern gr_static_method_table _ca_methods;
-
 TEST_FUNCTION_START(gr_poly_compose_divconquer, state)
 {
     slong iter;
@@ -28,13 +26,6 @@ TEST_FUNCTION_START(gr_poly_compose_divconquer, state)
 
         /* Test F(x) + G(x) = (F + G)(x) */
         gr_ctx_init_random_commutative_ring(ctx, state);
-
-        /* Hack: avoid because slow */
-        while (ctx->methods == _ca_methods)
-        {
-            gr_ctx_clear(ctx);
-            gr_ctx_init_random_commutative_ring(ctx, state);
-        }
 
         gr_poly_init(F, ctx);
         gr_poly_init(G, ctx);

@@ -16,77 +16,13 @@ TEST_FUNCTION_START(acb_mul, state)
 {
     slong iter, iter2;
 
-    /* test aliasing of c and a */
-    for (iter = 0; iter < 100000 * 0.1 * flint_test_multiplier(); iter++)
-    {
-        acb_t a, b, c;
-        slong prec;
-
-        acb_init(a);
-        acb_init(b);
-        acb_init(c);
-
-        acb_randtest(a, state, 1 + n_randint(state, 200), 10);
-        acb_randtest(b, state, 1 + n_randint(state, 200), 10);
-        acb_randtest(c, state, 1 + n_randint(state, 200), 10);
-
-        prec = 2 + n_randint(state, 200);
-
-        acb_mul(c, a, b, prec);
-        acb_mul(a, a, b, prec);
-
-        if (!acb_equal(a, c))
-        {
-            flint_printf("FAIL: aliasing c, a\n\n");
-            flint_printf("a = "); acb_print(a); flint_printf("\n\n");
-            flint_printf("b = "); acb_print(b); flint_printf("\n\n");
-            flint_printf("c = "); acb_print(c); flint_printf("\n\n");
-            flint_abort();
-        }
-
-        acb_clear(a);
-        acb_clear(b);
-        acb_clear(c);
-    }
-
-    /* test aliasing of c and b */
-    for (iter = 0; iter < 100000 * 0.1 * flint_test_multiplier(); iter++)
-    {
-        acb_t a, b, c;
-        slong prec;
-
-        acb_init(a);
-        acb_init(b);
-        acb_init(c);
-
-        acb_randtest(a, state, 1 + n_randint(state, 200), 10);
-        acb_randtest(b, state, 1 + n_randint(state, 200), 10);
-        acb_randtest(c, state, 1 + n_randint(state, 200), 10);
-
-        prec = 2 + n_randint(state, 200);
-
-        acb_mul(c, a, b, prec);
-        acb_mul(b, a, b, prec);
-
-        if (!acb_equal(b, c))
-        {
-            flint_printf("FAIL: aliasing b, a\n\n");
-            flint_printf("a = "); acb_print(a); flint_printf("\n\n");
-            flint_printf("b = "); acb_print(b); flint_printf("\n\n");
-            flint_printf("c = "); acb_print(c); flint_printf("\n\n");
-            flint_abort();
-        }
-
-        acb_clear(a);
-        acb_clear(b);
-        acb_clear(c);
-    }
-
-    /* test aliasing a, a */
+    /* test aliasing: c and a, c and b, a and b (squaring, also in place);
+       one of these in each iteration */
     for (iter = 0; iter < 100000 * 0.1 * flint_test_multiplier(); iter++)
     {
         acb_t a, b, c, d;
         slong prec;
+        int which = n_randint(state, 4);
 
         acb_init(a);
         acb_init(b);
@@ -99,13 +35,27 @@ TEST_FUNCTION_START(acb_mul, state)
 
         prec = 2 + n_randint(state, 200);
 
-        acb_set(b, a);
-        acb_mul(c, a, a, prec);
-        acb_mul(d, a, b, prec);
+        if (which >= 2)
+            acb_set(b, a);
 
-        if (!acb_overlaps(c, d))
+        acb_mul(c, a, b, prec);
+
+        if (which == 0)
+            acb_mul(a, a, b, prec);
+        else if (which == 1)
+            acb_mul(b, a, b, prec);
+        else if (which == 2)
+            acb_mul(d, a, a, prec);
+        else
+            acb_mul(a, a, a, prec);
+
+        /* (the squaring may give a better enclosure than the product) */
+        if ((which == 0 && !acb_equal(a, c)) ||
+            (which == 1 && !acb_equal(b, c)) ||
+            (which == 2 && !acb_overlaps(c, d)) ||
+            (which == 3 && !acb_overlaps(a, c)))
         {
-            flint_printf("FAIL: aliasing a, a\n\n");
+            flint_printf("FAIL: aliasing (case %d)\n\n", which);
             flint_printf("a = "); acb_print(a); flint_printf("\n\n");
             flint_printf("b = "); acb_print(b); flint_printf("\n\n");
             flint_printf("c = "); acb_print(c); flint_printf("\n\n");
@@ -117,40 +67,6 @@ TEST_FUNCTION_START(acb_mul, state)
         acb_clear(b);
         acb_clear(c);
         acb_clear(d);
-    }
-
-    /* test aliasing a, a, a */
-    for (iter = 0; iter < 100000 * 0.1 * flint_test_multiplier(); iter++)
-    {
-        acb_t a, b, c;
-        slong prec;
-
-        acb_init(a);
-        acb_init(b);
-        acb_init(c);
-
-        acb_randtest(a, state, 1 + n_randint(state, 200), 10);
-        acb_randtest(b, state, 1 + n_randint(state, 200), 10);
-        acb_randtest(c, state, 1 + n_randint(state, 200), 10);
-
-        prec = 2 + n_randint(state, 200);
-
-        acb_set(b, a);
-        acb_mul(c, a, b, prec);
-        acb_mul(a, a, a, prec);
-
-        if (!acb_overlaps(a, c))
-        {
-            flint_printf("FAIL: aliasing a, a, a\n\n");
-            flint_printf("a = "); acb_print(a); flint_printf("\n\n");
-            flint_printf("b = "); acb_print(b); flint_printf("\n\n");
-            flint_printf("c = "); acb_print(c); flint_printf("\n\n");
-            flint_abort();
-        }
-
-        acb_clear(a);
-        acb_clear(b);
-        acb_clear(c);
     }
 
     /* test a*(b+c) = a*b + a*c */

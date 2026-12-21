@@ -29,6 +29,10 @@ gr_mat_lq_gso(gr_mat_t L, gr_mat_t Q, const gr_mat_t A, gr_ctx_t ctx)
         return GR_DOMAIN;
     }
 
+    /* (the algorithm assumes that the ring is commutative) */
+    if (gr_ctx_is_commutative_ring(ctx) != T_TRUE)
+        return GR_UNABLE;
+
     if (A == L)
     {
         gr_mat_t T;
@@ -88,6 +92,10 @@ gr_mat_lq_recursive(gr_mat_t L, gr_mat_t Q, const gr_mat_t A, gr_ctx_t ctx)
     {
         return GR_DOMAIN;
     }
+
+    /* (the algorithm assumes that the ring is commutative) */
+    if (gr_ctx_is_commutative_ring(ctx) != T_TRUE)
+        return GR_UNABLE;
 
     if (A == L)
     {

@@ -1644,6 +1644,7 @@ _gr_nmod_poly_sqrt_series(ulong * res,
     const ulong * f, slong flen, slong n, gr_ctx_t ctx)
 {
     slong bits;
+    int status;
 
     flen = FLINT_MIN(flen, n);
     bits = NMOD_BITS(NMOD_CTX(ctx));
@@ -1661,10 +1662,18 @@ _gr_nmod_poly_sqrt_series(ulong * res,
        the rsqrt cutoff; sqrt_series_cutoff_tab only decides between
        the basecase and Newton at the top level. */
     if (n < SERIES_CUTOFF(sqrt_series_cutoff_tab, bits))
-        return _gr_poly_sqrt_series_basecase(res, f, flen, n, ctx);
+        status = _gr_poly_sqrt_series_basecase(res, f, flen, n, ctx);
     else
-        return _gr_poly_sqrt_series_newton(res, f, flen, n,
+        status = _gr_poly_sqrt_series_newton(res, f, flen, n,
             SERIES_CUTOFF(rsqrt_series_cutoff_tab, bits), ctx);
+
+    /* As in _gr_poly_sqrt_series_generic: the algorithms divide by 2, so a
+       failure only proves that there is no square root over a field of odd
+       characteristic (for example, 1 + 2x + x^2 is a square modulo 128). */
+    if (status == GR_DOMAIN && (NMOD_CTX(ctx).n % 2 == 0 || gr_ctx_is_field(ctx) != T_TRUE))
+        status = GR_UNABLE;
+
+    return status;
 }
 
 #if FLINT_HAVE_FFT_SMALL

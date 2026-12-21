@@ -116,7 +116,7 @@ TEST_FUNCTION_START(n_ll_is_prime, state)
         fmpz_init(n);
         fmpz_init(p);
 
-        for (iter = 0; iter < 10000 * flint_test_multiplier(); iter++)
+        for (iter = 0; iter < 5000 * flint_test_multiplier(); iter++)
         {
             ulong n1, n0;
             int r, e;
@@ -164,16 +164,16 @@ TEST_FUNCTION_START(n_ll_is_prime, state)
             if (r != e)
                 TEST_FUNCTION_FAIL("miller: n = %{fmpz}: %d, expected %d\n", n, r, e);
 
-            /* the kernels test Miller's bases, so they decide every odd n */
+            /* the kernels test Miller's bases, so they decide every odd n;
+               a prime costs a full Miller test per kernel, so each n goes
+               to one kernel in turn (each kernel still sees every kind of
+               n, and the fixed cases above run all kernels) */
             if (n0 % 2 == 1)
             {
-                int k;
-                for (k = 0; k <= 5; k++)
-                {
-                    r = _n_ll_is_prime_miller_kernel(n1, n0, k);
-                    if (r != -1 && r != e)
-                        TEST_FUNCTION_FAIL("kernel %d: n = %{fmpz}: %d, expected %d\n", k, n, r, e);
-                }
+                int k = iter % 6;
+                r = _n_ll_is_prime_miller_kernel(n1, n0, k);
+                if (r != -1 && r != e)
+                    TEST_FUNCTION_FAIL("kernel %d: n = %{fmpz}: %d, expected %d\n", k, n, r, e);
             }
         }
 

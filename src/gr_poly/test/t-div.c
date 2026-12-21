@@ -23,7 +23,7 @@ TEST_FUNCTION_START(gr_poly_div, state)
         gr_ctx_t ctx;
         gr_poly_t A, B, Q, R, Q2;
 
-        gr_ctx_init_random_commutative_ring(ctx, state);
+        gr_ctx_init_random_flags(ctx, state, GR_RANDOM_COMMUTATIVE_RING | GR_RANDOM_CA);
 
         gr_poly_init(A, ctx);
         gr_poly_init(B, ctx);

@@ -14,8 +14,6 @@
 #include "gr_poly.h"
 #include "fmpz_mat.h"
 
-FLINT_DLL extern gr_static_method_table _ca_methods;
-
 static int
 _my_polynomial_jet(gr_ptr res, gr_srcptr x, slong len, gr_poly_t f, gr_ctx_t ctx)
 {
@@ -54,10 +52,7 @@ TEST_GR_FUNCTION_START(gr_mat_func_jordan, state, count_success, count_domain, c
 
         gr_ctx_init_random_field(ctx, state);
 
-        if (ctx->methods == _ca_methods)
-            n = n_randint(state, 3);
-        else
-            n = n_randint(state, 8);
+        n = n_randint(state, 8);
 
         gr_mat_init(A, n, n, ctx);
         gr_mat_init(B, n, n, ctx);

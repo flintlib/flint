@@ -13,8 +13,6 @@
 #include "ulong_extras.h"
 #include "gr_poly.h"
 
-FLINT_DLL extern gr_static_method_table _ca_methods;
-
 int
 test_compose_series(flint_rand_t state, int which)
 {
@@ -35,9 +33,7 @@ test_compose_series(flint_rand_t state, int which)
     gr_poly_init(E, ctx);
     gr_poly_init(F, ctx);
 
-    if (ctx->methods == _ca_methods)
-        n = n_randint(state, 5);
-    else if (gr_ctx_is_finite(ctx) == T_TRUE)
+    if (gr_ctx_is_finite(ctx) == T_TRUE)
         n = n_randint(state, 100);
     else
         n = n_randint(state, 20);

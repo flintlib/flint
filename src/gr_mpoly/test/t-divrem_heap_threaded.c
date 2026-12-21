@@ -12,8 +12,6 @@
 #include "test_helpers.h"
 #include "gr_mpoly.h"
 
-FLINT_DLL extern gr_static_method_table _ca_methods;
-
 TEST_FUNCTION_START(gr_mpoly_divrem_heap_threaded, state)
 {
     slong i, iter;

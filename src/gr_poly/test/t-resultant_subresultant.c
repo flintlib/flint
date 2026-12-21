@@ -15,8 +15,6 @@
 #include "ulong_extras.h"
 #include "gr_poly.h"
 
-FLINT_DLL extern gr_static_method_table _ca_methods;
-
 TEST_FUNCTION_START(gr_poly_resultant_subresultant, state)
 {
     slong iter;
@@ -33,10 +31,7 @@ TEST_FUNCTION_START(gr_poly_resultant_subresultant, state)
 
         gr_ctx_init_random_commutative_ring(ctx, state);
 
-        if (ctx->methods == _ca_methods)
-            n = n_randint(state, 3);
-        else
-            n = n_randint(state, 6);
+        n = n_randint(state, 6);
 
         gr_poly_init(f, ctx);
         gr_poly_init(g, ctx);
@@ -107,10 +102,7 @@ TEST_FUNCTION_START(gr_poly_resultant_subresultant, state)
 
         gr_ctx_init_random(ctx, state);
 
-        if (ctx->methods == _ca_methods)
-            n = n_randint(state, 3);
-        else
-            n = n_randint(state, 6);
+        n = n_randint(state, 6);
 
         gr_poly_init(f, ctx);
         gr_poly_init(fh, ctx);

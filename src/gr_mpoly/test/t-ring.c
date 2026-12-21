@@ -13,8 +13,6 @@
 #include "test_helpers.h"
 #include "gr_mpoly.h"
 
-FLINT_DLL extern gr_static_method_table _ca_methods;
-
 TEST_FUNCTION_START(gr_mpoly_ring, state)
 {
     slong iter;
@@ -32,11 +30,6 @@ TEST_FUNCTION_START(gr_mpoly_ring, state)
         {
             gr_mpoly_ctx_init_rand(ctx, state, cctx, 4);
             reps = 10;
-        }
-        else if (cctx->methods == _ca_methods) /* hack: slow */
-        {
-            gr_mpoly_ctx_init_rand(ctx, state, cctx, 1);
-            reps = 1;
         }
         else
         {
