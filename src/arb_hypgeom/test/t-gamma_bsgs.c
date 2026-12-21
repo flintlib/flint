@@ -92,6 +92,22 @@ TEST_FUNCTION_START(arb_hypgeom_gamma_bsgs, state)
             acc1 = arb_rel_accuracy_bits(y);
             acc2 = FLINT_MIN(arb_rel_accuracy_bits(z), prec);
 
+            /* near the zeros of log Gamma at 1 and 2, the error of
+               _arb_hypgeom_gamma_bsgs is absolute (arb_hypgeom_lgamma
+               raises the precision there) */
+            if (kind == 2 && acc2 > 0)
+            {
+                arf_t t;
+                arf_init(t);
+                arf_sub_ui(t, arb_midref(x), arf_cmp_d(arb_midref(x), 1.5) < 0 ? 1 : 2,
+                    ARF_PREC_EXACT, ARF_RND_DOWN);
+                if (arf_is_zero(t))
+                    acc2 = 0;
+                else if (arf_cmpabs_2exp_si(t, -2) < 0)
+                    acc2 += arf_abs_bound_lt_2exp_si(t);
+                arf_clear(t);
+            }
+
             if (acc2 > 0 && acc1 < acc2 - 10)
             {
                 flint_printf("FAIL: accuracy\n\n");

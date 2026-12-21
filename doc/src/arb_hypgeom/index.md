@@ -230,8 +230,10 @@ them (with the logarithms of the pieces), and otherwise computes
 $\log \Gamma(x)$ directly from the Stirling series, with argument
 reduction by the logarithm of a rising factorial, so that huge $x$
 cause no overflow. `arb_hypgeom_lgamma_fmpq` uses the saddle-point
-series for large $x$ at high precision; near the zeros at $x = 1$ and
-$x = 2$ its error is about $2^{-\mathit{prec}}$ in absolute terms. See
+series for large $x$ at high precision. Near the zeros at $x = 1$ and
+$x = 2$, both functions raise the internal precision by about
+$\log_2(1/|x - c|)$ bits (at most $\mathit{prec}$), so that the error is
+relative unless $x$ is within about $2^{-\mathit{prec}}$ of $c$. See
 [](arb_hypgeom/gamma) and [](algorithms/special-functions/gamma#saddle).
 This is the function behind `arb_lgamma`.
 :::
