@@ -31,9 +31,11 @@
       and the Taylor series apply here);
     - otherwise by the Stirling series for log Gamma.
 
-    For x < 4, Gamma(x) is computed to prec bits and the logarithm is
-    taken (giving an absolute error of about 2^-prec near the zeros of
-    log Gamma at x = 1 and x = 2, as in arb_hypgeom_lgamma).
+    For x < 4, Gamma(x) is computed and the logarithm is taken. This gives
+    an absolute error, and near the zeros of log Gamma at c = 1 and c = 2,
+    where |log Gamma(c + d)| >= |d| / 4 for |d| < 1/4, Gamma(x) is computed
+    to about prec + log2(1/|d|) bits (at most 2 prec, as in
+    arb_hypgeom_lgamma).
 */
 void
 arb_hypgeom_lgamma_fmpq(arb_t res, const fmpq_t x, slong prec)
@@ -61,7 +63,25 @@ arb_hypgeom_lgamma_fmpq(arb_t res, const fmpq_t x, slong prec)
 
     if (l < 3)
     {
-        arb_hypgeom_gamma_fmpq(t, x, prec + 4);
+        slong extra = 0;
+        fmpq_t d;
+
+        /* d = x - c with c = 1 for x < 3/2 and c = 2 otherwise */
+        fmpq_init(d);
+        fmpz_mul_ui(fmpq_numref(d), fmpq_denref(x), 3);
+        fmpz_mul_2exp(fmpq_denref(d), fmpq_numref(x), 1);
+        fmpq_sub_si(d, x, (fmpz_cmp(fmpq_denref(d), fmpq_numref(d)) < 0) ? 1 : 2);
+
+        /* |d| < 1/4: |d| >= 2^(bits(num) - bits(den) - 1) */
+        fmpz_mul_2exp(fmpq_numref(d), fmpq_numref(d), 2);
+        if (fmpz_cmpabs(fmpq_numref(d), fmpq_denref(d)) < 0)
+        {
+            extra = (slong) fmpz_bits(fmpq_denref(d)) - (slong) fmpz_bits(fmpq_numref(d)) + 5;
+            extra = FLINT_MIN(FLINT_MAX(extra, 0), prec);
+        }
+        fmpq_clear(d);
+
+        arb_hypgeom_gamma_fmpq(t, x, prec + extra + 4);
         arb_log(res, t, prec);
     }
     else
