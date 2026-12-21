@@ -132,6 +132,119 @@ TEST_FUNCTION_START(qqbar_enclosure_raw, state)
         fmpz_clear(m);
     }
 
+    /* An exact part stored by qqbar_cache_enclosure is the part of the
+       number: the cached number equals the number as built, and a second
+       cache keeps the part. A number as built may already store an
+       enclosure more accurate than asked, which the cache then leaves, so
+       the part is checked only when it is exact. */
+    {
+        slong nexact = 0;
+
+        for (iter = 0; iter < 100 * flint_test_multiplier(); iter++)
+        {
+            qqbar_t a, b, x, y, u, v;
+            fmpz_t m;
+            arb_t d;
+            arb_ptr p;
+            slong k, prec;
+            int real_part, exact, which;
+
+            qqbar_init(a);
+            qqbar_init(b);
+            qqbar_init(x);
+            qqbar_init(y);
+            qqbar_init(u);
+            qqbar_init(v);
+            fmpz_init(m);
+            arb_init(d);
+
+            do {
+                qqbar_randtest_real(a, state, 3, 10);
+            } while (qqbar_degree(a) == 1);
+
+            fmpz_randtest_not_zero(m, state, 30);
+            k = n_randint(state, 40);
+            qqbar_set_fmpz(b, m);
+            qqbar_mul_2exp_si(b, b, -k);
+
+            real_part = n_randint(state, 2);
+            qqbar_i(x);
+            if (real_part)
+            {
+                qqbar_mul(x, x, a);
+                qqbar_add(x, x, b);
+            }
+            else
+            {
+                qqbar_mul(x, x, b);
+                qqbar_add(x, x, a);
+            }
+
+            arb_set_fmpz(d, m);
+            arb_mul_2exp_si(d, d, -k);
+
+            prec = 64 + n_randint(state, 200);
+            qqbar_set(y, x);
+            qqbar_cache_enclosure(y, prec);
+
+            p = real_part ? acb_realref(QQBAR_ENCLOSURE(y))
+                          : acb_imagref(QQBAR_ENCLOSURE(y));
+            exact = arb_is_exact(p);
+            nexact += exact;
+
+            which = 0;
+            if (exact && !arb_equal(p, d))
+                which = 1;
+            else if (!qqbar_equal(x, y) || !qqbar_equal(y, x))
+                which = 2;
+            else
+            {
+                qqbar_root_ui(u, x, 2);
+                qqbar_root_ui(v, y, 2);
+                if (!qqbar_equal(u, v))
+                    which = 3;
+            }
+
+            if (!which)
+            {
+                qqbar_cache_enclosure(y, prec + 1 + n_randint(state, 300));
+                p = real_part ? acb_realref(QQBAR_ENCLOSURE(y))
+                              : acb_imagref(QQBAR_ENCLOSURE(y));
+
+                if (exact && !arb_equal(p, d))
+                    which = 4;
+                else if (!qqbar_equal(x, y) || !qqbar_equal(y, x))
+                    which = 5;
+            }
+
+            if (which)
+            {
+                flint_printf("FAIL: exact part, check %d\n\n", which);
+                flint_printf("x = "); qqbar_print(x); flint_printf("\n\n");
+                flint_printf("prec = %wd\n\n", prec);
+                flint_printf("d = "); arb_print(d); flint_printf("\n\n");
+                flint_printf("y re = "); arb_print(acb_realref(QQBAR_ENCLOSURE(y))); flint_printf("\n\n");
+                flint_printf("y im = "); arb_print(acb_imagref(QQBAR_ENCLOSURE(y))); flint_printf("\n\n");
+                flint_abort();
+            }
+
+            qqbar_clear(a);
+            qqbar_clear(b);
+            qqbar_clear(x);
+            qqbar_clear(y);
+            qqbar_clear(u);
+            qqbar_clear(v);
+            fmpz_clear(m);
+            arb_clear(d);
+        }
+
+        if (nexact == 0)
+        {
+            flint_printf("FAIL: no stored exact part was met\n");
+            flint_abort();
+        }
+    }
+
     /* 2^(1/10) + i with the imaginary part 1, 1/2 + i 3^(1/3) with the
        real part 1/2, at precisions above the stored accuracy */
     {
