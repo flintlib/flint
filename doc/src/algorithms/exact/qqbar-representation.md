@@ -108,16 +108,26 @@ example because the starting ball is too wide for the Newton iteration
 to contract), all roots are recomputed from scratch at the higher
 precision and the one overlapping the old ball is taken. A real
 enclosure is refined with the real version (`arb_fmpz_poly_refine_root_arb`
-on the real line).
+on the real line). In degree above 1, a real or imaginary part of the
+ball that is exact is the part of the root, and the same part of each
+iterate (and of the root taken after a recomputation) is set to it,
+which keeps an enclosure of the root; without this, an iterate with a
+nonzero radius in that part is not contained in the ball.
 
 The *polished* enclosures returned by `qqbar_get_acb` are refined until
 both the real and the imaginary part have the requested relative
 accuracy; a part that is known to be zero is set to an exact zero, and
-a part that equals a small dyadic number $n 2^{-k}$ is detected by
-testing $x - n 2^{-k}$ exactly, so that, for example, $\frac{1}{2} +
-\frac{\sqrt{3}}{2} i$ has an exact real part $\frac{1}{2}$.
-`qqbar_cache_enclosure` stores a refined ball in the number itself,
-which helps when the same number is used many times.
+a dyadic part is detected as follows. The candidate is the only integer
+$n$ of the part scaled by $2^e$, with $e$ chosen from the radius so that
+the scaled ball holds at most one integer. The exact test of $x - n
+2^{-e}$ runs only when $n$ has at most `prec` significant bits, the only
+candidates that the rounding to `prec` bits keeps exact, so that a
+number with no dyadic part almost never pays an exact computation. A
+part $m 2^{-k}$ is found when $m$ is odd with at most `prec` bits and $k
+\le \mathtt{prec} + 30$. For example, $\frac{1}{2} + \frac{\sqrt{3}}{2}
+i$ has an exact real part $\frac{1}{2}$. `qqbar_cache_enclosure` stores
+the polished ball, exact part included, in the number itself, which
+helps when the same number is used many times.
 
 ## Deciding predicates {#predicates}
 
@@ -181,10 +191,16 @@ and a real number of degree at least 2 is never zero.
 The comparisons `qqbar_cmp_re`, `qqbar_cmp_im` and `qqbar_cmpabs`
 compare the corresponding parts of the balls, refining them while they
 overlap. Overlapping balls may represent equal parts of distinct
-numbers (for example complex conjugates have equal real parts), so if
-refinement does not separate the parts quickly, the difference is
-computed exactly with [](qqbar) arithmetic (as $x - y$, or as $x -
-\overline{y}$ for conjugates) and its sign is determined as above. Exact
+numbers (for example complex conjugates have equal real parts). Two
+exact parts are compared directly. If refinement does not separate the
+parts quickly, `qqbar_cmp_re` and `qqbar_cmp_im` try the dyadic
+detection on each of the two parts before computing the difference: one
+dyadic part $d$ reduces the comparison to the sign of the part of the
+other number minus $d$. Otherwise the difference is computed exactly
+with [](qqbar) arithmetic (as $x - y$, or as $x - \overline{y}$ for
+conjugates) and its sign is determined as above. `qqbar_cmpabs` runs no
+detection itself: when the moduli do not separate, it compares $|x|^2$
+and $|y|^2$ with `qqbar_cmp_re`. Exact
 tests on the minimal polynomial (degree, evenness, cyclotomicity) are
 used first wherever possible: `qqbar_is_root_of_unity` only checks
 whether $P$ is a cyclotomic polynomial with `fmpz_poly_is_cyclotomic`,
