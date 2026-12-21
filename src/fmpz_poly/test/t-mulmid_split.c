@@ -75,7 +75,12 @@ TEST_FUNCTION_START(fmpz_poly_mulmid_split, state)
         if (n_randint(state, 30) == 0)
             _fmpz_vec_zero(a, len1);
 
-        _fmpz_poly_mulmid_classical(r1, a, len1, b, len2, nlo, nhi);
+        /* (the classical product costs len1 len2 multiplications of the
+           large coefficients, too much for the big cases) */
+        if (big)
+            _fmpz_poly_mulmid_KS(r1, a, len1, b, len2, nlo, nhi);
+        else
+            _fmpz_poly_mulmid_classical(r1, a, len1, b, len2, nlo, nhi);
 
         if (n_randint(state, 2))
         {

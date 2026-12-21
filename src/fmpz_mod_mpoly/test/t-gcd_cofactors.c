@@ -576,54 +576,6 @@ TEST_FUNCTION_START(fmpz_mod_mpoly_gcd_cofactors, state)
         fmpz_mod_mpoly_ctx_clear(ctx);
     }
 
-    /* sparse inputs */
-    for (i = 0; i < tmul * flint_test_multiplier(); i++)
-    {
-        fmpz_mod_mpoly_ctx_t ctx;
-        fmpz_mod_mpoly_t a, b, g, abar, bbar, t;
-        slong len, len1, len2;
-        slong degbound;
-
-        fmpz_mod_mpoly_ctx_init_rand_bits_prime(ctx, state, 5, 150);
-
-        fmpz_mod_mpoly_init(g, ctx);
-        fmpz_mod_mpoly_init(abar, ctx);
-        fmpz_mod_mpoly_init(bbar, ctx);
-        fmpz_mod_mpoly_init(a, ctx);
-        fmpz_mod_mpoly_init(b, ctx);
-        fmpz_mod_mpoly_init(t, ctx);
-
-        len = n_randint(state, 20) + 1;
-        len1 = n_randint(state, 20);
-        len2 = n_randint(state, 20);
-
-        degbound = 25/(2*ctx->minfo->nvars - 1);
-
-        for (j = 0; j < 4; j++)
-        {
-            do {
-                fmpz_mod_mpoly_randtest_bound(t, state, len, degbound, ctx);
-            } while (t->length == 0);
-            fmpz_mod_mpoly_randtest_bound(a, state, len1, degbound, ctx);
-            fmpz_mod_mpoly_randtest_bound(b, state, len2, degbound, ctx);
-            fmpz_mod_mpoly_mul(a, a, t, ctx);
-            fmpz_mod_mpoly_mul(b, b, t, ctx);
-
-            fmpz_mod_mpoly_randtest_bits(g, state, len, FLINT_BITS, ctx);
-
-            flint_set_num_threads(n_randint(state, max_threads) + 1);
-            gcd_check(g, abar, bbar, a, b, t, ctx, i, j, "sparse inputs");
-        }
-
-        fmpz_mod_mpoly_clear(g, ctx);
-        fmpz_mod_mpoly_clear(abar, ctx);
-        fmpz_mod_mpoly_clear(bbar, ctx);
-        fmpz_mod_mpoly_clear(a, ctx);
-        fmpz_mod_mpoly_clear(b, ctx);
-        fmpz_mod_mpoly_clear(t, ctx);
-        fmpz_mod_mpoly_ctx_clear(ctx);
-    }
-
     /* sparse inputs with random repackings */
     for (i = 0; i < tmul * flint_test_multiplier(); i++)
     {
@@ -659,16 +611,18 @@ TEST_FUNCTION_START(fmpz_mod_mpoly_gcd_cofactors, state)
             fmpz_mod_mpoly_mul(a, a, t, ctx);
             fmpz_mod_mpoly_mul(b, b, t, ctx);
 
+            /* a and b are each repacked half of the time, so that a quarter
+               of the inputs are as generated */
             rlimb = n_randlimb(state);
 
-            if (rlimb & UWORD(3))
+            if (rlimb & UWORD(1))
             {
                 newbits = a->bits + n_randint(state, 2*FLINT_BITS);
                 newbits = mpoly_fix_bits(newbits, ctx->minfo);
                 fmpz_mod_mpoly_repack_bits(a, a, newbits, ctx);
             }
 
-            if (rlimb & UWORD(12))
+            if (rlimb & UWORD(2))
             {
                 newbits = b->bits + n_randint(state, 2*FLINT_BITS);
                 newbits = mpoly_fix_bits(newbits, ctx->minfo);
@@ -779,65 +733,6 @@ TEST_FUNCTION_START(fmpz_mod_mpoly_gcd_cofactors, state)
         fmpz_mod_mpoly_ctx_clear(ctx);
     }
 
-    /* dense inputs */
-    for (i = 0; i < tmul * flint_test_multiplier(); i++)
-    {
-        fmpz_mod_mpoly_ctx_t ctx;
-        fmpz_mod_mpoly_t a, b, g, abar, bbar, t;
-        slong len1, len2, len3, len4;
-        ulong degbounds1[4];
-        ulong degbounds2[4];
-        ulong degbounds3[4];
-        flint_bitcnt_t bits4;
-
-        fmpz_mod_mpoly_ctx_init_rand_bits_prime(ctx, state, 4, 150);
-
-        fmpz_mod_mpoly_init(g, ctx);
-        fmpz_mod_mpoly_init(abar, ctx);
-        fmpz_mod_mpoly_init(bbar, ctx);
-        fmpz_mod_mpoly_init(a, ctx);
-        fmpz_mod_mpoly_init(b, ctx);
-        fmpz_mod_mpoly_init(t, ctx);
-
-        len1 = n_randint(state, 150) + 1;
-        len2 = n_randint(state, 150);
-        len3 = n_randint(state, 150);
-        len4 = n_randint(state, 150);
-
-        for (j = 0; j < ctx->minfo->nvars; j++)
-        {
-            degbounds1[j] = 1 + n_randint(state, 12/ctx->minfo->nvars);
-            degbounds2[j] = 1 + n_randint(state, 12/ctx->minfo->nvars);
-            degbounds3[j] = 1 + n_randint(state, 12/ctx->minfo->nvars);
-        }
-
-        bits4 = n_randint(state, 100);
-
-        for (j = 0; j < 4; j++)
-        {
-            fmpz_mod_mpoly_randtest_bounds(t, state, len1, degbounds1, ctx);
-            if (fmpz_mod_mpoly_is_zero(t, ctx))
-                fmpz_mod_mpoly_one(t, ctx);
-            fmpz_mod_mpoly_randtest_bounds(a, state, len2, degbounds2, ctx);
-            fmpz_mod_mpoly_randtest_bounds(b, state, len3, degbounds3, ctx);
-            fmpz_mod_mpoly_mul(a, a, t, ctx);
-            fmpz_mod_mpoly_mul(b, b, t, ctx);
-
-            fmpz_mod_mpoly_randtest_bits(g, state, len4, bits4, ctx);
-
-            flint_set_num_threads(n_randint(state, max_threads) + 1);
-            gcd_check(g, abar, bbar, a, b, t, ctx, i, j, "dense input");
-        }
-
-        fmpz_mod_mpoly_clear(g, ctx);
-        fmpz_mod_mpoly_clear(abar, ctx);
-        fmpz_mod_mpoly_clear(bbar, ctx);
-        fmpz_mod_mpoly_clear(a, ctx);
-        fmpz_mod_mpoly_clear(b, ctx);
-        fmpz_mod_mpoly_clear(t, ctx);
-        fmpz_mod_mpoly_ctx_clear(ctx);
-    }
-
     /* dense inputs with repacking */
     for (i = 0; i < tmul * flint_test_multiplier(); i++)
     {
@@ -884,16 +779,18 @@ TEST_FUNCTION_START(fmpz_mod_mpoly_gcd_cofactors, state)
             fmpz_mod_mpoly_mul(a, a, t, ctx);
             fmpz_mod_mpoly_mul(b, b, t, ctx);
 
+            /* a and b are each repacked half of the time, so that a quarter
+               of the inputs are as generated */
             rlimb = n_randlimb(state);
 
-            if (rlimb & UWORD(3))
+            if (rlimb & UWORD(1))
             {
                 newbits = a->bits + n_randint(state, 2*FLINT_BITS);
                 newbits = mpoly_fix_bits(newbits, ctx->minfo);
                 fmpz_mod_mpoly_repack_bits(a, a, newbits, ctx);
             }
 
-            if (rlimb & UWORD(12))
+            if (rlimb & UWORD(2))
             {
                 newbits = b->bits + n_randint(state, 2*FLINT_BITS);
                 newbits = mpoly_fix_bits(newbits, ctx->minfo);

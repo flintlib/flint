@@ -48,6 +48,52 @@ _nmod_mpoly_truncate_weighted(nmod_mpoly_t A, const ulong * w, ulong d,
     flint_free(e);
 }
 
+/* Checks that the bivariate r is the resultant of a and b in the variable
+   var by evaluating the other variable at random points: a wrong r passes
+   with probability at most about deg(r) / p per point. */
+static int
+_check_bivariate_resultant(const nmod_mpoly_t r, const nmod_mpoly_t a,
+    const nmod_mpoly_t b, slong var, flint_rand_t state, const nmod_mpoly_ctx_t ctx)
+{
+    slong other = 1 - var, k;
+    slong da = nmod_mpoly_degree_si(a, var, ctx);
+    slong db = nmod_mpoly_degree_si(b, var, ctx);
+    ulong p = ctx->mod.n, x0;
+    nmod_mpoly_t t;
+    nmod_poly_t ap, bp, rp;
+    int ok = 1;
+
+    nmod_mpoly_init(t, ctx);
+    nmod_poly_init(ap, p);
+    nmod_poly_init(bp, p);
+    nmod_poly_init(rp, p);
+
+    if (!nmod_mpoly_get_nmod_poly(rp, r, other, ctx))
+        ok = 0;
+
+    for (k = 0; k < 2 && ok; k++)
+    {
+        do
+        {
+            x0 = n_randint(state, p);
+            nmod_mpoly_evaluate_one_ui(t, a, other, x0, ctx);
+            nmod_mpoly_get_nmod_poly(ap, t, var, ctx);
+            nmod_mpoly_evaluate_one_ui(t, b, other, x0, ctx);
+            nmod_mpoly_get_nmod_poly(bp, t, var, ctx);
+        }
+        while (nmod_poly_degree(ap) != da || nmod_poly_degree(bp) != db);
+
+        ok = (nmod_poly_evaluate_nmod(rp, x0) == nmod_poly_resultant(ap, bp));
+    }
+
+    nmod_mpoly_clear(t, ctx);
+    nmod_poly_clear(ap);
+    nmod_poly_clear(bp);
+    nmod_poly_clear(rp);
+
+    return ok;
+}
+
 TEST_FUNCTION_START(nmod_mpoly_resultant_discriminant, state)
 {
     slong i, j;
@@ -286,9 +332,10 @@ TEST_FUNCTION_START(nmod_mpoly_resultant_discriminant, state)
     }
 
     /* Check bivariate resultants, which take the dense algorithm at these
-       sizes, against the univariate form, for inputs whose exponent fields
-       are narrower than the resultant needs, inputs whose exponent fields
-       take more than one word, and inputs with a common factor */
+       sizes, against the univariate form (or evaluation), for inputs whose
+       exponent fields are narrower than the resultant needs, inputs whose
+       exponent fields take more than one word, and inputs with a common
+       factor */
     for (i = 0; i < 10 * flint_test_multiplier(); i++)
     {
         nmod_mpoly_ctx_t ctx;
@@ -297,6 +344,7 @@ TEST_FUNCTION_START(nmod_mpoly_resultant_discriminant, state)
         ulong modulus, bounds[2], exp[2];
         slong var, dy, dx;
         int which = n_randint(state, 3);
+        int ok;
 
         /* large enough for the number of points of the dense algorithm */
         modulus = n_randint(state, FLINT_BITS - 20) + 20;
@@ -349,28 +397,46 @@ TEST_FUNCTION_START(nmod_mpoly_resultant_discriminant, state)
             nmod_mpoly_mul(b, b, c, ctx);
         }
 
-        nmod_mpoly_to_univar(au, a, var, ctx);
-        nmod_mpoly_to_univar(bu, b, var, ctx);
+        ok = nmod_mpoly_resultant(r, a, b, var, ctx);
+        if (ok)
+            nmod_mpoly_assert_canonical(r, ctx);
 
-        if (nmod_mpoly_univar_resultant(s, au, bu, ctx))
+        /* The univariate form costs several times the dense algorithm, so
+           mostly the resultant is checked by evaluation. */
+        if (ok && i % 8 != 0)
         {
-            if (!nmod_mpoly_resultant(r, a, b, var, ctx))
+            if (!_check_bivariate_resultant(r, a, b, var, state, ctx) ||
+                (which == 2 && !nmod_mpoly_is_zero(r, ctx)))
             {
-                flint_printf("FAIL: could not compute bivariate resultant\n");
+                flint_printf("FAIL: Check bivariate resultant (evaluation)\n");
                 flint_printf("i: %wd  which: %d\n", i, which);
                 fflush(stdout);
                 flint_abort();
             }
+        }
+        else
+        {
+            nmod_mpoly_to_univar(au, a, var, ctx);
+            nmod_mpoly_to_univar(bu, b, var, ctx);
 
-            nmod_mpoly_assert_canonical(r, ctx);
-
-            if (!nmod_mpoly_equal(r, s, ctx) ||
-                (which == 2 && !nmod_mpoly_is_zero(r, ctx)))
+            if (nmod_mpoly_univar_resultant(s, au, bu, ctx))
             {
-                flint_printf("FAIL: Check bivariate resultant\n");
-                flint_printf("i: %wd  which: %d\n", i, which);
-                fflush(stdout);
-                flint_abort();
+                if (!ok)
+                {
+                    flint_printf("FAIL: could not compute bivariate resultant\n");
+                    flint_printf("i: %wd  which: %d\n", i, which);
+                    fflush(stdout);
+                    flint_abort();
+                }
+
+                if (!nmod_mpoly_equal(r, s, ctx) ||
+                    (which == 2 && !nmod_mpoly_is_zero(r, ctx)))
+                {
+                    flint_printf("FAIL: Check bivariate resultant\n");
+                    flint_printf("i: %wd  which: %d\n", i, which);
+                    fflush(stdout);
+                    flint_abort();
+                }
             }
         }
 

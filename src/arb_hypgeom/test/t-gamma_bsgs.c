@@ -57,7 +57,17 @@ TEST_FUNCTION_START(arb_hypgeom_gamma_bsgs, state)
                 arb_add_si(x, x, (slong) n_randint(state, 30) - 25, prec + 300);
                 break;
             case 5:
-                arb_mul_2exp_si(x, x, n_randint(state, 30));
+                /* large (the cost grows linearly with x, so mostly up to
+                   2^20; from 2^24 on, the algorithm declines) */
+                if (n_randint(state, 8) == 0)
+                {
+                    arb_add_ui(x, x, 1, prec);
+                    arb_mul_2exp_si(x, x, 24 + n_randint(state, 6));
+                }
+                else
+                {
+                    arb_mul_2exp_si(x, x, n_randint(state, 21));
+                }
                 break;
             default:
                 arb_randtest(x, state, prec, 1 + n_randint(state, 10));

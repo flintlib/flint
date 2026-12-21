@@ -106,7 +106,7 @@ TEST_FUNCTION_START(arb_hypgeom_gamma_fmpq_saddle, state)
 
     /* the dispatch of arb_hypgeom_gamma_fmpq at a precision where the
        saddle-point series is used */
-    for (iter = 0; iter < 2 * 0.1 * flint_test_multiplier() + 1; iter++)
+    for (iter = 0; iter < (slong) (2 * 0.1 * flint_test_multiplier()) + 1; iter++)
     {
         arb_t r, s;
         fmpq_t q;
