@@ -1,5 +1,7 @@
 /*
     Copyright (C) 2014, 2015, 2021 Fredrik Johansson
+    Copyright (C) 2026 Fredrik Johansson
+    Developed using Claude Opus 5.5 (BSGS dispatch)
 
     This file is part of FLINT.
 
@@ -56,16 +58,27 @@ void
 acb_hypgeom_gamma_stirling(acb_t y, const acb_t x, int reciprocal, slong prec)
 {
     int reflect;
-    slong r, n, wp;
+    slong r, n, wp, ebits;
     acb_t t, u, v;
     double acc;
 
-    wp = prec + FLINT_BIT_COUNT(prec);
+    /* for large x (if exact or accurate enough), increase precision: the
+       exponential of log Gamma(x), of size |x| log |x|, loses about
+       log2 |x| bits */
+    {
+        slong ea = 0, eb = 0;
+        if (arf_cmpabs_2exp_si(arb_midref(acb_realref(x)), 3) > 0 && !COEFF_IS_MPZ(ARF_EXP(arb_midref(acb_realref(x)))))
+            ea = ARF_EXP(arb_midref(acb_realref(x)));
+        if (arf_cmpabs_2exp_si(arb_midref(acb_imagref(x)), 3) > 0 && !COEFF_IS_MPZ(ARF_EXP(arb_midref(acb_imagref(x)))))
+            eb = ARF_EXP(arb_midref(acb_imagref(x)));
+        ebits = FLINT_MAX(ea, eb);
+        if (ebits > 10 * prec + 4096)
+            ebits = 0;
+    }
 
-    /* todo: for large x (if exact or accurate enough), increase precision */
     acc = acb_rel_accuracy_bits(x);
     acc = FLINT_MAX(acc, 0);
-    wp = FLINT_MIN(prec, acc + 20);
+    wp = FLINT_MIN(prec + ebits, acc + 20);
     wp = FLINT_MAX(wp, 2);
     wp = wp + FLINT_BIT_COUNT(wp);
 
@@ -164,7 +177,21 @@ acb_hypgeom_gamma(acb_t y, const acb_t x, slong prec)
         return;
     }
 
+    /* inexact input: the midpoint with propagated error bounds, except
+       for narrow balls where the Taylor series applies */
+    if (!_acb_hypgeom_ball_is_narrow(x, 0) && _acb_hypgeom_gamma_ball(y, x, 0, prec))
+        return;
+
     if (acb_hypgeom_gamma_taylor(y, x, 0, prec))
+        return;
+
+    /* narrow balls at high precision: the midpoint evaluation avoids
+       the rounding errors of ball arithmetic in the rising factorials */
+    if (prec >= ACB_HYPGEOM_GAMMA_BALL_NARROW_PREC &&
+        _acb_hypgeom_gamma_ball(y, x, 0, prec))
+        return;
+
+    if (_acb_hypgeom_gamma_bsgs_dispatch(y, x, 0, prec))
         return;
 
     acb_hypgeom_gamma_stirling(y, x, 0, prec);
@@ -182,7 +209,19 @@ acb_hypgeom_rgamma(acb_t y, const acb_t x, slong prec)
         return;
     }
 
+    if (!_acb_hypgeom_ball_is_narrow(x, 0) && _acb_hypgeom_gamma_ball(y, x, 1, prec))
+        return;
+
     if (acb_hypgeom_gamma_taylor(y, x, 1, prec))
+        return;
+
+    /* narrow balls at high precision: the midpoint evaluation avoids
+       the rounding errors of ball arithmetic in the rising factorials */
+    if (prec >= ACB_HYPGEOM_GAMMA_BALL_NARROW_PREC &&
+        _acb_hypgeom_gamma_ball(y, x, 1, prec))
+        return;
+
+    if (_acb_hypgeom_gamma_bsgs_dispatch(y, x, 1, prec))
         return;
 
     mag_init(magz);

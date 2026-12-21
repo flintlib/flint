@@ -1,5 +1,7 @@
 /*
     Copyright (C) 2021 Fredrik Johansson
+    Copyright (C) 2026 Fredrik Johansson
+    Developed using Claude Opus 5.5 (cancellation estimate)
 
     This file is part of FLINT.
 
@@ -14,6 +16,7 @@
 #include "fmpz_vec.h"
 #include "acb_poly.h"
 #include "arb_hypgeom.h"
+#include "arb_hypgeom/impl.h"
 #include "acb_hypgeom.h"
 
 void
@@ -73,6 +76,13 @@ acb_hypgeom_rising_ui_jet_rs(acb_ptr res, const acb_t x, ulong n, ulong m, slong
     }
 
     wp = ARF_PREC_ADD(prec, FLINT_BIT_COUNT(n));
+
+    /* cancellation in the block polynomials (negative real part or large
+       imaginary part) */
+    if (n > 2)
+        wp += FLINT_MIN(prec, _arb_hypgeom_rising_rs_loss(
+            arf_get_d(arb_midref(acb_realref(x)), ARF_RND_NEAR),
+            arf_get_d(arb_midref(acb_imagref(x)), ARF_RND_NEAR), n, m));
 
     climbs_max = FLINT_BIT_COUNT(n - 1) * m;
     c = TMP_ALLOC(sizeof(ulong) * climbs_max * m);

@@ -67,11 +67,9 @@ _arb_poly_lgamma_series(arb_ptr res, arb_srcptr h, slong hlen, slong len, slong 
             }
         }
     }
-    else if (len <= 2)
+    else if (len <= 2 || _arb_hypgeom_lgamma_jet_use(len, prec))
     {
-        arb_lgamma(u, h, wp);
-        if (len == 2)
-            arb_digamma(u + 1, h, wp);
+        arb_hypgeom_lgamma_jet(u, h, 0, len, wp);
     }
     else
     {
