@@ -71,7 +71,7 @@ macro processor is needed to build the assembly code. After a change to
 | `--with-blas[=DIR]` | off | use a BLAS library for some matrix products over $\Z$ and modulo word-size primes |
 | `--with-gc[=DIR]` | off | allocate memory with the Boehm–Demers–Weiser garbage collector |
 | `--with-ntl[=DIR]` | off | also test `NTL-interface.h` against NTL |
-| `--enable-coverage` | off | build for test coverage measurement |
+| `--enable-coverage[=single]` | off | build for test coverage measurement (`single`: faster non-atomic counters, which can lose counts in threaded code) |
 | `--enable-asan`, `--enable-lto` | off | address sanitizer, link-time optimisation |
 | `--disable-debug` | on | do not pass `-g` |
 
