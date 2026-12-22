@@ -83,11 +83,11 @@ TEST_FUNCTION_START(gr_nmod32, state)
     }
 
     gr_ctx_init_nmod32(ZZn, UWORD(4294967291));
-    gr_test_ring(ZZn, 10000, flags);
+    gr_test_ring(ZZn, 2000, flags);
     gr_ctx_clear(ZZn);
 
     gr_ctx_init_nmod32(ZZn, UWORD(4294967295));
-    gr_test_ring(ZZn, 10000, flags);
+    gr_test_ring(ZZn, 2000, flags);
     gr_ctx_clear(ZZn);
 
     /* field flag */

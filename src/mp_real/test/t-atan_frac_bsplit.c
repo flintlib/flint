@@ -22,7 +22,8 @@ TEST_FUNCTION_START(mp_real_atan_frac_bsplit, state)
 
     for (iter = 0; iter < 1000 * flint_test_multiplier(); iter++)
     {
-        flint_set_num_threads(1 + n_randint(state, 4));
+        if (iter % 8 == 0)
+            flint_set_num_threads(1 + n_randint(state, 4));
         /* both merge strategies: large q (the power table, from 64
            working limbs) and small q (the carried denominator) */
         slong n = 1 + n_randint(state, (iter % 8 == 0) ? 300 : 40);

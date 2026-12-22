@@ -586,9 +586,11 @@ $\Gamma^*(x)$ by the saddle-point series where `arb_hypgeom_gamma_fmpq`
 would use it at that precision and adds the logarithm of the factor in
 front, uses `arb_hypgeom_gamma_fmpq` followed by a logarithm for $x$ of
 at most 62 bits, and the Stirling series for $\log\Gamma$ otherwise.
-For $x < 4$ it takes the logarithm of $\Gamma(x)$ computed to $p$
-bits, so that the error is about $2^{-p}$ in absolute terms near the
-zeros at $x = 1$ and $x = 2$.
+For $x < 4$ it takes the logarithm of $\Gamma(x)$. Near the zeros at
+$c = 1$ and $c = 2$, where $|\log\Gamma(c + d)| \ge |d|/4$ for
+$|d| < 1/4$, it computes $\Gamma(x)$ to about $p + \log_2(1/|d|)$ bits
+(at most $2p$, as `arb_hypgeom_lgamma` does), so that the error is
+relative.
 
 The digamma function of a large rational argument follows from the jet
 of length 2 of the same series: $\psi(x) = \log x - 1/(2x) + (\log

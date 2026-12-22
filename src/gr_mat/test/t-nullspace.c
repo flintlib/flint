@@ -25,10 +25,21 @@ TEST_GR_FUNCTION_START(gr_mat_nullspace, state, count_success, count_domain, cou
         int status = GR_SUCCESS;
         int status2 = GR_SUCCESS;
 
-        gr_ctx_init_random_commutative_ring(ctx, state);
-
-        r = n_randint(state, 6);
-        c = n_randint(state, 6);
+        /* every tenth iteration also draws the Calcium fields (exact,
+           with undecidable equality), with small matrices since these can
+           be very slow */
+        if (iter % 10 == 0)
+        {
+            gr_ctx_init_random_flags(ctx, state, GR_RANDOM_COMMUTATIVE_RING | GR_RANDOM_CA);
+            r = n_randint(state, 4);
+            c = n_randint(state, 4);
+        }
+        else
+        {
+            gr_ctx_init_random_commutative_ring(ctx, state);
+            r = n_randint(state, 6);
+            c = n_randint(state, 6);
+        }
 
         gr_mat_init(A, r, c, ctx);
         gr_mat_init(X, 0, 0, ctx);

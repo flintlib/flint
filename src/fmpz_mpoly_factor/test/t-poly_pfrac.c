@@ -173,7 +173,8 @@ TEST_FUNCTION_START(fmpz_poly_pfrac, state)
 
         fmpz_poly_pfrac_init(I);
 
-        for (j = 0; j < tmul; j++)
+        /* reuse I for several problems */
+        for (j = 0; j < 5; j++)
         {
             fmpz_poly_struct * b, * c;
             slong n = 2 + n_randint(state, 5);

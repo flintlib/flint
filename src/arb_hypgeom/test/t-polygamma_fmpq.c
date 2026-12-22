@@ -29,9 +29,19 @@ TEST_FUNCTION_START(arb_hypgeom_polygamma_fmpq, state)
         ulong m;
         slong prec, j0, len, i;
 
-        /* include precisions where the factorial series is used */
-        prec = 2 + n_randint(state, n_randint(state, 3) == 0 ? 20000 : 500);
-        m = 1 + n_randint(state, 6);
+        /* include precisions where the factorial series is used (from
+           about 10^4 bits for m = 1 or 2, more for larger m; see
+           _arb_hypgeom_factorial_series_fmpq_use) */
+        if (n_randint(state, 6) == 0)
+        {
+            prec = 2 + n_randint(state, 20000);
+            m = 1 + n_randint(state, n_randint(state, 4) ? 2 : 6);
+        }
+        else
+        {
+            prec = 2 + n_randint(state, 500);
+            m = 1 + n_randint(state, 6);
+        }
 
         fmpq_init(q);
         arb_init(x);

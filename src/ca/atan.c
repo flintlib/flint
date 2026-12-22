@@ -101,6 +101,9 @@ ca_atan_logarithm(ca_t res, const ca_t x, ca_ctx_t ctx)
     ca_init(u, ctx);
     ca_init(v, ctx);
 
+    /* (before res is written, which may alias x) */
+    ca_get_acb(z, x, ctx->options[CA_OPT_LOW_PREC], ctx);
+
     ca_i(t, ctx);
     ca_mul(u, x, t, ctx);
     /* v = 1 + i x */
@@ -108,8 +111,6 @@ ca_atan_logarithm(ca_t res, const ca_t x, ca_ctx_t ctx)
     /* res = 1 - i x */
     ca_sub_ui(res, u, 1, ctx);
     ca_neg(res, res, ctx);
-
-    ca_get_acb(z, x, ctx->options[CA_OPT_LOW_PREC], ctx);
     arb_set_si(one, 1);
     arb_set_si(minus_one, -1);
 

@@ -51,6 +51,11 @@ TEST_FUNCTION_START(acb_hypgeom_legendre_p, state)
 
         acb_randtest_param(z, state, 1 + n_randint(state, 400), ebits);
 
+        /* (for an integer degree n, P is a terminating series with |n|
+           terms, which is hopeless for huge n) */
+        if (acb_is_int(n) && arf_cmpabs_2exp_si(arb_midref(acb_realref(n)), 20) > 0)
+            acb_set_si(n, (slong) n_randint(state, 2000) - 1000);
+
         acb_sub_ui(na, n, 1, prec2);
         acb_add_ui(nb, n, 1, prec2);
 

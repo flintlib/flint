@@ -13,8 +13,69 @@
 #include "fmpz.h"
 #include "fmpz_vec.h"
 #include "fmpz_poly.h"
+#include "nmod_poly.h"
 #include "mpoly.h"
 #include "fmpz_mpoly.h"
+
+/* Whether r = res_var(a, b) for bivariate a, b, checked modulo random primes
+   p of 62 bits at random points x0 of the other variable:
+   r(x0) = res(a(x0, y), b(x0, y)) mod p, where the leading coefficients in y
+   do not vanish. A wrong r, which differs from the resultant by a nonzero
+   polynomial of degree d in x with integer coefficients, passes a check
+   with probability about d / p. */
+static int
+_check_bivariate_resultant(const fmpz_mpoly_t r, const fmpz_mpoly_t a,
+    const fmpz_mpoly_t b, slong var, flint_rand_t state, const fmpz_mpoly_ctx_t ctx)
+{
+    slong other = 1 - var, k;
+    slong da = fmpz_mpoly_degree_si(a, var, ctx);
+    slong db = fmpz_mpoly_degree_si(b, var, ctx);
+    fmpz_mpoly_t t;
+    fmpz_poly_t f;
+    nmod_poly_t ap, bp, rp;
+    fmpz_t x0;
+    ulong p;
+    int ok = 1;
+
+    fmpz_mpoly_init(t, ctx);
+    fmpz_poly_init(f);
+    fmpz_init(x0);
+
+    for (k = 0; k < 2 && ok; k++)
+    {
+        p = n_randprime(state, 62, 0);
+        nmod_poly_init(ap, p);
+        nmod_poly_init(bp, p);
+        nmod_poly_init(rp, p);
+
+        do
+        {
+            fmpz_set_ui(x0, n_randint(state, p));
+            fmpz_mpoly_evaluate_one_fmpz(t, a, other, x0, ctx);
+            fmpz_mpoly_get_fmpz_poly(f, t, var, ctx);
+            fmpz_poly_get_nmod_poly(ap, f);
+            fmpz_mpoly_evaluate_one_fmpz(t, b, other, x0, ctx);
+            fmpz_mpoly_get_fmpz_poly(f, t, var, ctx);
+            fmpz_poly_get_nmod_poly(bp, f);
+        }
+        while (nmod_poly_degree(ap) != da || nmod_poly_degree(bp) != db);
+
+        fmpz_mpoly_get_fmpz_poly(f, r, other, ctx);
+        fmpz_poly_get_nmod_poly(rp, f);
+
+        ok = (nmod_poly_evaluate_nmod(rp, fmpz_get_ui(x0)) == nmod_poly_resultant(ap, bp));
+
+        nmod_poly_clear(ap);
+        nmod_poly_clear(bp);
+        nmod_poly_clear(rp);
+    }
+
+    fmpz_mpoly_clear(t, ctx);
+    fmpz_poly_clear(f);
+    fmpz_clear(x0);
+
+    return ok;
+}
 
 /* keeps the terms of A of weighted degree w[0] e[0] + ... at most d */
 static void
@@ -281,9 +342,10 @@ TEST_FUNCTION_START(fmpz_mpoly_resultant_discriminant, state)
     }
 
     /* Check bivariate resultants, which take the dense algorithm at these
-       sizes, against the univariate form, for inputs whose exponent fields
-       are narrower than the resultant needs, inputs whose exponent fields
-       take more than one word, and inputs with a common factor */
+       sizes, against the univariate form (or modular evaluation), for inputs
+       whose exponent fields are narrower than the resultant needs, inputs
+       whose exponent fields take more than one word, and inputs with a
+       common factor */
     for (i = 0; i < 10 * flint_test_multiplier(); i++)
     {
         fmpz_mpoly_ctx_t ctx;
@@ -293,6 +355,7 @@ TEST_FUNCTION_START(fmpz_mpoly_resultant_discriminant, state)
         flint_bitcnt_t coeff_bits = 1 + n_randint(state, 40);
         slong var, dy, dx;
         int which = n_randint(state, 3);
+        int ok;
 
         fmpz_mpoly_ctx_init(ctx, 2, mpoly_ordering_randtest(state));
 
@@ -344,28 +407,46 @@ TEST_FUNCTION_START(fmpz_mpoly_resultant_discriminant, state)
             fmpz_mpoly_mul(b, b, c, ctx);
         }
 
-        fmpz_mpoly_to_univar(au, a, var, ctx);
-        fmpz_mpoly_to_univar(bu, b, var, ctx);
+        ok = fmpz_mpoly_resultant(r, a, b, var, ctx);
+        if (ok)
+            fmpz_mpoly_assert_canonical(r, ctx);
 
-        if (fmpz_mpoly_univar_resultant(s, au, bu, ctx))
+        /* The univariate form costs several times the dense algorithm, so
+           mostly the resultant is checked by modular evaluation. */
+        if (ok && i % 8 != 0)
         {
-            if (!fmpz_mpoly_resultant(r, a, b, var, ctx))
+            if (!_check_bivariate_resultant(r, a, b, var, state, ctx) ||
+                (which == 2 && !fmpz_mpoly_is_zero(r, ctx)))
             {
-                flint_printf("FAIL: could not compute bivariate resultant\n");
+                flint_printf("FAIL: Check bivariate resultant (modular)\n");
                 flint_printf("i: %wd  which: %d\n", i, which);
                 fflush(stdout);
                 flint_abort();
             }
+        }
+        else
+        {
+            fmpz_mpoly_to_univar(au, a, var, ctx);
+            fmpz_mpoly_to_univar(bu, b, var, ctx);
 
-            fmpz_mpoly_assert_canonical(r, ctx);
-
-            if (!fmpz_mpoly_equal(r, s, ctx) ||
-                (which == 2 && !fmpz_mpoly_is_zero(r, ctx)))
+            if (fmpz_mpoly_univar_resultant(s, au, bu, ctx))
             {
-                flint_printf("FAIL: Check bivariate resultant\n");
-                flint_printf("i: %wd  which: %d\n", i, which);
-                fflush(stdout);
-                flint_abort();
+                if (!ok)
+                {
+                    flint_printf("FAIL: could not compute bivariate resultant\n");
+                    flint_printf("i: %wd  which: %d\n", i, which);
+                    fflush(stdout);
+                    flint_abort();
+                }
+
+                if (!fmpz_mpoly_equal(r, s, ctx) ||
+                    (which == 2 && !fmpz_mpoly_is_zero(r, ctx)))
+                {
+                    flint_printf("FAIL: Check bivariate resultant\n");
+                    flint_printf("i: %wd  which: %d\n", i, which);
+                    fflush(stdout);
+                    flint_abort();
+                }
             }
         }
 

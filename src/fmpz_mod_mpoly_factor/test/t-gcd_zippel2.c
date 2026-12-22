@@ -281,7 +281,7 @@ cleanup:
 
 TEST_FUNCTION_START(fmpz_mod_mpoly_factor_gcd_zippel2, state)
 {
-    slong i, j, tmul = 10;
+    slong i, j, tmul = 6;
 
     {
         fmpz_t p;

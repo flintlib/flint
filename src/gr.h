@@ -1556,6 +1556,12 @@ truth_t gr_generic_ctx_predicate_false(gr_ctx_t ctx);
 
 void gr_ctx_uninitialized(gr_ctx_t ctx);
 
+/* Flags for gr_ctx_init_random_flags */
+#define GR_RANDOM_COMMUTATIVE_RING  1   /* only commutative rings */
+#define GR_RANDOM_FIELD             2   /* only fields */
+#define GR_RANDOM_CA                4   /* include the Calcium fields */
+
+void gr_ctx_init_random_flags(gr_ctx_t ctx, flint_rand_t state, int flags);
 void gr_ctx_init_random(gr_ctx_t ctx, flint_rand_t state);
 void gr_ctx_init_random_commutative_ring(gr_ctx_t ctx, flint_rand_t state);
 void gr_ctx_init_random_field(gr_ctx_t ctx, flint_rand_t state);

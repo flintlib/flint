@@ -110,7 +110,8 @@ TEST_FUNCTION_START(gr_poly_resultant_modular, state)
         int s1;
 
         /* the images at the several primes are split over the thread pool */
-        flint_set_num_threads(1 + n_randint(state, 8));
+        if (iter % 8 == 0)
+            flint_set_num_threads(1 + n_randint(state, 8));
 
         if (rational)
             gr_ctx_init_fmpq(cctx);
@@ -184,7 +185,8 @@ TEST_FUNCTION_START(gr_poly_resultant_modular, state)
         gr_ptr x, y, z, yz;
         int status = GR_SUCCESS;
 
-        flint_set_num_threads(1 + n_randint(state, 8));
+        if (iter % 8 == 0)
+            flint_set_num_threads(1 + n_randint(state, 8));
 
         if (n_randint(state, 2))
             gr_ctx_init_fmpq(cctx);
@@ -313,14 +315,25 @@ TEST_FUNCTION_START(gr_poly_resultant_modular, state)
         gr_ctx_t cctx, ctx;
         gr_poly_t f, fh, g, h;
         gr_ptr x, y, z, yz, w;
+        flint_bitcnt_t bits;
         int status = GR_SUCCESS;
 
         flint_set_num_threads(1 + n_randint(state, 8));
 
+        /* over Q, the denominators are cleared with the lcm over the whole
+           polynomial, which for 9-bit denominators on ~750 coefficients has
+           hundreds of bits and needs ten times the primes; small ones keep
+           the lcm to about 20 bits */
         if (n_randint(state, 2))
+        {
             gr_ctx_init_fmpq(cctx);
+            bits = 3;
+        }
         else
+        {
             gr_ctx_init_fmpz(cctx);
+            bits = 8;
+        }
 
         gr_ctx_init_gr_poly(ctx, cctx);
 
@@ -337,9 +350,9 @@ TEST_FUNCTION_START(gr_poly_resultant_modular, state)
         /* 2 (leny - 1) (lenx - 1) + 1 points, which is above the cutoff, and
            leny^2 above the one that sends the images to the multipoint
            algorithm in the first place */
-        status |= _randtest_bivariate_zq(f, state, 6, 250, 8, ctx, cctx);
-        status |= _randtest_bivariate_zq(g, state, 6, 250, 8, ctx, cctx);
-        status |= _randtest_bivariate_zq(h, state, 3, 250, 8, ctx, cctx);
+        status |= _randtest_bivariate_zq(f, state, 6, 250, bits, ctx, cctx);
+        status |= _randtest_bivariate_zq(g, state, 6, 250, bits, ctx, cctx);
+        status |= _randtest_bivariate_zq(h, state, 3, 250, bits, ctx, cctx);
 
         status |= gr_poly_mul(fh, f, h, ctx);
 

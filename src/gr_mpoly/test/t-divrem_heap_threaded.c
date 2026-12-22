@@ -12,8 +12,6 @@
 #include "test_helpers.h"
 #include "gr_mpoly.h"
 
-FLINT_DLL extern gr_static_method_table _ca_methods;
-
 TEST_FUNCTION_START(gr_mpoly_divrem_heap_threaded, state)
 {
     slong i, iter;
@@ -194,7 +192,8 @@ TEST_FUNCTION_START(gr_mpoly_divrem_heap_threaded, state)
         int status, big;
         truth_t is_field;
 
-        flint_set_num_threads(1 + n_randint(state, 4));
+        if (iter % 8 == 0)
+            flint_set_num_threads(1 + n_randint(state, 4));
 
         gr_ctx_t ctx1;
         gr_ctx_init_nmod8(ctx1, n_randprime(state, 8, 1));

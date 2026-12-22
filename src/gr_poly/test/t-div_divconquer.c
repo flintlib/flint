@@ -24,7 +24,7 @@ TEST_FUNCTION_START(gr_poly_div_divconquer, state)
         gr_poly_t A, B, Q, R, Q2;
         slong cutoff;
 
-        gr_ctx_init_random_commutative_ring(ctx, state);
+        gr_ctx_init_random_flags(ctx, state, GR_RANDOM_COMMUTATIVE_RING | GR_RANDOM_CA);
 
         gr_poly_init(A, ctx);
         gr_poly_init(B, ctx);

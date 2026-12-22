@@ -111,7 +111,7 @@ TEST_GR_FUNCTION_START(gr_set_other, state, count_success, count_domain, count_u
                     break;
 
                 default:
-                         gr_ctx_init_random(ctx + j, state);
+                         gr_ctx_init_random_flags(ctx + j, state, GR_RANDOM_CA);
                          check_domain = 0;
             }
         }

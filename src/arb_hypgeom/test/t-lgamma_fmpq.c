@@ -71,10 +71,10 @@ TEST_FUNCTION_START(arb_hypgeom_lgamma_fmpq, state)
         {
             /* reference: log Gamma of an inexact ball around x (avoiding
                the exact case, which calls arb_hypgeom_lgamma_fmpq) */
-            slong wp = prec + 30 + fmpz_bits(fmpq_numref(q));
+            slong wp = prec + 30 + fmpz_bits(fmpq_numref(q)) + fmpz_bits(fmpq_denref(q));
             arb_set_fmpq(x, q, wp);
             mag_add_ui_2exp_si(arb_radref(x), arb_radref(x), 1, -wp - 10 + (slong) fmpz_bits(fmpq_numref(q)) - (slong) fmpz_bits(fmpq_denref(q)));
-            arb_hypgeom_lgamma(s, x, prec + 30);
+            arb_hypgeom_lgamma(s, x, wp);
 
             if (!arb_overlaps(r, s))
             {
@@ -86,9 +86,10 @@ TEST_FUNCTION_START(arb_hypgeom_lgamma_fmpq, state)
                 flint_abort();
             }
 
-            /* relative accuracy away from the zeros at 1 and 2 */
+            /* relative accuracy, also near the zeros at 1 and 2 (where
+               the extra precision is limited to prec) */
             acc = arb_rel_accuracy_bits(r);
-            if (arf_cmpabs_2exp_si(arb_midref(s), 0) > 0 && !arb_contains_si(s, 0)
+            if (arf_cmpabs_2exp_si(arb_midref(s), 4 - prec) > 0 && !arb_contains_si(s, 0)
                 && acc < prec - 4)
             {
                 flint_printf("FAIL: accuracy\n\n");

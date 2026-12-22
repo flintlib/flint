@@ -236,7 +236,8 @@ TEST_FUNCTION_START(nmod_mat_mul_u32, state)
         /* garbage in C must be ignored */
         nmod_mat_randtest(C, state);
 
-        flint_set_num_threads(n_randint(state, max_threads) + 1);
+        if (i % 8 == 0)
+            flint_set_num_threads(n_randint(state, max_threads) + 1);
 
         ret = nmod_mat_mul_u32(C, A, B);
 

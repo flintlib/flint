@@ -13,8 +13,6 @@
 #include "gr_ore_poly.h"
 #include "gr_vec.h"
 
-FLINT_DLL extern gr_static_method_table _ca_methods;
-
 TEST_FUNCTION_START(gr_ore_poly_mul, state)
 {
     int status;
@@ -54,10 +52,6 @@ TEST_FUNCTION_START(gr_ore_poly_mul, state)
             gr_ctx_has_real_prec(ctx) == T_TRUE)
         {
             reps = 10;
-        }
-        else if (ctx->methods == _ca_methods) /* hack: slow */
-        {
-            reps = 1;
         }
         else
         {

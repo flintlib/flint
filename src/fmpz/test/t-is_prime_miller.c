@@ -9,15 +9,18 @@
     (at your option) any later version.  See <https://www.gnu.org/licenses/>.
 */
 
+#include "gmpcompat.h"
 #include "test_helpers.h"
 #include "thread_support.h"
 #include "ulong_extras.h"
 #include "fmpz.h"
 #include "ulong_extras/ll_miller.h"
 
-/* every IFMA limb count that fits n must agree (n odd, 2 to 4 limbs) */
+/* the IFMA kernels must agree (n odd, 2 to 4 limbs); a prime costs a full
+   Miller test per kernel, so each n goes to one of the limb counts that fit
+   n and one thread count, chosen by k in turn */
 static int
-check_kernels(const fmpz_t n, int expect)
+check_kernels(const fmpz_t n, int expect, slong k)
 {
 #if N_LL_MILLER_HAVE_IFMA
     if (COEFF_IS_MPZ(*n) && fmpz_is_odd(n))
@@ -34,13 +37,16 @@ check_kernels(const fmpz_t n, int expect)
 
         nb = _n_ll_miller_bases(&bases, z->_mp_d, size);
         _n_ll_miller_init_mpn(&P, z->_mp_d, size, bases, nb);
-        for (nl = 2; nl <= 5; nl++)
+
+        /* the limb counts nl0, ..., 5 fit n */
+        for (nl = 2; nl <= 5 && bits > 52 * nl - 2; nl++)
+            ;
+        if (nl <= 5)
         {
-            if (bits > 52 * nl - 2)
-                continue;
-            for (threads = 1; threads <= 3; threads += 2)
-                if (_n_ll_miller_ifma(&P, nl, threads) != expect)
-                    return 0;
+            threads = ((k / (6 - nl)) % 2) ? 3 : 1;
+            nl += k % (6 - nl);
+            if (_n_ll_miller_ifma(&P, nl, threads) != expect)
+                return 0;
         }
     }
 #endif
@@ -62,7 +68,9 @@ TEST_FUNCTION_START(fmpz_is_prime_miller, state)
         fmpz_init(q);
 
         flint_set_num_threads(1 + n_randint(state, 4));
-        bits = 2 + n_randint(state, 300);
+        /* (the cost of a prime grows like bits^4; a quarter of the n
+           cover all sizes up to 300 bits, that is, every limb count) */
+        bits = 2 + n_randint(state, n_randint(state, 4) ? 120 : 300);
 
         switch (n_randint(state, 5))
         {
@@ -128,7 +136,7 @@ TEST_FUNCTION_START(fmpz_is_prime_miller, state)
         if (r != e)
             TEST_FUNCTION_FAIL("fmpz_is_prime: n = %{fmpz}: %d, expected %d\n", n, r, e);
 
-        if (fmpz_sgn(n) > 0 && !check_kernels(n, e))
+        if (fmpz_sgn(n) > 0 && !check_kernels(n, e, iter))
             TEST_FUNCTION_FAIL("kernels: n = %{fmpz}, expected %d\n", n, e);
 
         fmpz_clear(n);
@@ -174,14 +182,18 @@ TEST_FUNCTION_START(fmpz_is_prime_miller, state)
             "90173865561072476526827723293959240527709218289249477679907516860834515241",
             NULL,
         };
-        slong i;
+        slong i, k;
         fmpz_t n;
         fmpz_init(n);
         for (i = 0; spsp[i] != NULL; i++)
         {
             fmpz_set_str(n, spsp[i], 10);
-            if (fmpz_is_prime_miller(n) != 0 || !check_kernels(n, 0))
+            if (fmpz_is_prime_miller(n) != 0)
                 TEST_FUNCTION_FAIL("n = %{fmpz}\n", n);
+            /* (every limb count and thread count) */
+            for (k = 0; k < 8; k++)
+                if (!check_kernels(n, 0, k))
+                    TEST_FUNCTION_FAIL("kernels: n = %{fmpz}\n", n);
         }
         fmpz_clear(n);
     }

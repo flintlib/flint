@@ -28,7 +28,8 @@ TEST_FUNCTION_START(fmpz_mat_permanent, state)
 
         gr_ctx_init_fmpz(ctx);
 
-        flint_set_num_threads(1 + n_randint(state, 3));
+        if (ix % 8 == 0)
+            flint_set_num_threads(1 + n_randint(state, 3));
 
         if (n_randint(state, 100) == 0)
         {

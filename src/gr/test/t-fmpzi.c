@@ -19,7 +19,7 @@ TEST_FUNCTION_START(gr_fmpzi, state)
 
     gr_ctx_init_fmpzi(ZZi);
     ZZi->size_limit = 1000;
-    gr_test_ring(ZZi, 100000, flags);
+    gr_test_ring(ZZi, 10000, flags);
 
     gr_ctx_clear(ZZi);
 

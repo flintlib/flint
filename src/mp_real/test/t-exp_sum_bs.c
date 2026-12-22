@@ -66,7 +66,8 @@ TEST_FUNCTION_START(mp_real_exp_sum_bs, state)
             xn = 1 + n_randint(state, D);
             N = 64 + n_randint(state, 400);
         }
-        flint_set_num_threads(1 + n_randint(state, 4));
+        if (iter % 8 == 0)
+            flint_set_num_threads(1 + n_randint(state, 4));
 
         xp = flint_malloc(xn * sizeof(ulong));
         flint_mpn_urandomb(xp, state, FLINT_BITS * xn);

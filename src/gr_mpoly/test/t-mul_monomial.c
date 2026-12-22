@@ -12,8 +12,6 @@
 #include "test_helpers.h"
 #include "gr_mpoly.h"
 
-FLINT_DLL extern gr_static_method_table _ca_methods;
-
 TEST_FUNCTION_START(gr_mpoly_mul_monomial, state)
 {
     slong i, j;
@@ -38,16 +36,8 @@ TEST_FUNCTION_START(gr_mpoly_mul_monomial, state)
         gr_mpoly_init(k2, ctx);
         gr_mpoly_init(t, ctx);
 
-        if (cctx->methods == _ca_methods)
-        {
-            len = n_randint(state, 10);
-            len1 = n_randint(state, 10);
-        }
-        else
-        {
-            len = n_randint(state, 100);
-            len1 = n_randint(state, 100);
-        }
+        len = n_randint(state, 100);
+        len1 = n_randint(state, 100);
 
         exp_bits = n_randint(state, 200) + 2;
         exp_bits1 = n_randint(state, 200) + 2;

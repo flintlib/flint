@@ -12,6 +12,7 @@
 
 #include "test_helpers.h"
 #include "fmpq.h"
+#include "fmpq_vec.h"
 #include "bernoulli.h"
 #include "arb_hypgeom.h"
 #include "acb_hypgeom.h"
@@ -20,14 +21,18 @@
 TEST_FUNCTION_START(bernoulli_cache_limit, state)
 {
     slong iter, saved;
+    fmpq * ref;
 
     saved = bernoulli_cache_max_num;
+
+    /* reference values B_0, ..., B_2999, computed once without the cache */
+    ref = _fmpq_vec_init(3000);
+    bernoulli_fmpq_vec_no_cache(ref, 0, 3000);
 
     /* reading in decreasing order across the limit */
     for (iter = 0; iter < 30 * flint_test_multiplier(); iter++)
     {
         bernoulli_cached_rev_t B;
-        fmpq_t b;
         slong n, nmax, k;
         const fmpq * c;
 
@@ -40,7 +45,6 @@ TEST_FUNCTION_START(bernoulli_cache_limit, state)
         if (n_randint(state, 4) == 0)
             bernoulli_cache_compute(n_randint(state, 2000));
 
-        fmpq_init(b);
         bernoulli_cached_rev_init(B, nmax);
 
         n = nmax;
@@ -57,9 +61,8 @@ TEST_FUNCTION_START(bernoulli_cache_limit, state)
                     continue;
 
                 c = bernoulli_cached_rev_get(B, m);
-                bernoulli_fmpq_ui(b, m);
 
-                if (!fmpq_equal(b, c))
+                if (!fmpq_equal(ref + m, c))
                 {
                     flint_printf("FAIL: value\n");
                     flint_printf("nmax = %wd, n = %wd, m = %wd, limit = %wd\n", nmax, n, m, bernoulli_cache_max_num);
@@ -71,8 +74,9 @@ TEST_FUNCTION_START(bernoulli_cache_limit, state)
         }
 
         bernoulli_cached_rev_clear(B);
-        fmpq_clear(b);
     }
+
+    _fmpq_vec_clear(ref, 3000);
 
     /* gamma and zeta with a limited cache agree with the unlimited ones */
     for (iter = 0; iter < 3 * flint_test_multiplier(); iter++)

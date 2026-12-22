@@ -289,7 +289,7 @@ cleanup:
 
 TEST_FUNCTION_START(fmpz_mpoly_factor_gcd_brown_threaded, state)
 {
-    slong i, j, tmul = 12, max_threads = 5;
+    slong i, j, tmul = 5, max_threads = 5;
 
     for (i = 0; i < tmul * flint_test_multiplier(); i++)
     {

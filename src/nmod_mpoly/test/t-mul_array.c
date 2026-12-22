@@ -77,7 +77,7 @@ TEST_FUNCTION_START(nmod_mpoly_mul_array, state)
         nmod_mpoly_ctx_clear(ctx);
     }
 
-    /* Check aliasing first argument */
+    /* Check aliasing first or second argument */
     for (i = 0; i < 50 * flint_test_multiplier(); i++)
     {
         nmod_mpoly_ctx_t ctx;
@@ -105,13 +105,15 @@ TEST_FUNCTION_START(nmod_mpoly_mul_array, state)
 
         for (j = 0; j < 4; j++)
         {
+            int alias = n_randint(state, 2);
+
             nmod_mpoly_randtest_bound(f, state, len1, exp_bound1, ctx);
             nmod_mpoly_randtest_bound(g, state, len2, exp_bound2, ctx);
             nmod_mpoly_randtest_bound(h, state, len, exp_bound, ctx);
 
             nmod_mpoly_mul_johnson(h, f, g, ctx);
             nmod_mpoly_assert_canonical(h, ctx);
-            result = nmod_mpoly_mul_array(f, f, g, ctx);
+            result = nmod_mpoly_mul_array(f, alias ? g : f, alias ? f : g, ctx);
             if (!result)
                 continue;
 
@@ -120,63 +122,7 @@ TEST_FUNCTION_START(nmod_mpoly_mul_array, state)
             if (!result)
             {
                 printf("FAIL\n");
-                flint_printf("Check aliasing first argument\ni = %wd, j = %wd\n", i, j);
-                fflush(stdout);
-                flint_abort();
-            }
-        }
-
-        nmod_mpoly_clear(f, ctx);
-        nmod_mpoly_clear(g, ctx);
-        nmod_mpoly_clear(h, ctx);
-
-        nmod_mpoly_ctx_clear(ctx);
-    }
-
-    /* Check aliasing second argument */
-    for (i = 0; i < 50 * flint_test_multiplier(); i++)
-    {
-        nmod_mpoly_ctx_t ctx;
-        nmod_mpoly_t f, g, h;
-        slong len, len1, len2, exp_bound, exp_bound1, exp_bound2;
-        slong n, max_bound;
-        ulong modulus;
-
-        modulus = n_randint(state, -UWORD(2)) + UWORD(2);
-        nmod_mpoly_ctx_init_rand(ctx, state, 5, modulus);
-
-        nmod_mpoly_init(f, ctx);
-        nmod_mpoly_init(g, ctx);
-        nmod_mpoly_init(h, ctx);
-
-        len = n_randint(state, 50);
-        len1 = n_randint(state, 50);
-        len2 = n_randint(state, 50);
-
-        n = FLINT_MAX(WORD(1), ctx->minfo->nvars);
-        max_bound = 200/n/n;
-        exp_bound =  n_randint(state, max_bound) + 1;
-        exp_bound1 = n_randint(state, max_bound) + 1;
-        exp_bound2 = n_randint(state, max_bound) + 1;
-
-        for (j = 0; j < 4; j++)
-        {
-            nmod_mpoly_randtest_bound(f, state, len1, exp_bound1, ctx);
-            nmod_mpoly_randtest_bound(g, state, len2, exp_bound2, ctx);
-            nmod_mpoly_randtest_bound(h, state, len, exp_bound, ctx);
-
-            nmod_mpoly_mul_johnson(h, f, g, ctx);
-            nmod_mpoly_assert_canonical(h, ctx);
-            result = nmod_mpoly_mul_array(f, g, f, ctx);
-            if (!result)
-                continue;
-
-            nmod_mpoly_assert_canonical(f, ctx);
-            result = nmod_mpoly_equal(h, f, ctx);
-            if (!result)
-            {
-                printf("FAIL\n");
-                flint_printf("Check aliasing second argument\ni = %wd, j = %wd\n", i, j);
+                flint_printf("Check aliasing first or second argument\ni = %wd, j = %wd, alias = %d\n", i, j, alias);
                 fflush(stdout);
                 flint_abort();
             }

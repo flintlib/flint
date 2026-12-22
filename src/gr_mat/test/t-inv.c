@@ -13,8 +13,6 @@
 #include "gr_mat.h"
 #include "gr_poly.h"
 
-FLINT_DLL extern gr_static_method_table _ca_methods;
-
 TEST_GR_FUNCTION_START(gr_mat_inv, state, count_success, count_domain, count_unable)
 {
     slong iter;
@@ -27,13 +25,6 @@ TEST_GR_FUNCTION_START(gr_mat_inv, state, count_success, count_domain, count_una
         gr_mat_t A, B, AB;
 
         gr_ctx_init_random_commutative_ring(ctx, state);
-
-        /* Hack: avoid because slow */
-        while (ctx->methods == _ca_methods)
-        {
-            gr_ctx_clear(ctx);
-            gr_ctx_init_random_commutative_ring(ctx, state);
-        }
 
         n = n_randint(state, 6);
         gr_mat_init(A, n, n, ctx);

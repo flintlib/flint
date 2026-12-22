@@ -485,8 +485,9 @@ check_conj_map(gr_ctx_t QQ, flint_rand_t state)
     /* random polynomials in generators of all classes, over a
        denominator in the transcendental ones (a denominator with
        algebraic generators is rationalized, in a field of degree 1080
-       over the transcendental generators here) */
-    for (iter = 0; iter < 40 * flint_test_multiplier(); iter++)
+       over the transcendental generators here; each costs about as much
+       as the identities above) */
+    for (iter = 0; iter < 20 * flint_test_multiplier(); iter++)
     {
         gr_ptr P[2];
         P[0] = x;

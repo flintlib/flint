@@ -40,24 +40,29 @@ TEST_FUNCTION_START(acb_hypgeom_chebyshev_t, state)
 
         acb_hypgeom_chebyshev_t(res1, n, z, prec);
 
-        acb_neg(a, n);
-        acb_set(b, n);
-        acb_one(c);
-        acb_mul_2exp_si(c, c, -1);
-        acb_sub_ui(t, z, 1, prec);
-        acb_neg(t, t);
-        acb_mul_2exp_si(t, t, -1);
-        acb_hypgeom_2f1(res2, a, b, c, t, 0, 2 + n_randint(state, 300));
-
-        if (!acb_overlaps(res1, res2))
+        /* The reference is a terminating series with |n| terms for an
+           integer n, which is hopeless for huge n. */
+        if (!acb_is_int(n) || arf_cmpabs_2exp_si(arb_midref(acb_realref(n)), 20) <= 0)
         {
-            flint_printf("FAIL: consistency\n\n");
-            flint_printf("iter = %wd\n\n", iter);
-            flint_printf("n = "); acb_printd(n, 30); flint_printf("\n\n");
-            flint_printf("z = "); acb_printd(z, 30); flint_printf("\n\n");
-            flint_printf("res1 = "); acb_printd(res1, 30); flint_printf("\n\n");
-            flint_printf("res2 = "); acb_printd(res2, 30); flint_printf("\n\n");
-            flint_abort();
+            acb_neg(a, n);
+            acb_set(b, n);
+            acb_one(c);
+            acb_mul_2exp_si(c, c, -1);
+            acb_sub_ui(t, z, 1, prec);
+            acb_neg(t, t);
+            acb_mul_2exp_si(t, t, -1);
+            acb_hypgeom_2f1(res2, a, b, c, t, 0, 2 + n_randint(state, 300));
+
+            if (!acb_overlaps(res1, res2))
+            {
+                flint_printf("FAIL: consistency\n\n");
+                flint_printf("iter = %wd\n\n", iter);
+                flint_printf("n = "); acb_printd(n, 30); flint_printf("\n\n");
+                flint_printf("z = "); acb_printd(z, 30); flint_printf("\n\n");
+                flint_printf("res1 = "); acb_printd(res1, 30); flint_printf("\n\n");
+                flint_printf("res2 = "); acb_printd(res2, 30); flint_printf("\n\n");
+                flint_abort();
+            }
         }
 
         acb_clear(n);

@@ -111,7 +111,10 @@ TEST_FUNCTION_START(mp_real_gamma_upper_half, state)
             flint_abort();
         }
 
-        if (yd < 1e5)
+        /* the automatic choice takes the series only below the asymptotic
+           regime, y < about FLINT_BITS n log 2 (under 5000 here); its cost
+           grows as y^2 */
+        if (yd < 1e4)
         {
             _mp_real_gamma_upper_half_frac_lower(x, pd, pn, qd, qn, n);
             mp_real_get_arb(a, x);
@@ -139,7 +142,8 @@ TEST_FUNCTION_START(mp_real_gamma_upper_half, state)
             slong N = 1 + n_randint(state, 1000);
             if (n_randint(state, 2))
                 N += (slong) (pow(FLINT_BITS * n / 2.4, 2.0) / yd);
-            N = FLINT_MIN(N, WORD(100000));
+            /* the automatic choice starts from fewer than 6000 terms here */
+            N = FLINT_MIN(N, WORD(20000));
             if (_mp_real_gamma_upper_half_frac_cf(x, pd, pn, qd, qn, N, n))
             {
                 mp_real_get_arb(a, x);
@@ -157,7 +161,7 @@ TEST_FUNCTION_START(mp_real_gamma_upper_half, state)
            constant: the fraction, long enough, must reach the accuracy
            (its convergents differ in size by about 2^bits(p), which the
            transformed products of the evaluation must preserve) */
-        if (iter % 150 == 1)
+        if (iter % 300 == 1)
         {
             slong n2 = 1500 + n_randint(state, 1000), N;
             double y2;

@@ -13,8 +13,6 @@
 #include "ulong_extras.h"
 #include "gr_poly.h"
 
-FLINT_DLL extern gr_static_method_table _ca_methods;
-
 TEST_FUNCTION_START(gr_poly_sin_cos_series, state)
 {
     slong iter;
@@ -35,9 +33,7 @@ TEST_FUNCTION_START(gr_poly_sin_cos_series, state)
         gr_poly_init(S, ctx);
         gr_poly_init(C, ctx);
 
-        if (ctx->methods == _ca_methods)
-            n = 1 + n_randint(state, 4);
-        else if (gr_ctx_is_finite(ctx) == T_TRUE)
+        if (gr_ctx_is_finite(ctx) == T_TRUE)
             n = 1 + n_randint(state, 100);
         else
             n = 1 + n_randint(state, 30);

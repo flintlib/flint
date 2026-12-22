@@ -71,9 +71,10 @@ TEST_FUNCTION_START(fq_embed_matrices, state)
             fmpz_mod_mat_t embed, project, comp, one;
             slong m, n;
 
+            /* (degrees n = m ix up to 150 cost seconds; up to 40 suffice) */
             while (fq_ctx_init_randtest(ctx1, state, 3),
                     m = fq_ctx_degree(ctx1),
-                    m == 1)
+                    m == 1 || m * ix > 40)
             {
                 fq_ctx_clear(ctx1);
             }

@@ -13,8 +13,6 @@
 #include "ulong_extras.h"
 #include "gr_poly.h"
 
-FLINT_DLL extern gr_static_method_table _ca_methods;
-
 TEST_FUNCTION_START(gr_poly_gcd, state)
 {
     _gr_poly_test_gcd_ufd((gr_method_poly_gcd_op) _gr_poly_gcd, state, 1000, 6, NULL);
