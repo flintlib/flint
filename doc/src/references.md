@@ -94,8 +94,8 @@ title: References
 [Gos1974]: R. W. Gosper, "Acceleration of series", MIT AI Memo no.304, (March-1974). https://dspace.mit.edu/handle/1721.1/6088
 [Got1959]: E. Gottschling, "Explizite Bestimmung der Randflächen es Fundamentalbereiches der Modulgruppe zweiten Grades'', Math. Annalen 138 (1959), 103--124. https://doi.org/10.1007/BF01342938
 [GowWag2008]: Jason Gower and Sam Wagstaff : "Square form factoring" Math. Comp. 77, 2008, pp 551-588, https://doi.org/10.1090/S0025-5718-07-02010-8
-[GraMol2010]: N. Möller and T. Granlund, "Improved division by invariant integers", IEEE Transactions on Computers 60 (2011), 165–175, https://gmplib.org/~tege/division-paper.pdf
-[GraMon1994]: Törbjorn Granlund and Peter L. Montgomery : Division by Invariant Integers using Multiplication https://gmplib.org/~tege/divcnst-pldi94.pdf
+[GraMol2010]: N. Möller and T. Granlund, "Improved division by invariant integers", IEEE Transactions on Computers 60:2 (2011), 165–175, https://doi.org/10.1109/TC.2010.143, https://gmplib.org/~tege/division-paper.pdf
+[GraMon1994]: T. Granlund and P. L. Montgomery, "Division by invariant integers using multiplication", Proceedings of the ACM SIGPLAN 1994 Conference on Programming Language Design and Implementation (PLDI 1994), 61–72, https://doi.org/10.1145/178243.178249, https://gmplib.org/~tege/divcnst-pldi94.pdf
 [HJ2024]: J. van der Hoeven and F. Johansson, "Fast multiple precision exp(x) with precomputations", 2024 IEEE 31st Symposium on Computer Arithmetic (ARITH) (2024), https://hal.science/hal-04454093
 [Zun2025]: J. Zuniga, "Fast Ramanujan-type Series for Logarithms. Part I", 2025, https://arxiv.org/abs/2506.08245
 [Zun2025b]: J. Zuniga, "Fast Ramanujan-type Series for Logarithms. Part II", 2025, https://arxiv.org/abs/2506.10321
@@ -209,7 +209,7 @@ title: References
 [Zun2023b]: J. Zuniga, "Are these fast convergent series for log(2) and log(3) already known and proven?", https://math.stackexchange.com/q/4854073
 [vHP2012]: M. van Hoeij and V. Pal. "Isomorphisms of algebraic number fields". Journal de Théorie des Nombres de Bordeaux, Vol. 24, No. 2 (2012), pp. 293-305. https://doi.org/10.2307/43973105
 [vdH1995]: J. van der Hoeven, "Automatic numerical expansions". Proc. of the conference Real numbers and computers (1995), 261-274. https://www.texmacs.org/joris/ane/ane-abs.html
-[vdH2004]: J. van der Hoeven, "Truncated FFTs", ISSAC 2004 notes, https://www.texmacs.org/joris/issac04/issac04.html
+[vdH2004]: J. van der Hoeven, "The truncated Fourier transform and applications", Proceedings of the 2004 International Symposium on Symbolic and Algebraic Computation (ISSAC 2004), 290–296, https://doi.org/10.1145/1005285.1005327
 [vdH2006]: J. van der Hoeven, "Computations with effective real numbers". Theoretical Computer Science, Volume 351, Issue 1, 14 February 2006, Pages 52-60. https://doi.org/10.1016/j.tcs.2005.09.060
 [Bar1987]: P. Barrett, "Implementing the Rivest Shamir and Adleman public key encryption algorithm on a standard digital signal processor", Advances in Cryptology – CRYPTO '86, LNCS 263 (1987), 311–323
 [Bre1980]: R. P. Brent, "An improved Monte Carlo factorization algorithm", BIT 20 (1980), 176–184
@@ -217,7 +217,7 @@ title: References
 [Hur2022]: J. Hurchalla, "An improved integer modular multiplicative inverse (modulo 2^w)", preprint (2022), https://arxiv.org/abs/2204.04342
 [LKK2019]: D. Lemire, O. Kaser and N. Kurz, "Faster remainder by direct computation: applications to compilers and software libraries", Software: Practice and Experience 49 (2019), 953–970, https://arxiv.org/abs/1902.01961
 [Mon1985]: P. L. Montgomery, "Modular multiplication without trial division", Mathematics of Computation 44 (1985), 519–521
-[Sho2021]: V. Shoup, "Arithmetic software libraries", chapter 9 of *Computational Cryptography*, Cambridge University Press (2021), https://doi.org/10.1017/9781108854207.012
+[Sho2021]: V. Shoup, "Arithmetic software libraries", chapter 9 of *Computational Cryptography* (J. W. Bos and M. Stam, eds.), Cambridge University Press (2021), https://doi.org/10.1017/9781108854207.012
 [BA2008]: H.-J. Boehm and S. V. Adve, "Foundations of the C++ concurrency memory model", Proceedings of the 29th ACM SIGPLAN Conference on Programming Language Design and Implementation (PLDI 2008), 68–78
 [BerSmooth2004]: D. J. Bernstein, "How to find smooth parts of integers", draft (2004), https://cr.yp.to/papers.html#smoothparts
 [Ber2008]: D. J. Bernstein, "Fast multiplication and its applications", in *Algorithmic Number Theory*, MSRI Publications 44 (2008), 325–384

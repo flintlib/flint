@@ -91,7 +91,7 @@ variants work with $R = 2^{\bits/2}$ and need only single-word products.
   primality tests, Pollard rho): convert to Montgomery form with an
   `nmod_redc_ctx_t` for odd $n$, and use the `fast` functions when
   `nmod_redc_can_use_fast` allows. `nmod_pow_ui` does this itself for odd
-  $n$ and exponents of at least $2^{11}$.
+  $n$, from small exponents on ([](algorithms/arithmetic/montgomery#use)).
 - **Sums of many products:** use `_nmod_vec_dot` or `NMOD_VEC_DOT` with
   parameters from `_nmod_vec_dot_params`, rather than reducing every term.
 - **Bulk arithmetic on many independent values with $n < 2^{50}$:** the

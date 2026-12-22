@@ -15,7 +15,7 @@
 #include "nmod_vec.h"
 #include "nmod_poly.h"
 
-/* Assumes poly1 and poly2 are not length 0 and 0 <= nhi < nlo <= len1 + len2 - 1 */
+/* Assumes poly1 and poly2 are not length 0 and 0 <= nlo < nhi <= len1 + len2 - 1 */
 void
 _nmod_poly_mulmid_classical(nn_ptr res, nn_srcptr poly1, slong len1,
                             nn_srcptr poly2, slong len2, slong nlo, slong nhi, nmod_t mod)

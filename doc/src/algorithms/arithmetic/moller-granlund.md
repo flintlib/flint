@@ -8,8 +8,10 @@ order: 10
 To divide a two-word number by a fixed single word without a hardware
 division, FLINT uses the algorithm of Möller and Granlund [@GraMol2010]
 (Algorithm 4 in their paper), which multiplies by a precomputed
-reciprocal of the divisor. Every `_preinv` function in `ulong_extras`
-that reduces or divides by a single word uses it.
+reciprocal of the divisor. The `_preinv` functions of `ulong_extras` that
+reduce or divide a number of two or more words use it; those for a
+one-word dividend use a cheaper step with the same reciprocal
+([](#use)).
 
 ## The reciprocal {#reciprocal}
 

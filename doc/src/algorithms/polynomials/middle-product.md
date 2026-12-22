@@ -249,8 +249,8 @@ lengths $m$ and $n$ for every $m$ and $n$, not only when a power of two
 lies in $[m + n - 1, m + 2n - 2]$. No wrap-around is used: the transpose
 of a cyclic convolution is a cyclic correlation, which is not the
 middle product. The same idea gives transposed versions of every
-FFT-based multiplication, see [@BLS2003] and, for the truncated Fourier
-transform, [@vdH2004].
+FFT-based multiplication [@BLS2003], including those that use truncated
+Fourier transforms [@vdH2004].
 
 In FLINT, `sd_fft_trunc_tr` and `sd_ifft_trunc_tr` are the transposes of
 the truncated transforms of `fft_small`
@@ -323,9 +323,11 @@ tree ([](algorithms/polynomials/subproduct-tree)).
 ## Use in FLINT {#use}
 
 - `_nmod_poly_mulmid` and `nmod_poly_mulmid` compute any window
-  $[m_1, m_2)$ of a product, choosing between the classical method,
-  Kronecker substitution, `_nmod_poly_mul` (for the full window) and the
-  FFT, see [](algorithms/polynomials/multiplication#cutoffs). The forced
+  $[m_1, m_2)$ of a product, choosing between the vectorized kernels (rows,
+  a classical kernel for AVX512-IFMA, transposed Karatsuba, see
+  [](nmod_poly/mul#selection)), the classical method, Kronecker
+  substitution, `_nmod_poly_mul` (for the full window) and the FFT, see
+  [](algorithms/polynomials/multiplication#cutoffs). The forced
   variants are `_nmod_poly_mulmid_classical`, `_nmod_poly_mulmid_KS` and
   `_nmod_poly_mulmid_fft_small`; the last one chooses between
   [](#alg-fft-mulmid) (`_nmod_poly_mul_mid_default_mpn_ctx`) and

@@ -174,9 +174,12 @@ $\lceil b/2 \rceil$ and $\lfloor b/2 \rfloor$, down to products of
 $16 \times 16$ coefficients computed in vector registers: one coefficient
 of an operand, broadcast, times 4 consecutive coefficients of the other. A
 middle product of $m$ coefficients is computed by the transposed algorithm
-[@HQZ2004] ([](algorithms/polynomials/middle-product)), at the cost of a
-product of size $\min(\mathit{len2}, m)$; a low product is a full product
-of the truncated operands.
+[@HQZ2004] ([](algorithms/polynomials/middle-product)), at about the cost
+of a product of size $\min(\mathit{len2}, m)$: as many $16 \times 16$
+products when the number of blocks is $2^i$ or $2^i (2^j + 1)$, more for
+others (29 instead of 25 for 7 blocks, 99 instead of 79 for 15, at most 36%
+more up to 64 blocks). A low product is a full product of the truncated
+operands.
 
 Where all its sums fit in a word, the recursion runs on integers modulo
 $2^{64}$ and each output coefficient is reduced once at the end. After $d$
@@ -185,7 +188,8 @@ which must stay below $2^{32}$ (below $2^{31}$ in absolute value for middle
 products, whose recursion subtracts), and the coefficients of the product,
 sums of $\mathit{len2}$ products, must stay below $2^{64}$: this allows $n$
 up to $2^{26}$ for 1024 coefficients, $2^{28}$ for 256 and $2^{30}$ for 16
-(one bit less for middle products). Otherwise, for $n \le 2^{30}$, only the
+(up to one bit less for middle products, beyond 64 coefficients).
+Otherwise, for $n \le 2^{30}$, only the
 upper levels change: the products of the longest blocks where one word is
 exact for operands below $n$ (1024 coefficients at 26 bits, 16 at 30 bits)
 are computed as above and reduced, the levels above add and subtract their

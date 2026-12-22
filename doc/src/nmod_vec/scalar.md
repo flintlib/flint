@@ -47,7 +47,12 @@ than `FLINT_BITS` bits, and `_generic` in all other cases.
 
 The threshold `FLINT_MULMOD_SHOUP_THRESHOLD` is set in `flint-mparam.h` for
 each target, for the precomputation chosen there; on some targets it is 0
-(always use Shoup).
+(always use Shoup). Below it, the generic products are one-word products for
+$n < 2^{\bits/2}$, products reduced by a bounded two-word step
+([](algorithms/arithmetic/barrett#bounded)) for $4 \le n < 2^{\bits - 2}$, and
+those of `_generic` otherwise. For $n < 2^{\bits/2}$,
+`_nmod_vec_scalar_addmul_nmod` uses its one-word loop at every length, except
+from 32 entries when compiled with clang.
 The precomputation for Shoup's method, `_nmod_mulmod_precomp_shoup`, uses
 the hardware division where it is fast and multiplications by `mod.ninv`
 elsewhere (`FLINT_MULMOD_SHOUP_PRECOMP_PREINV`); a short vector may not

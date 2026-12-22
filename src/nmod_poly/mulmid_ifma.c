@@ -89,9 +89,11 @@ _nmod_poly_is_fft_small_prime(ulong n)
 /*
     Two-limb REDC in radix 2^52, n = n0 + 2^52 n1 odd, 2^52 < n < 2^64:
     V = v0 + 2^52 v1 + 2^104 v2 with v0, v1, v2 < 2^63 and
-    V < (n - 2^12) 2^104 is mapped to V 2^-104 mod n, canonical. Each of
-    the two steps adds m n to the partial sum, m = t0 n' mod 2^52 for the
-    low limb t0, and drops the zero low limb.
+    V < n 2^104 is mapped to V 2^-104 mod n, canonical. Each of the two
+    steps adds m n to the partial sum, m = t0 n' mod 2^52 for the low limb
+    t0, and drops the zero low limb. The result is below 2n, possibly above
+    2^64: it is compared to n by limbs, and the final subtraction is exact
+    modulo 2^64.
 */
 typedef struct
 {

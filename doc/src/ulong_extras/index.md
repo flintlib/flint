@@ -409,8 +409,8 @@ the method from `pre`, and the other functions are the individual methods
 for callers that know the case: $x \gg \ell$ for a power of two ($m = 0$),
 $\lfloor xm / 2^{\bits} \rfloor \gg \ell$ for $c = 0$, and
 $\lfloor (x + 1) m / 2^{\bits} \rfloor \gg \ell$ for $c = 1$, where
-$x + 1$ saturates at $\beta - 1$. The `bounded` versions require
-$x \ne \beta - 1$ and skip the saturation.
+$x + 1$ saturates at $2^{\bits} - 1$. The `bounded` versions require
+$x \ne 2^{\bits} - 1$ and skip the saturation.
 :::
 
 ::: function
@@ -434,7 +434,7 @@ The remainder $x \bmod d$, and the quotient with the remainder stored in
 ::: function
 ulong n_incsat(ulong x)
 
-Returns $x + 1$, or $x$ if $x = \beta - 1$ (saturating increment).
+Returns $x + 1$, or $x$ if $x = 2^{\bits} - 1$ (saturating increment).
 :::
 
 ## Divisibility {#divisibility}

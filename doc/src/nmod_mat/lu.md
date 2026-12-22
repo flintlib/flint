@@ -6,8 +6,8 @@ functions: nmod_mat_lu nmod_mat_lu_with_pivots
 An LU decomposition with row pivoting writes an $m \times n$ matrix $A$
 over a field $\Z/p\Z$ as a row permutation of a product $LU$, with $L$
 lower triangular and $U$ in row echelon form. It is the basis of
-`nmod_mat_solve`, `nmod_mat_inv`, `nmod_mat_det`, `nmod_mat_rank`,
-`nmod_mat_rref` and `nmod_mat_nullspace`, and it is useful directly when
+`nmod_mat_solve`, `nmod_mat_inv`, `nmod_mat_det`, `nmod_mat_rank` and
+`nmod_mat_rref`, and it is useful directly when
 several systems with the same matrix must be solved. The functions
 overwrite $A$ with both factors and return the rank.
 
@@ -82,20 +82,18 @@ $\le 7$ for $p \ge 2^{28}$. Otherwise it uses the delayed algorithm
 when $\min(m, n)$ is below a crossover that depends on the bit size $b$
 of $p$, and the recursive algorithm above it. The recursive algorithm
 calls `nmod_mat_lu` for the halves, so the crossover also sets its base
-case. The values were tuned on an AMD Zen 3 processor:
+case. The values depend on the SIMD kernels compiled in; they were tuned on
+AMD Zen 4 and Intel Ice Lake (AVX512-IFMA), Apple M4 (AArch64) and Intel
+Cascade Lake (other targets):
 
-| $b$ | crossover |
-|---|---|
-| 1–2 | 64 |
-| 3–7 | 244–332 |
-| 8–11 | 792–800 |
-| 12–24 | 400–424 |
-| 25, 26, 27, 28 | 484, 1352, 1032, 260 |
-| 29 | 68 |
-| 30–32 | 56 |
-| 33–60 | 112–168 |
-| 61, 62 | 68, 64 |
-| 63–64 | 104 |
+| $b$ | AVX512-IFMA | AArch64 | other |
+|---|---|---|---|
+| 1–2 | 96 | 96 | 64 |
+| 3–29 | 192 | 192 | 192 |
+| 30 | 64 | 64 | 64 |
+| 31–32 | 48 | 64 | 64 |
+| 33–52 | 48 | 192 | 64 |
+| 53–64 | 128 | 192 | 128 |
 
 The details, with proofs and complexity bounds, are in
 [](algorithms/linear-algebra/gaussian-elimination).

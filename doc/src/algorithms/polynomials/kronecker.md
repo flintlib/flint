@@ -41,7 +41,9 @@ $2^{\beta + \bits - 2}$ are reduced with `NMOD_RED2_BOUNDED`
 a one-word reduction. This applies when the fields of the method (or the
 bound $2\beta + \lceil \log_2 \ell_2 \rceil$ in KS2) have at most
 $\beta + \bits - 2$ bits, that is, roughly when
-$\beta + \log_2 \ell_2 \le \bits - 2$.
+$\beta + \log_2 \ell_2 \le \bits - 2$. In the same way, three-word values
+below $2^{\beta + 2\bits - 2}$ are reduced with `NMOD_RED3_BOUNDED` when
+$\beta < \bits$.
 
 ## Plain Kronecker substitution {#ks}
 

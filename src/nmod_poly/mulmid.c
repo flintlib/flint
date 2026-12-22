@@ -25,6 +25,8 @@
     lengths len2 and nhi - nlo, and also from shorter lengths for some
     moduli where mul has KS variants in between; otherwise classical is
     used, or KS for small moduli and outputs much longer than len2.
+    The IFMA kernel, the Karatsuba and the rows (vectorized, or in one
+    word) come before these where they apply: see impl.h.
 */
 static int
 _want_fft_small(slong len2, slong m, nmod_t mod, int tuned)

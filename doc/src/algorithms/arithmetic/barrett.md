@@ -166,13 +166,15 @@ $Y b_2 + (B - 1)(b_1 + 1) < nB$, since the left-hand side is the largest
 fold, reached at $y_2 = Y$ and $y_1 = y_0 = B - 1$
 (`_nmod_red3_fold_can_skip_sub`, `NMOD_RED3_FOLD_FULLWORD_NOSUB`). It
 holds for every $n \ge B/2$ as soon as $2Y(Y + 1) \le B$, which covers the
-sums of up to about $2^{\bits/2}$ products. Write $n = B/2 + \delta$; the
-condition reads $Y b_2 < 2\delta B - n + 1$. If $2\delta \ge Y + 1$, it
+sums of up to about $2^{\bits/2}$ products. Write $n = B/2 + \delta$. If
+$\delta = 0$, then $b_1 = b_2 = 0$ and the condition is $B - 1 < nB$.
+If $\delta \ge 1$, since $b_1 \le B - n$, it holds as soon as
+$Y b_2 < 2\delta B - n + 1$. If $2\delta \ge Y + 1$, this
 follows from $b_2 \le n - 1$. Otherwise $\delta \le Y/2 < 2^{\bits/2 - 1}$,
-so $b_1 = B/2 - \delta$, $b_2 = 4\delta^2$ (or $b_1 = b_2 = 0$ when
-$\delta = 0$), and $Y \le B/(2(Y + 1)) < B/(4\delta)$ gives
-$Y b_2 \le \delta B < 2\delta B - n + 1$. For larger $Y$ it can fail, for
-$n$ just above $B/2$.
+so $b_1 = B/2 - \delta$, $b_2 = 4\delta^2$,
+and $Y \le B/(2(Y + 1)) < B/(4\delta)$ gives
+$Y b_2 \le \delta B < 2\delta B - n + 1$. For larger $Y$ the condition can
+fail, for $n$ just above $B/2$.
 `_nmod_red3_precomp_init` evaluates the test once per modulus and bound,
 and `_nmod_red3_precomp` then chooses between `n_lll_mod_barrett` and the
 two folds.
@@ -201,8 +203,9 @@ $$
 = \frac{a}{n} - \frac{a (1 + \rho)}{n\, 2^{\nu + \bits - 1}} - \frac{m}{2^{\bits + 1}}
 > \frac{a}{n} - \frac{1}{2} - \frac{1}{2},
 $$
-since $a < 2^{\nu + \bits - 2}$, $1 + \rho \le n$ and $m < B$. So $\tilde q$,
-an integer greater than $a/n - 1$, is at least $\lfloor a/n \rfloor - 1$.
+since $a < 2^{\nu + \bits - 2}$, $1 + \rho \le n$ and $m < B$. So $\tilde q$
+is the floor of a number greater than $a/n - 1 \ge \lfloor a/n \rfloor - 1$,
+and is at least this integer.
 :::
 
 Since $2n \le 2^{\bits}$, the value $a - \tilde q n$ is the low word of

@@ -421,7 +421,8 @@ void nmod_mat_similarity(nmod_mat_t M, slong r, ulong d);
 /* Size at which pre-transposing becomes faster in classical multiplication */
 #define NMOD_MAT_MUL_TRANSPOSE_CUTOFF 20
 
-/* Cutoff between classical and recursive triangular solving */
+/* Former cutoffs between classical and recursive triangular solving, no
+   longer used (see _nmod_mat_solve_tri_param in nmod_mat/impl.h) */
 #define NMOD_MAT_SOLVE_TRI_ROWS_CUTOFF 64
 #define NMOD_MAT_SOLVE_TRI_COLS_CUTOFF 64
 
