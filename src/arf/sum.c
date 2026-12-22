@@ -187,15 +187,9 @@ arf_sum(arf_t s, arf_srcptr terms, slong len, slong prec, arf_rnd_t rnd)
     }
     else
     {
-        /* find the two largest blocks */
-        for (i = 1; i < used; i++)
-            if (arf_cmpabs(blocks + 0, blocks + i) < 0)
-                arf_swap(blocks + 0, blocks + i);
-
-        for (i = 2; i < used; i++)
-            if (arf_cmpabs(blocks + 1, blocks + i) < 0)
-                arf_swap(blocks + 1, blocks + i);
-
+        /* The blocks are sorted by decreasing exponent, and separated
+           blocks have distinct exponents, so the first two blocks are the
+           two largest in absolute value. */
         res = _arf_add_eps(s, blocks + 0, arf_sgn(blocks + 1), prec, rnd);
     }
 
