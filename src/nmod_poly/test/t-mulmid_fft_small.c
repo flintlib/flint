@@ -54,7 +54,7 @@ TEST_FUNCTION_START(nmod_poly_mulmid_fft_small, state)
         bn = 1 + n_randint(state, L);
         full = an + bn - 1;
 
-        switch (n_randint(state, 3))
+        switch (n_randint(state, 4))
         {
             case 0:
                 /* a middle product of the longer by the shorter operand,
@@ -63,6 +63,26 @@ TEST_FUNCTION_START(nmod_poly_mulmid_fft_small, state)
                 znlo = FLINT_MIN(znlo, full - 1);
                 zn = znlo + 1 + n_randint(state, FLINT_MAX(an, bn) - FLINT_MIN(an, bn) + 1);
                 break;
+            case 3:
+                /* a window padded on both sides (starting before the full
+                   sums and ending after them) of a Newton-like shape
+                   2n x n, where the transposed product is shorter */
+                if (FLINT_MIN(an, bn) >= 4)
+                {
+                    slong sn = FLINT_MIN(an, bn), ln = 2*sn - 1 + n_randint(state, 3);
+                    slong lead = 1 + n_randint(state, FLINT_MIN(sn - 3, 30));
+
+                    if (an >= bn)
+                        an = ln;
+                    else
+                        bn = ln;
+                    full = an + bn - 1;
+                    /* 2 <= znlo <= sn - 2 and ln < zn < znlo + ln */
+                    znlo = sn - 1 - lead;
+                    zn = ln + 1 + n_randint(state, FLINT_MIN(znlo - 1, 30));
+                    break;
+                }
+                FLINT_FALLTHROUGH;
             case 1:
                 /* a short window */
                 znlo = n_randint(state, full);
@@ -76,23 +96,25 @@ TEST_FUNCTION_START(nmod_poly_mulmid_fft_small, state)
 
         a = _nmod_vec_init(an);
         b = _nmod_vec_init(bn);
-        z = _nmod_vec_init(zn - znlo + 1);
+        z = _nmod_vec_init(zn - znlo + 2);
         w = _nmod_vec_init(full);
 
         _nmod_vec_randtest(a, state, an, mod);
         _nmod_vec_randtest(b, state, bn, mod);
 
-        /* the output must not be written past zn - znlo */
-        z[zn - znlo] = 31337;
+        /* the output must not be written outside [0, zn - znlo) */
+        z[0] = 27182;
+        z[zn - znlo + 1] = 31337;
 
-        _nmod_poly_mulmid_fft_small(z, a, an, b, bn, znlo, zn, mod);
+        _nmod_poly_mulmid_fft_small(z + 1, a, an, b, bn, znlo, zn, mod);
 
         if (an >= bn)
             _nmod_poly_mul_KS(w, a, an, b, bn, mod);
         else
             _nmod_poly_mul_KS(w, b, bn, a, an, mod);
 
-        if (!_nmod_vec_equal(z, w + znlo, zn - znlo) || z[zn - znlo] != 31337)
+        if (!_nmod_vec_equal(z + 1, w + znlo, zn - znlo)
+            || z[0] != 27182 || z[zn - znlo + 1] != 31337)
         {
             flint_printf("FAIL: n = %wu, an = %wd, bn = %wd, znlo = %wd, zn = %wd\n",
                          m, an, bn, znlo, zn);

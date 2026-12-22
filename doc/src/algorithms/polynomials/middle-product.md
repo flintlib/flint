@@ -279,9 +279,7 @@ either order. `_nmod_poly_mulmid_fft_small`, the integer windows of
 `_mpn_ctx_mpn_mul_range` (on the polynomials of chunks, see
 [](fft_small/mpn_mul#algorithm)) and `radix_mulmid_fft_small` use it
 whenever $m < \ell$ and its transform is strictly shorter than that of
-[](#alg-fft-mulmid). The integer versions skip it for squarings, and the
-`nmod_poly` version also requires that the window does not extend beyond
-the full sums on both sides.
+[](#alg-fft-mulmid). The integer versions skip it for squarings.
 
 The transposed product $z = F^T(\hat b \cdot I^T(v))$ is bilinear in $b$
 and $v$, so either factor can be prepared in advance. When $v$ is fixed
