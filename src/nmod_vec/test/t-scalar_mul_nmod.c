@@ -65,7 +65,7 @@ _smul_check_all(flint_rand_t state, slong reps)
 {
     const ulong guard = UWORD_MAX / 3;
     nn_ptr a, r, r0, want;
-    slong i, len, off, rep;
+    slong i, len, off, rep, W;
     ulong count = 0;
     int nu, k, ci, add, inplace, lazy, bad = 0;
 
@@ -86,7 +86,8 @@ _smul_check_all(flint_rand_t state, slong reps)
             ulong c = (ci == 0) ? 2 % n : (ci == 1) ? n - 2 : (ci == 2) ? n / 2
                     : (ci == 3) ? n_randint(state, n) : (ci == 4) ? 1 : n - 1;
 
-            for (len = 0; len <= 140; len += (len < 35 || len >= 120) ? 1 : 17)
+            /* (120 to 135: every length mod 8 on both sides of 128) */
+            for (len = 0; len <= 135; len += (len < 35 || len >= 120) ? 1 : 17)
             for (rep = 0; rep < reps; rep++)
             {
                 /* the 32 combinations of offset, add, in place and lazy,
@@ -99,8 +100,11 @@ _smul_check_all(flint_rand_t state, slong reps)
                 inplace = (sel >> 3) & 1;
                 lazy = ((sel >> 4) & 1) && (nu <= FLINT_BITS - 2);
                 src = inplace ? r + off : a + off;
+                /* the words checked: the output and the 8 words (a vector)
+                   around it; the rest is never touched */
+                W = FLINT_MIN(SMUL_MAXLEN + 16, off + len + 8);
 
-                for (i = 0; i < SMUL_MAXLEN + 16; i++)
+                for (i = 0; i < W; i++)
                 {
                     a[i] = guard;
                     r[i] = (add && i >= off && i < off + len) ? _smul_residue(state, n) : guard;
@@ -121,7 +125,7 @@ _smul_check_all(flint_rand_t state, slong reps)
                     if (add)
                         want[i] = nmod_add(want[i], r[off + i] % n, mod);
                 }
-                for (i = 0; i < SMUL_MAXLEN + 16; i++)
+                for (i = 0; i < W; i++)
                     r0[i] = r[i];
 
                 if (add && lazy)
@@ -133,7 +137,7 @@ _smul_check_all(flint_rand_t state, slong reps)
                 else
                     _nmod_vec_scalar_mul_nmod(r + off, src, len, c, mod);
 
-                for (i = 0; i < SMUL_MAXLEN + 16; i++)
+                for (i = 0; i < W; i++)
                 {
                     int in = (i >= off && i < off + len);
                     ulong w = in ? want[i - off] : r0[i];

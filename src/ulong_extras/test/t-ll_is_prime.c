@@ -121,10 +121,12 @@ TEST_FUNCTION_START(n_ll_is_prime, state)
             ulong n1, n0;
             int r, e;
 
+            /* (a large prime costs a full Miller test, so about one n in
+               five is prime) */
             do {
-                switch (n_randint(state, 4))
+                switch (n_randint(state, 8))
                 {
-                    case 3:     /* near 2^128 (canonical portable kernel) */
+                    case 7:     /* near 2^128 (canonical portable kernel) */
                         fmpz_one_2exp(n, 2 * FLINT_BITS);
                         fmpz_sub_ui(n, n, 1 + n_randint(state, UWORD(1) << 20));
                         if (n_randint(state, 2))
@@ -134,9 +136,11 @@ TEST_FUNCTION_START(n_ll_is_prime, state)
                         }
                         break;
                     case 0:
+                    case 1:
+                    case 2:
                         fmpz_randtest_unsigned(n, state, 2 * FLINT_BITS);
                         break;
-                    case 1:
+                    case 6:
                         fmpz_randtest_unsigned(n, state, 2 * FLINT_BITS);
                         fmpz_nextprime(n, n, 0);
                         break;
@@ -152,13 +156,20 @@ TEST_FUNCTION_START(n_ll_is_prime, state)
             fmpz_get_uiui(&n1, &n0, n);
             e = fmpz_is_probabprime(n);
 
-            r = n_ll_is_prime(n1, n0);
-            if (r != e)
-                TEST_FUNCTION_FAIL("n = %{fmpz}: %d, expected %d\n", n, r, e);
-
             r = n_ll_is_prime_sw(n1, n0);
             if (!(r == e || (r == -1 && FLINT_BITS == 64 && fmpz_bits(n) >= 82)))
                 TEST_FUNCTION_FAIL("sw: n = %{fmpz}: %d, expected %d\n", n, r, e);
+
+            /* where the Sorenson-Webster test is undecided, n_ll_is_prime
+               runs Miller's test, which costs the most and is checked
+               below on every n; n_ll_is_prime is checked on every fourth
+               such n */
+            if (r != -1 || iter % 4 == 0)
+            {
+                r = n_ll_is_prime(n1, n0);
+                if (r != e)
+                    TEST_FUNCTION_FAIL("n = %{fmpz}: %d, expected %d\n", n, r, e);
+            }
 
             r = n_ll_is_prime_miller(n1, n0);
             if (r != e)

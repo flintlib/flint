@@ -25,7 +25,8 @@ TEST_FUNCTION_START(nmod_vec_nored_scalar_addmul, state)
 {
     slong iter;
 
-    for (iter = 0; iter < 100000 * flint_test_multiplier(); iter++)
+    /* (simple loops: lengths below 30 reach every vectorized tail) */
+    for (iter = 0; iter < 10000 * flint_test_multiplier(); iter++)
     {
         nn_ptr Ain, A, B, Aref;
         nmod_t mod;

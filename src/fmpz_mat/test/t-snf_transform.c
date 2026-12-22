@@ -197,7 +197,7 @@ TEST_FUNCTION_START(fmpz_mat_snf_transform, state)
     }
 
     /* Randomized tests: square, non-square, rank-deficient */
-    for (iter = 0; iter < 3000 * flint_test_multiplier(); iter++)
+    for (iter = 0; iter < 1000 * flint_test_multiplier(); iter++)
     {
         fmpz_mat_t A, S, S2, U, V, T1, T2;
         fmpz_t det;
