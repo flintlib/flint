@@ -676,6 +676,23 @@ TEST_FUNCTION_START(acb_hypgeom_2f1, state)
                 flint_printf("FAIL: size of the function from an end point: %g, %g\n\n", f1, g1);
                 flint_abort();
             }
+
+            /* 2F1(-178 - 701i, (19 - 27i) / 48; 1/2 + 90624i; 5/64 + i/2)
+               = 0.99729 - 0.00057i: a saddle point with real part between
+               0 and 1 but far from the interval, at 0.31 - 1.94i, would
+               give e^-111873 */
+            A.re = -178.0; A.im = -701.0;
+            B.re = 19.0 / 48.0; B.im = -27.0 / 48.0;
+            C.re = 0.5; C.im = 90624.0;
+            Z.re = 0.078125; Z.im = 0.5;
+
+            _acb_hypgeom_est_2f1_logabs(&f1, &f2, A, B, C, Z, 1e300);
+
+            if (!(fabs(f1 - (-0.002716)) < 0.5))
+            {
+                flint_printf("FAIL: size of the function from an end point (2): %g\n\n", f1);
+                flint_abort();
+            }
         }
 
         acb_clear(a);
@@ -684,6 +701,41 @@ TEST_FUNCTION_START(acb_hypgeom_2f1, state)
         acb_clear(z);
         acb_clear(w);
         arb_clear(x);
+    }
+
+    /* The case of the estimate above: nearly the full accuracy (with
+       the size of the function estimated as e^-111873, no method was
+       affordable, and the series at z / (z - 1) lost everything) */
+    {
+        acb_t a, b, c, z, w, r;
+        slong prec;
+
+        acb_init(a); acb_init(b); acb_init(c); acb_init(z); acb_init(w); acb_init(r);
+
+        acb_set_si_si(a, -178, -701);
+        acb_set_si_si(b, 19, -27);
+        acb_mul_2exp_si(b, b, -4);
+        acb_div_ui(b, b, 3, 1000);
+        acb_get_mid(b, b);
+        acb_set_d_d(c, 0.5, 90624.0);
+        acb_set_d_d(z, 0.078125, 0.5);
+
+        for (prec = 64; prec <= 600; prec += 113)
+        {
+            acb_hypgeom_2f1(w, a, b, c, z, 0, prec);
+            acb_hypgeom_2f1_direct(r, a, b, c, z, 0, prec + 20);
+
+            if (!acb_overlaps(w, r) || acb_rel_accuracy_bits(w) < prec - 16)
+            {
+                flint_printf("FAIL: a large lower parameter with a saddle point far from [0, 1]\n\n");
+                flint_printf("prec = %wd\n\n", prec);
+                flint_printf("w = "); acb_printd(w, 30); flint_printf("\n\n");
+                flint_printf("r = "); acb_printd(r, 30); flint_printf("\n\n");
+                flint_abort();
+            }
+        }
+
+        acb_clear(a); acb_clear(b); acb_clear(c); acb_clear(z); acb_clear(w); acb_clear(r);
     }
 
     /* A ball z close to 1, where the function depends on 1 - z (the

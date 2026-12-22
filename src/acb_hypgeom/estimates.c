@@ -1147,16 +1147,42 @@ _acb_hypgeom_est_2f1_logabs(double * first, double * second,
        about Gamma(b) lambda^(-b), or Gamma(c - b) mu^(b-c) (1 - z)^(-a).
        (For example a = 1000, b = 1, c = 2000, z = 0.99: the saddle
        points are beyond 1, where the integrand is 2^-4677, and the
-       function is 1.98.) */
-    if (converges && chosen == INFINITY)
+       function is 1.98.)
+       Also with a saddle point whose real part is between 0 and 1, if
+       the integrand has the part near an end point to itself: such a
+       saddle point can be far from the interval.  That is, the rest of
+       the exponent, R(t) = (c - b - 1) (log(1 - t) + t)
+       - a (log(1 - z t) + z t), changes by at most about 1 within
+       (|b - 1| + 1) / |lambda| of the end point, |R''(0)| = |a z^2
+       - (c - b - 1)| (at s = 0: |a w^2 - (b - 1)| with w = z / (1 - z),
+       and (|c - b - 1| + 1) / |mu|).  That part can also oscillate,
+       |arg(lambda)| < 3 pi / 4 (likewise mu), with a path that leaves
+       the end point where it decreases.
+       (For a = -178 - 701i, b = (19 - 27i) / 48, c = 1/2 + 90624i,
+       z = 5/64 + i/2, the saddle point 0.31 - 1.94i gives e^-111873,
+       and the function is 0.997, as the end point at 0 gives, with
+       lambda = -337 + 90768i.  An estimate which is too small makes every
+       series appear to cancel by that much.) */
+    if (converges)
     {
         double e = M_NEGINF;
         m_cd lam, mu, one_z;
+        int ok;
 
         u = _acb_hypgeom_cd_mul(a, z);
         lam.re = c1.re - u.re; lam.im = c1.im - u.im;
 
-        if (lam.re > 0.0)
+        ok = (chosen == INFINITY) && lam.re > 0.0;
+        if (!ok && (lam.re > 0.0 || fabs(lam.im) > -lam.re))
+        {
+            double w = (hypot(b1.re, b1.im) + 1.0) / hypot(lam.re, lam.im);
+
+            v = _acb_hypgeom_cd_mul(u, z);
+            v.re -= c1.re; v.im -= c1.im;
+            ok = (hypot(v.re, v.im) * w * w <= 2.0);
+        }
+
+        if (ok)
         {
             v = _acb_hypgeom_cd_mul(b, _acb_hypgeom_cd_log(lam));
             h = _acb_hypgeom_est_lgamma_re(c) - _acb_hypgeom_est_lgamma_re(cb) - v.re;
@@ -1171,7 +1197,18 @@ _acb_hypgeom_est_2f1_logabs(double * first, double * second,
             mu = _acb_hypgeom_cd_div(u, one_z);
             mu.re += b1.re; mu.im += b1.im;
 
-            if (mu.re > 0.0)
+            ok = (chosen == INFINITY) && mu.re > 0.0;
+            if (!ok && (mu.re > 0.0 || fabs(mu.im) > -mu.re))
+            {
+                double w = (hypot(c1.re, c1.im) + 1.0) / hypot(mu.re, mu.im);
+                m_cd r = _acb_hypgeom_cd_div(z, one_z);
+
+                r = _acb_hypgeom_cd_mul(a, _acb_hypgeom_cd_mul(r, r));
+                r.re -= b1.re; r.im -= b1.im;
+                ok = (hypot(r.re, r.im) * w * w <= 2.0);
+            }
+
+            if (ok)
             {
                 v = _acb_hypgeom_cd_mul(cb, _acb_hypgeom_cd_log(mu));
                 u = _acb_hypgeom_cd_mul(a, _acb_hypgeom_cd_log(one_z));
@@ -1181,7 +1218,7 @@ _acb_hypgeom_est_2f1_logabs(double * first, double * second,
             }
         }
 
-        if (e > M_NEGINF && (vhi == M_NEGINF || e > vhi))
+        if (e > M_NEGINF && (chosen < INFINITY ? e > chosen : (vhi == M_NEGINF || e > vhi)))
         {
             *second = *first;
             *first = FLINT_MIN(e, cap);
