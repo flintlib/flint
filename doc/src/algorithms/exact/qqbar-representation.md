@@ -119,10 +119,12 @@ both the real and the imaginary part have the requested relative
 accuracy; a part that is known to be zero is set to an exact zero, and
 a dyadic part is detected as follows. The candidate is the only integer
 $n$ of the part scaled by $2^e$, with $e$ chosen from the radius so that
-the scaled ball holds at most one integer. The exact test of $x - n
-2^{-e}$ runs only when $n$ has at most `prec` significant bits, the only
-candidates that the rounding to `prec` bits keeps exact, so that a
-number with no dyadic part almost never pays an exact computation. A
+the scaled ball holds at most one integer. The exact test is the sign of
+the real part of $x - n 2^{-e}$ for a real part, and the sign of the
+imaginary part of $x - i n 2^{-e}$ for an imaginary part; it runs only
+when $n$ has at most `prec` significant bits, the only candidates that
+the rounding to `prec` bits keeps exact, so that a number with no
+dyadic part almost never pays an exact computation. A
 part $m 2^{-k}$ is found when $m$ is odd with at most `prec` bits and $k
 \le \mathtt{prec} + 30$. For example, $\frac{1}{2} + \frac{\sqrt{3}}{2}
 i$ has an exact real part $\frac{1}{2}$. `qqbar_cache_enclosure` stores
