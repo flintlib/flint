@@ -59,10 +59,13 @@ _nmod_poly_div_series_basecase_preinv1(nn_ptr Qinv, nn_srcptr P, slong Plen,
 
         Qinv[0] = (Plen > 0) ? P1[0] : 0;
 
+        /* the newest coefficient Qinv[i - 1] last in each dot product, so
+           that the products of the older ones start before it is known,
+           observed to help on several machines against the newest one first */
         for (i = 1; i < n; i++)
         {
             l = FLINT_MIN(i, Qlen - 1);
-            NMOD_VEC_DOT(s, j, l, Q1[j], Qinv[i - 1 - j], mod, params);
+            NMOD_VEC_DOT(s, j, l, Q1[l - 1 - j], Qinv[i - l + j], mod, params);
             Qinv[i] = (i < Plen) ? nmod_sub(P1[i], s, mod) : nmod_neg(s, mod);
         }
         TMP_END;
