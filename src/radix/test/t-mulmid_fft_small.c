@@ -27,7 +27,8 @@ TEST_FUNCTION_START(radix_mulmid_fft_small, state)
         int squaring;
 
         radix_mulmid_force_threading = n_randint(state, 2);
-        flint_set_num_threads(1 + n_randint(state, 8));
+        if (iter % 8 == 0)
+            flint_set_num_threads(1 + n_randint(state, 8));
 
         radix_init_randtest(radix, state);
 
@@ -98,7 +99,8 @@ TEST_FUNCTION_START(radix_mulmid_fft_small, state)
         slong an, bn, sn, ln, m, lo, hi;
 
         radix_mulmid_force_threading = n_randint(state, 2);
-        flint_set_num_threads(1 + n_randint(state, 8));
+        if (iter % 8 == 0)
+            flint_set_num_threads(1 + n_randint(state, 8));
 
         radix_init_randtest(radix, state);
 

@@ -113,7 +113,9 @@ void test_mul(mpn_ctx_t R, ulong maxsize, ulong nreps, flint_rand_t state)
             }
         }
 
-        flint_set_num_threads(1 + n_randint(state, 10));
+        /* (each new thread count recreates the pool's threads) */
+        if (rep % 8 == 7)
+            flint_set_num_threads(1 + n_randint(state, 10));
     }
 
     flint_free(a);

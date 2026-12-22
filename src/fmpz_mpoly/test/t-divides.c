@@ -52,7 +52,8 @@ TEST_FUNCTION_START(fmpz_mpoly_divides, state)
             fmpz_mpoly_randtest_bits(h, state, len, coeff_bits, exp_bits, ctx);
             fmpz_mpoly_randtest_bits(k, state, len, coeff_bits, exp_bits, ctx);
 
-            flint_set_num_threads(n_randint(state, max_threads) + 1);
+            if (j == 0)
+                flint_set_num_threads(n_randint(state, max_threads) + 1);
 
             fmpz_mpoly_mul(h, f, g, ctx);
             fmpz_mpoly_assert_canonical(h, ctx);
@@ -146,7 +147,8 @@ TEST_FUNCTION_START(fmpz_mpoly_divides, state)
             fmpz_mpoly_inflate(f, f, shifts, strides, ctx);
             fmpz_mpoly_inflate(g, g, shifts, strides, ctx);
 
-            flint_set_num_threads(n_randint(state, max_threads) + 1);
+            if (j == 0)
+                flint_set_num_threads(n_randint(state, max_threads) + 1);
 
             ret = fmpz_mpoly_divides(h, f, g, ctx);
             FLINT_ASSERT(ret == 0 || ret == 1);
@@ -229,7 +231,8 @@ TEST_FUNCTION_START(fmpz_mpoly_divides, state)
             fmpz_mpoly_randtest_bounds(h, state, len, coeff_bits, exp_bound, ctx);
             fmpz_mpoly_randtest_bounds(k, state, len, coeff_bits, exp_bound, ctx);
 
-            flint_set_num_threads(n_randint(state, max_threads) + 1);
+            if (j == 0)
+                flint_set_num_threads(n_randint(state, max_threads) + 1);
 
             fmpz_mpoly_set(h, f, ctx);
             fmpz_mpoly_mul(h, h, g, ctx);

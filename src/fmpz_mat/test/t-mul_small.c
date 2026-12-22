@@ -60,7 +60,8 @@ TEST_FUNCTION_START(fmpz_mat_mul_small, state)
             flint_abort();
         }
 
-        flint_set_num_threads(n_randint(state, max_threads) + 1);
+        if (i % 8 == 0)
+            flint_set_num_threads(n_randint(state, max_threads) + 1);
 
         fmpz_mat_clear(A);
         fmpz_mat_clear(B);

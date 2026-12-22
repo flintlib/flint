@@ -50,7 +50,8 @@ TEST_FUNCTION_START(gr_mpoly_divrem_ideal_heap_threaded, state)
         gr_mpoly_vec_init(Q1, 0, ctx);
         gr_mpoly_vec_init(Q2, 0, ctx);
 
-        flint_set_num_threads(1 + n_randint(state, 4));
+        if (iter % 8 == 0)
+            flint_set_num_threads(1 + n_randint(state, 4));
 
         len = 2 + n_randint(state, 3);
         gr_mpoly_vec_set_length(B, len, ctx);

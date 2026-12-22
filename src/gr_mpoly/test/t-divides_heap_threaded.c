@@ -74,7 +74,8 @@ TEST_FUNCTION_START(gr_mpoly_divides_heap_threaded, state)
         gr_mpoly_init(q1, ctx);
         gr_mpoly_init(q2, ctx);
 
-        flint_set_num_threads(1 + n_randint(state, 4));
+        if (i % 8 == 0)
+            flint_set_num_threads(1 + n_randint(state, 4));
 
         lenf = n_randint(state, big ? 80 : 20) + 1;
         leng = n_randint(state, big ? 30 : 10) + 1;
@@ -261,7 +262,8 @@ TEST_FUNCTION_START(gr_mpoly_divides_heap_threaded, state)
         gr_mpoly_init(q1, ctx);
         gr_mpoly_init(q2, ctx);
 
-        flint_set_num_threads(1 + n_randint(state, 4));
+        if (i % 8 == 0)
+            flint_set_num_threads(1 + n_randint(state, 4));
 
         status = GR_SUCCESS;
         status |= gr_mpoly_randtest_bits(f, state, n_randint(state, big ? 100 : 20) + 1,

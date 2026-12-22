@@ -28,7 +28,8 @@ TEST_FUNCTION_START(flint_mpn_multi_crt, state)
         fmpz_t X, Y, P, T;
         int sign, neg, flags;
 
-        flint_set_num_threads(1 + n_randint(state, 3));
+        if (iter % 8 == 0)
+            flint_set_num_threads(1 + n_randint(state, 3));
 
         n = 1 + n_randint(state, 100);
         if (n_randint(state, 4) == 0)
