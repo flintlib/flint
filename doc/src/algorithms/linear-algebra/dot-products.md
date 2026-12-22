@@ -88,7 +88,8 @@ order:
    words, by [](#thm-limbs). These are handled by unrolled inline code.
 4. If $n \le 2^{\beta/2}$: `_DOT1` if one word suffices. Otherwise, on
    64-bit machines, `_DOT2_SPLIT` if $n \le 1515531528$, and
-   `_DOT2_HALF` in the remaining cases (always on 32-bit machines). The
+   `_DOT2_HALF` in the remaining cases (always on 32-bit machines), except
+   on AArch64 for $\ell < 24$, where it is `_DOT2`. The
    functions of these bands run the vector kernels of [](#simd32) from
    their thresholds. On AArch64, `NMOD_VEC_DOT` and the `_ptr` functions
    run the loop of `_DOT2` instead of that of `_DOT2_HALF`, and also
@@ -318,32 +319,24 @@ accumulators each, in the plain and `_rev` forms:
   $p \bmod 2^{32}$ over all lanes, exact for $\ell < 2^{32}$ products in
   all, and the result is again $(h \, 2^{32} + l) \bmod n$.
 
-With AVX-512, `_nmod_vec_dot1` uses dot1 from 16 terms when both vectors
-are on 64-byte boundaries and from 256 terms otherwise,
-`_nmod_vec_dot2_split` uses fold with $F = 8$ from 384 terms, and
-`_nmod_vec_dot2_half` uses h32 from 96 terms. Their `_rev` forms use dot1
-from 16 terms and fold from 384 terms only when `vec1` and `vec2 + len` are
-on 64-byte boundaries, and h32 from 32 terms. With AVX2 only,
-`_nmod_vec_dot2_half` uses fold with $F = 4$ for $n \le 2^{31}$ and h32
-above from 256 terms, and its `_rev` form from 32 terms; `_DOT1` and
-`_DOT2_SPLIT` keep the AVX2 loops above. Computing the largest $F$ on each call cost more
-than the extra folds of a fixed $F$. Against the AVX2 loops (Dec 2026), on
-aligned vectors: dot1 1.07-1.56x on Ice Lake and Cascade Lake and
-0.99-1.41x on Zen 4; fold from 256 terms 1.01-1.54x, 0.97-1.45x and
-0.90-1.07x. Off 64-byte boundaries, loads that cross cache lines slowed
-dot1 1.4-2.2x at 64-192 terms (Ice Lake), so that it lost to the AVX2 loop
-at 16-224 terms (0.80-0.89x), and the `_rev` forms of dot1 and fold lost at
-every length (0.71-0.98x). h32 lost at 32-56 terms (0.77-0.94x), was level
-at 64-224 and gained 1.04-1.69x from 256 terms; its `_rev` form gained
-1.01-1.30x at 16 terms and 1.27-1.86x at 24-32. In the callers, with
-inputs off 64-byte boundaries (Dec 2026), the thresholds moved
-to where the kernels win: fold lost at 256 terms (0.82-0.88x on Ice Lake,
-Zen 4 and Sapphire Rapids) and gained from 384 (1.17-1.24x on Intel,
-level on Zen 4); h32 lost at 64 terms (0.89-0.93x) and gained from 96
-(1.04-1.11x); its `_rev` form lost at 16-24 terms (0.62-1.09x) and gained
-from 32 (0.98-1.37x). On Meteor Lake, h32 and fold with AVX2 lost at
-32-128 terms (0.76-0.99x), were level at 256 and gained 1.01-1.08x from
-384; their `_rev` forms gained 1.43-2.28x from 48 terms.
+With AVX-512, `_nmod_vec_dot1` uses dot1 from 16 terms when both vectors are
+on 64-byte boundaries and from 256 terms otherwise, `_nmod_vec_dot2_split`
+uses fold with $F = 8$ from 384 terms, and `_nmod_vec_dot2_half` uses h32 from
+96 terms. In the `_rev` forms, dot1 (from 16 terms) and fold (from 384 terms)
+are used only when `vec1` and `vec2 + len` are on 64-byte boundaries, and h32
+is used from 32 terms. With AVX2 only, `_nmod_vec_dot2_half` uses fold with
+$F = 4$ for $n \le 2^{31}$ and h32 above, from 256 terms (32 for its `_rev`
+form); `_DOT1` and `_DOT2_SPLIT` keep the AVX2 loops above. $F$ is fixed
+because computing the largest valid $F$ on each call cost more than the extra
+folds.
+
+These thresholds were measured in the callers, against the AVX2 loops
+(Dec 2026). On long aligned vectors, dot1 and fold with AVX-512 gain up to
+about 1.5x on Intel; on Zen 4, dot1 gains slightly less and fold is about
+level. Alignment matters because loads that cross cache lines make dot1 slower
+than the AVX2 loop on short vectors, and make the `_rev` forms of dot1 and
+fold slower at every length measured. With AVX2 only, the gain is a few
+percent for the forward forms, but 1.4x or more for the `_rev` forms.
 
 From 256 terms, when `vec1` and `vec2` are not both on 64-byte boundaries,
 the 512-bit kernels of the plain forms (dot1, fold, h32 and the

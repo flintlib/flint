@@ -803,22 +803,13 @@ _dot2_half_loop_long(nn_srcptr vec1, nn_srcptr vec2, slong len, ulong mod_n, ulo
     return _dot2_half_loop_body(vec1, vec2, len, mod_n, mod_ninv, mod_norm, pow2_precomp);
 }
 #endif
-#else  // FLINT_BITS == 64 && defined(__AVX2__)
+#elif !NMOD_VEC_SIMD_NEON  // FLINT_BITS == 64 && defined(__AVX2__)
 FLINT_STATIC_NOINLINE ulong
 _dot2_half_loop(nn_srcptr vec1, nn_srcptr vec2, slong len, ulong mod_n, ulong mod_ninv, flint_bitcnt_t mod_norm, ulong pow2_precomp)
 {
     const nmod_t mod = {mod_n, mod_ninv, mod_norm};
-#if NMOD_VEC_SIMD_NEON
-    _NV_ASSUME(len < NMOD_VEC_DOT_NEON_MIN_LEN);
-#endif
     ulong res; slong i;
-#if NMOD_VEC_SIMD_NEON
-    /* the loop of _DOT2: the scalar loop of _DOT2_HALF never beat it
-       (Apple M4) */
-    _NMOD_VEC_DOT2(res, i, len, vec1[i], vec2[i], mod)
-#else
     _NMOD_VEC_DOT2_HALF(res, i, len, vec1[i], vec2[i], mod)
-#endif
     return res;
 }
 #endif  // FLINT_BITS == 64 && defined(__AVX2__)
@@ -836,14 +827,22 @@ ulong _nmod_vec_dot2_half(nn_srcptr vec1, nn_srcptr vec2, slong len, nmod_t mod,
     if (len >= NMOD_VEC_DOT_HALF_MIN_LEN)
         return _dotf_ymm_plain(vec1, vec2, len, mod, NMOD_VEC_DOT_HALF_FOLDS(mod.n));
 #elif NMOD_VEC_SIMD_NEON
-    /* below, the loop of _DOT2, in a function of this file rather than a
-       call of _nmod_vec_dot2 through the PLT, which cost 0.67-0.90x at
-       12-16 terms in the callers (Apple M4) */
     if (len >= NMOD_VEC_DOT_NEON_MIN_LEN)
         return _doth_neon_plain(vec1, vec2, len, _NV_MOD_ARGS(mod));
 #endif
 #if NMOD_VEC_SIMD_ZMM || NMOD_VEC_SIMD_YMM
     return _dot2_half_loop_long(vec1, vec2, len, _NV_MOD_ARGS(mod), pow2_precomp);
+#elif NMOD_VEC_SIMD_NEON
+    /* below, the loop of _DOT2, here rather than in a call of
+       _nmod_vec_dot2 through the PLT (0.67-0.90x at 12-16 terms in the
+       callers) or of a function of its own: the scalar loop of _DOT2_HALF
+       never beat it (Apple M4) */
+    {
+        ulong res; slong i;
+        (void) pow2_precomp;
+        _NMOD_VEC_DOT2(res, i, len, vec1[i], vec2[i], mod)
+        return res;
+    }
 #else
     return _dot2_half_loop(vec1, vec2, len, _NV_MOD_ARGS(mod), pow2_precomp);
 #endif
@@ -1093,6 +1092,7 @@ ulong _nmod_vec_dot2_split_rev(nn_srcptr vec1, nn_srcptr vec2, slong len, nmod_t
 }
 #endif  // FLINT_BITS == 64
 
+#if !NMOD_VEC_SIMD_NEON
 /* with AVX2 or AVX-512, below NMOD_VEC_DOT_HALF_REV_PEEL_LEN terms:
    unrolled completely */
 FLINT_STATIC_NOINLINE ulong
@@ -1101,18 +1101,12 @@ _dot2_half_rev_loop(nn_srcptr vec1, nn_srcptr vec2, slong len, ulong mod_n, ulon
     const nmod_t mod = {mod_n, mod_ninv, mod_norm};
 #if NMOD_VEC_SIMD_ZMM || NMOD_VEC_SIMD_YMM
     _NV_ASSUME(len < NMOD_VEC_DOT_HALF_REV_PEEL_LEN);
-#elif NMOD_VEC_SIMD_NEON
-    _NV_ASSUME(len < NMOD_VEC_DOT_NEON_REV_MIN_LEN);
 #endif
     ulong res; slong i;
-#if NMOD_VEC_SIMD_NEON
-    /* the loop of _DOT2, as in _dot2_half_loop */
-    _NMOD_VEC_DOT2(res, i, len, vec1[i], vec2[len-1-i], mod)
-#else
     _NMOD_VEC_DOT2_HALF(res, i, len, vec1[i], vec2[len-1-i], mod)
-#endif
     return res;
 }
+#endif
 
 #if NMOD_VEC_SIMD_ZMM || NMOD_VEC_SIMD_YMM
 /* from NMOD_VEC_DOT_HALF_REV_PEEL_LEN terms to the kernel: the loop (none
@@ -1147,6 +1141,13 @@ ulong _nmod_vec_dot2_half_rev(nn_srcptr vec1, nn_srcptr vec2, slong len, nmod_t 
 #endif
 #if NMOD_VEC_SIMD_ZMM || NMOD_VEC_SIMD_YMM
     return _dot2_half_rev_loop_long(vec1, vec2, len, _NV_MOD_ARGS(mod));
+#elif NMOD_VEC_SIMD_NEON
+    /* the loop of _DOT2 inline, as in _nmod_vec_dot2_half */
+    {
+        ulong res; slong i;
+        _NMOD_VEC_DOT2(res, i, len, vec1[i], vec2[len-1-i], mod)
+        return res;
+    }
 #else
     return _dot2_half_rev_loop(vec1, vec2, len, _NV_MOD_ARGS(mod));
 #endif
