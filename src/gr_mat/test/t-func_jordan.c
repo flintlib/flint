@@ -50,9 +50,19 @@ TEST_GR_FUNCTION_START(gr_mat_func_jordan, state, count_success, count_domain, c
         gr_poly_t f;
         int status = GR_SUCCESS;
 
-        gr_ctx_init_random_field(ctx, state);
-
-        n = n_randint(state, 8);
+        /* every fourth iteration also draws the Calcium fields (exact, so
+           that Jordan blocks of size > 1 occur), with small matrices since
+           these can be very slow */
+        if (iter % 4 == 0)
+        {
+            gr_ctx_init_random_flags(ctx, state, GR_RANDOM_FIELD | GR_RANDOM_CA);
+            n = n_randint(state, 3);
+        }
+        else
+        {
+            gr_ctx_init_random_field(ctx, state);
+            n = n_randint(state, 8);
+        }
 
         gr_mat_init(A, n, n, ctx);
         gr_mat_init(B, n, n, ctx);
