@@ -62,7 +62,6 @@ gr_poly_preinv_compose_mod(gr_poly_t res, const gr_poly_t poly1, const gr_poly_t
     if (len3 == 0)
         return GR_DOMAIN;
 
-    /* reduce poly2 only: reducing poly1 would change the composition */
     if (len2 >= len3)
     {
         gr_poly_t t;
