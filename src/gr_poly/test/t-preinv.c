@@ -13,6 +13,7 @@
 #include "ulong_extras.h"
 #include "fmpz.h"
 #include "gr_vec.h"
+#include "gr_mat.h"
 #include "gr_poly.h"
 
 TEST_FUNCTION_START(gr_poly_preinv, state)
@@ -192,6 +193,69 @@ TEST_FUNCTION_START(gr_poly_preinv, state)
             flint_printf("T = "); gr_poly_print(T, ctx); flint_printf("\n");
             flint_printf("R2 = "); gr_poly_print(R2, ctx); flint_printf("\n");
             flint_abort();
+        }
+
+        /* compose_mod, with A and Q of any length: Q is reduced modulo F, A
+           is not */
+        status = gr_poly_randtest(A, state, n_randint(state, 2 * lenf), ctx);
+        status |= gr_poly_randtest(Q, state, n_randint(state, 2 * lenf), ctx);
+        status |= gr_poly_compose_mod_horner(R2, A, Q, F, ctx);
+
+        if (status == GR_SUCCESS)
+        {
+            gr_mat_t M;
+            int aliasing = n_randint(state, 3);
+
+            if (aliasing == 0)
+            {
+                status |= gr_poly_preinv_compose_mod(T, A, Q, P, ctx);
+            }
+            else if (aliasing == 1)
+            {
+                status |= gr_poly_set(T, A, ctx);
+                status |= gr_poly_preinv_compose_mod(T, T, Q, P, ctx);
+            }
+            else
+            {
+                status |= gr_poly_set(T, Q, ctx);
+                status |= gr_poly_preinv_compose_mod(T, A, T, P, ctx);
+            }
+
+            if (status != GR_SUCCESS || gr_poly_equal(T, R2, ctx) == T_FALSE)
+            {
+                flint_printf("FAIL (compose_mod)\n\n");
+                gr_ctx_println(ctx);
+                flint_printf("kind = %d, aliasing = %d, status = %d\n", P->kind, aliasing, status);
+                flint_printf("A = "); gr_poly_print(A, ctx); flint_printf("\n");
+                flint_printf("Q = "); gr_poly_print(Q, ctx); flint_printf("\n");
+                flint_printf("F = "); gr_poly_print(F, ctx); flint_printf("\n");
+                flint_printf("T = "); gr_poly_print(T, ctx); flint_printf("\n");
+                flint_printf("R2 = "); gr_poly_print(R2, ctx); flint_printf("\n");
+                flint_abort();
+            }
+
+            /* precomputed matrix: needs A reduced (GR_UNABLE otherwise),
+               except modulo F of degree 1 */
+            gr_mat_init(M, n_sqrt(lenf - 1) + 1, lenf - 1, ctx);
+            status |= gr_poly_preinv_precompute_matrix(M, Q, P, ctx);
+            status |= gr_poly_set(T, A, ctx);
+            status |= gr_poly_preinv_compose_mod_brent_kung_precomp(T, n_randint(state, 2) ? T : A, M, P, ctx);
+
+            if ((status != GR_SUCCESS && A->length < lenf)
+                || (status == GR_SUCCESS && gr_poly_equal(T, R2, ctx) == T_FALSE))
+            {
+                flint_printf("FAIL (compose_mod_brent_kung_precomp)\n\n");
+                gr_ctx_println(ctx);
+                flint_printf("kind = %d, status = %d\n", P->kind, status);
+                flint_printf("A = "); gr_poly_print(A, ctx); flint_printf("\n");
+                flint_printf("Q = "); gr_poly_print(Q, ctx); flint_printf("\n");
+                flint_printf("F = "); gr_poly_print(F, ctx); flint_printf("\n");
+                flint_printf("T = "); gr_poly_print(T, ctx); flint_printf("\n");
+                flint_printf("R2 = "); gr_poly_print(R2, ctx); flint_printf("\n");
+                flint_abort();
+            }
+
+            gr_mat_clear(M, ctx);
         }
 
 cleanup:
