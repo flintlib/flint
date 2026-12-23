@@ -182,9 +182,11 @@
 #define FLINT_NMOD_VEC_DOT_U52_MIN_LEN 40
 
 /*
-    nmod_vec: the 512-bit kernels of _nmod_vec_reduce, _mul,
-    _scalar_mul_nmod and _scalar_addmul_nmod run from this length on
-    (NMOD_VEC_SIMD_MIN_LEN in src/nmod_vec.h)
+    nmod_vec: with the 512-bit kernels, FLINT's callers of _nmod_vec_reduce
+    and _nmod_vec_mul keep inline loops below this length
+    (NMOD_VEC_SIMD_MIN_LEN in src/nmod_vec.h); these functions run their
+    kernels from this length (NMOD_VEC_SIMD_REDUCE_MUL_MIN_LEN), and the
+    products by a scalar from half of it (NMOD_VEC_SIMD_SCALAR_MIN_LEN)
 */
 #define FLINT_NMOD_VEC_AVX512_MIN_LEN 8
 

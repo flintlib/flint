@@ -105,7 +105,12 @@ replace the classical algorithm and Kronecker substitution, not
 rows must be twice as long, $n$ at most $2^{31}$ ($2^{48}$ with the
 512-bit kernels), and full products keep KS below $2^{16}$ for
 $\mathit{len2} > 8$ (with NEON, KS or the classical algorithm for
-$\mathit{len2} > 6$).
+$\mathit{len2} > 6$). With NEON, and with AVX2 without AVX-512 above 32
+bits, rows of at least 128 coefficients use the lazy scalar products
+(`_nmod_vec_scalar_addmul_nmod_lazy`, [](nmod_vec/simd#lazy)), whose
+entries stay in $[0, 2n)$ until one correction at the end: 1.01-1.40x on
+Apple M4 and 1.07-1.35x on Meteor Lake (Dec 2026); with AVX-512 they did not
+gain enough.
 
 When FLINT is built for a processor with AVX512-IFMA (Intel from Ice Lake
 on for some machines, AMD from Zen 4 on), the products for $n \le 2^{52}$ and a shorter

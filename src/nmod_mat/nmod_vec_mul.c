@@ -2087,7 +2087,7 @@ vecmat_nfold_block(ulong * const * c64, uint32_t * const * c32,
                 vst1q_u64(l, lo[2 * (s * nv + v) + h]);
                 for (k = 0; k < 2 && 4 * v + 2 * h + k < w; k++)
                 {
-                    const ulong res = _nmod_mat_fold_reduce(hp[k], l[k], mod);
+                    const ulong res = _nmod_vec_dot_fold_reduce(hp[k], l[k], mod);
                     if (u32)
                         c32[s][j0 + 4 * v + 2 * h + k] = (uint32_t) res;
                     else
@@ -2220,7 +2220,7 @@ _nmod_mat_mul_rows_simd_large(ulong * const * c, const ulong * const * a,
     {
         /* the fold path takes all the rows (up to 8) in one pass, the u32
            path groups of at most 4 */
-        const slong F = _nmod_mat_mul_folds(B->mod.n);
+        const slong F = _nmod_vec_dot_folds(B->mod.n);
         slong s;
 
         if (F != 0)
@@ -2256,7 +2256,7 @@ _nmod_mat_mul_rows_simd_large(ulong * const * c, const ulong * const * a,
     {
         /* r <= NMOD_MAT_MUL_ROWS_MAX = 4 */
         vecmat_nfold(c, NULL, a, NULL, B->entries, NULL, B->stride, len,
-                     B->c, B->mod, (int) r, _nmod_mat_mul_folds(B->mod.n), 0);
+                     B->c, B->mod, (int) r, _nmod_vec_dot_folds(B->mod.n), 0);
         return 1;
     }
 #endif
@@ -2334,7 +2334,7 @@ _nmod_mat_mul_rows_uint32(uint32_t * const * c, const uint32_t * const * a,
                           slong stride, slong ncols, nmod_t mod, int large)
 {
 #if FLINT_BITS == 64 && NMOD_MAT_HAVE_VECMAT_U64
-    const slong F = _nmod_mat_mul_folds(mod.n);
+    const slong F = _nmod_vec_dot_folds(mod.n);
     slong s;
 
     FLINT_ASSERT(r >= 1 && len >= 1 && ncols >= 1);
@@ -2353,7 +2353,7 @@ _nmod_mat_mul_rows_uint32(uint32_t * const * c, const uint32_t * const * a,
     return 1;
 #elif NMOD_MAT_HAVE_VECMAT_NEON
     /* NEON: the fold path loading the uint32 entries as they are */
-    const slong F = _nmod_mat_mul_folds(mod.n);
+    const slong F = _nmod_vec_dot_folds(mod.n);
     slong s;
 
     FLINT_ASSERT(r >= 1 && len >= 1 && ncols >= 1);
@@ -2384,7 +2384,7 @@ _nmod_mat_mul_rows_u32(uint32_t * C, slong Cstride,
     const uint32_t * a[4];
     slong s, i, g;
 
-    if (_nmod_mat_mul_folds(mod.n) == 0)    /* n > 2^31 */
+    if (_nmod_vec_dot_folds(mod.n) == 0)    /* n > 2^31 */
         return 0;
 
     if (m <= 0 || n <= 0)

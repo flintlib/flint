@@ -30,7 +30,7 @@ Shoup's method does not apply. Only `_nmod_vec_scalar_mul_nmod` has a
 
 `_nmod_vec_scalar_mul_nmod` handles $c = 0$, $c = 1$ and $c = n - 1$ by
 zeroing, copying and negating. Otherwise, with AVX-512, AVX2 or NEON and
-from `NMOD_VEC_SIMD_MIN_LEN` entries ([](nmod_vec/simd)), it uses the vector
+from `NMOD_VEC_SIMD_SCALAR_MIN_LEN(0, 0)` entries ([](nmod_vec/simd)), it uses the vector
 kernels of [](nmod_vec/simd#scalar) where one applies to the size of $n$.
 Otherwise:
 
@@ -41,9 +41,13 @@ Otherwise:
 
 `_nmod_vec_scalar_addmul_nmod` handles $c = 0$, $c = 1$ and $c = n - 1$
 with no operation, `_nmod_vec_add` and `_nmod_vec_sub`, then the vector
-kernels as above. Otherwise it uses
-`_shoup` from length `FLINT_MULMOD_SHOUP_THRESHOLD` on when $n$ has fewer
-than `FLINT_BITS` bits, and `_generic` in all other cases.
+kernels as above (from `NMOD_VEC_SIMD_SCALAR_MIN_LEN(1, 0)` entries).
+Otherwise it uses `_shoup` from length `FLINT_MULMOD_SHOUP_THRESHOLD` on
+when $n$ has fewer than `FLINT_BITS` bits, and `_generic` in all other
+cases, except that when FLINT is compiled with clang, odd $n$ of
+`FLINT_BITS` bits and length at least 16 use Montgomery's reduction as
+`_redc` does, then add (1.11-1.25x the generic loop with clang, 0.84-0.90x
+with GCC, Dec 2026).
 
 The threshold `FLINT_MULMOD_SHOUP_THRESHOLD` is set in `flint-mparam.h` for
 each target, for the precomputation chosen there; on some targets it is 0

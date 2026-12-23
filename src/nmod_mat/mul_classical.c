@@ -23,7 +23,23 @@ with op = 1, computes D = C + A*B
 with op = -1, computes D = C - A*B
 */
 
+/*
+    The basic code. In the _DOT2_HALF band it runs the one-word products of
+    _NMOD_VEC_DOT2_HALF, not the _DOT2 loop that NMOD_VEC_DOT runs there:
+    products of 16 x 16 matrices at 32 bits are 1.17-1.39x faster on Ice
+    Lake, Cascade Lake, Zen 4 and Meteor Lake (Dec 2026). Each loop nest is
+    a function of its own, not inlined: when both were compiled within
+    _nmod_mat_mul_classical_op, the products of 8 x 8 matrices in the
+    one-limb and split bands ran 0.87-0.97x as fast. On AArch64 the basic
+    code keeps the single inlined nest of NMOD_VEC_DOT: on Apple M4, the
+    one-word loop ran the products of 16 x 16 matrices at 32 bits 0.57x as
+    fast, and an out-of-line nest ran 0.93-0.96x as fast at some sizes.
+*/
+#if defined(__aarch64__)
 static inline void
+#else
+FLINT_STATIC_NOINLINE void
+#endif
 _nmod_mat_addmul_basic_op(nn_ptr D, slong Dstride, nn_srcptr C, slong Cstride, nn_srcptr A, slong Astride,
     nn_srcptr B, slong Bstride, slong m, slong k, slong n, int op, nmod_t mod, dot_params_t params)
 {
@@ -45,6 +61,31 @@ _nmod_mat_addmul_basic_op(nn_ptr D, slong Dstride, nn_srcptr C, slong Cstride, n
         }
     }
 }
+
+#if !defined(__aarch64__)
+FLINT_STATIC_NOINLINE void
+_nmod_mat_addmul_basic_half_op(nn_ptr D, slong Dstride, nn_srcptr C, slong Cstride, nn_srcptr A, slong Astride,
+    nn_srcptr B, slong Bstride, slong m, slong k, slong n, int op, nmod_t mod)
+{
+    slong i, j, l;
+    ulong c;
+
+    for (i = 0; i < m; i++)
+    {
+        for (j = 0; j < n; j++)
+        {
+            _NMOD_VEC_DOT2_HALF(c, l, k, A[i * Astride + l], B[l * Bstride + j], mod)
+
+            if (op == 1)
+                c = nmod_add(C[i * Cstride + j], c, mod);
+            else if (op == -1)
+                c = nmod_sub(C[i * Cstride + j], c, mod);
+
+            D[i * Dstride + j] = c;
+        }
+    }
+}
+#endif
 
 static inline void
 _nmod_mat_addmul_transpose_op(nn_ptr D, slong Dstride, nn_srcptr C, slong Cstride, nn_srcptr A, slong Astride,
@@ -244,6 +285,14 @@ _nmod_mat_mul_classical_op(nmod_mat_t D, const nmod_mat_t C,
         || (m < NMOD_MAT_MUL_TRANSPOSE_CUTOFF
             && !_nmod_mat_mul_classical_transpose_wanted(m, k, n, params, mod)))
     {
+#if !defined(__aarch64__)
+        if (params.method == _DOT2_HALF)
+            _nmod_mat_addmul_basic_half_op(D->entries, D->stride,
+                (op == 0) ? NULL : C->entries,
+                (op == 0) ? 0 : C->stride,
+                A->entries, A->stride, B->entries, B->stride, m, k, n, op, D->mod);
+        else
+#endif
         _nmod_mat_addmul_basic_op(D->entries, D->stride,
             (op == 0) ? NULL : C->entries,
             (op == 0) ? 0 : C->stride,

@@ -551,7 +551,7 @@ _reduce_lazy_simd(nn_ptr res, nn_srcptr vec, slong len, nmod_t mod)
     _nmod_vec_reduce_simd(res, vec, len, mod, 1);
 }
 
-# define _REDUCE_SIMD_APPLIES(len, mod) ((len) >= NMOD_VEC_SIMD_MIN_LEN \
+# define _REDUCE_SIMD_APPLIES(len, mod) ((len) >= NMOD_VEC_SIMD_REDUCE_MUL_MIN_LEN \
         && NMOD_BITS(mod) >= NMOD_VEC_SIMD_REDUCE_MIN_BITS)
 
 #endif

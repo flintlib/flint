@@ -22,9 +22,11 @@
     _nmod_vec_dot_split_limbs and _nmod_vec_dot_u64, forward / reversed / through
     row pointers), called directly on their whole range of moduli, entries
     at the maximum, and lengths beyond the internal chunks of the
-    accumulators; on machines where they are not available they fall back
-    to the scalar code and the test still runs. Also checks that
-    _nmod_vec_dot_params returns them where expected.
+    accumulators, and at every length from 0 (called directly, they run at
+    any length); on machines where they are not available they fall back
+    to the scalar code and the test still runs. Also checks the dispatch
+    through the functions of the bands, which choose them, and that
+    _nmod_vec_dot_params returns the band.
 */
 
 static ulong
@@ -61,7 +63,7 @@ TEST_FUNCTION_START(nmod_vec_dot_simd, state)
         nn_ptr x, y, store;
         nn_ptr * rows;
         dot_params_t params;
-        int u52, split;
+        int u52;
 
         switch (n_randint(state, 9))
         {
@@ -106,10 +108,6 @@ TEST_FUNCTION_START(nmod_vec_dot_simd, state)
         if (m < 2)
             m = 2;
         u52 = (m <= (UWORD(1) << 52));
-        /* whether _nmod_vec_dot_params selects split limbs (the functions
-           themselves are tested whenever they are compiled) */
-        split = NMOD_VEC_DOT_SPLIT_LIMBS_ENABLED
-                && m <= NMOD_VEC_DOT_SPLIT_LIMBS_MAX_N;
 
         switch (n_randint(state, 4))
         {
@@ -204,27 +202,18 @@ TEST_FUNCTION_START(nmod_vec_dot_simd, state)
                                    lparams.method, m, len);
         }
 
-        if ((m & (m - 1)) != 0 && _nmod_vec_dot_bound_limbs(len, mod) <= 2)
+        /* the parameters name the band only; the functions of the bands
+           choose the kernel */
+        if ((m & (m - 1)) != 0 && len >= 12 && m > (UWORD(1) << 32))
         {
-            dot_method_t exp = _DOT2;
-            if (NMOD_VEC_HAVE_DOT_U52 && u52 && len >= NMOD_VEC_DOT_U52_MIN_LEN)
-                exp = _DOT_U52;
-            else if (split && len >= NMOD_VEC_DOT_SPLIT_LIMBS_MIN_LEN)
-                exp = _DOT_SPLIT_LIMBS;
-            else if (NMOD_VEC_HAVE_DOT_U64 && !u52 && len >= NMOD_VEC_DOT_U64_MIN_LEN)
-                exp = _DOT_U64;
-            if (exp != _DOT2 && params.method != exp)
-                TEST_FUNCTION_FAIL("params: expected %d, got %d: "
-                                   "m = %wu, len = %wd\n", exp, params.method, m, len);
-        }
-        else if ((m & (m - 1)) != 0)
-        {
-            dot_method_t exp = _DOT3;
-            if (split && len >= NMOD_VEC_DOT_SPLIT_LIMBS_MIN_LEN)
-                exp = _DOT3_SPLIT_LIMBS;
-            else if (NMOD_VEC_HAVE_DOT_U64 && len >= NMOD_VEC_DOT3_U64_MIN_LEN)
-                exp = _DOT3_U64;
-            if (exp != _DOT3 && params.method != exp)
+            dot_method_t exp;
+            if (_nmod_vec_dot_bound_limbs(len, mod) <= 2)
+                exp = _DOT2;
+            else if (m <= _NMOD_VEC_DOT3_ACC_BOUND)
+                exp = _DOT3_ACC;
+            else
+                exp = _DOT3;
+            if (params.method != exp)
                 TEST_FUNCTION_FAIL("params: expected %d, got %d: "
                                    "m = %wu, len = %wd\n", exp, params.method, m, len);
         }

@@ -9,14 +9,37 @@ $n$, and so do their lazy variants ([](#lazy)). The
 instruction set is the one FLINT is compiled for (for instance
 `-march=native`, which `configure` sets by default): there is no run-time
 detection, and `FLINT_MACHINE_VECTORS_FORCE_GENERIC` or
-`FLINT_MACHINE_VECTORS_STRICT_C` turn the kernels off. Below
-`NMOD_VEC_SIMD_MIN_LEN` entries the scalar code runs: 8, or with the 512-bit
-kernels `FLINT_NMOD_VEC_AVX512_MIN_LEN` of `flint-mparam.h`, which is 16 on
-Intel processors. Inside FLINT functions, where the length varies from call
-to call, the kernels lost on vectors of fewer than 8 entries. On Intel, a
-512-bit load of entries written just before by narrow stores waits for these
-stores, which cannot forward their data to it: 8 to 15 such entries ran at
-0.60-0.95x (Ice Lake, Cascade Lake, Nov 2026), and Zen 4 has no such loss.
+`FLINT_MACHINE_VECTORS_STRICT_C` turn the kernels off.
+
+Below a minimal length, the scalar code runs. For `_nmod_vec_reduce` and
+`_nmod_vec_mul`, it is `NMOD_VEC_SIMD_REDUCE_MUL_MIN_LEN`: 8, or with the
+512-bit kernels `FLINT_NMOD_VEC_AVX512_MIN_LEN` of `flint-mparam.h`, hence
+16 on Intel processors and 8 on Zen 4. These kernels win from 2 to 5
+entries in steady state. On Intel, a 512-bit load of entries written just
+before by narrow stores waits for these stores, which cannot forward their
+data to it, and then the kernels win only from 10 to 13 entries (7 on Zen
+4). At 12 entries on Intel they took 0.39-0.71 of the scalar code's time
+in steady state and 0.79-1.04 after narrow stores (Ice Lake, Cascade Lake,
+Dec 2026); from 12 entries, `_nmod_poly_mul_classical` at 8 terms, which
+reduces 15 entries just written, took 1.14-1.19x longer. FLINT functions
+that call these vector functions keep an inline loop below
+`NMOD_VEC_SIMD_MIN_LEN`: 8, or `FLINT_NMOD_VEC_AVX512_MIN_LEN` (16 on
+Intel) with the 512-bit kernels. For the products by a scalar, it is
+`NMOD_VEC_SIMD_SCALAR_MIN_LEN(add, lazy)`: with the 512-bit kernels, half
+of `FLINT_NMOD_VEC_AVX512_MIN_LEN` (8 on Intel, 4 on Zen 4); else 4,
+except 8 for `_nmod_vec_scalar_addmul_nmod` with AVX2, which lost from 4
+(0.75-1.10x), and for both `scalar_addmul` on NEON, which tied or lost at
+4 to 7 entries (0.85-1.01x on Apple M4). At 4 to 7 entries, with AVX-512,
+`_nmod_vec_scalar_mul_nmod` took the scalar code's time divided by
+1.04-1.80 and the lazy `scalar_addmul` by up to 3.3 (Ice Lake, Cascade
+Lake, Zen 4); with AVX2 0.94-1.35x for `scalar_mul` (Meteor Lake); on NEON
+1.06-1.45x for `scalar_mul` and its lazy variant (Apple M4). Dec 2026,
+with buffers off 64-byte boundaries. But on Intel the masked stores of 4
+to 7 entries do not forward to the loads that follow either, and the
+callers that read the output right away lost there: `inv_series` at 8
+terms 0.84-0.90x, `div_series` at 4-8 terms 0.83-0.95x, `make_monic` at
+4-7 entries 0.81-0.89x on Cascade Lake (Dec 2026). On Zen 4 the
+same callers lost only 0.92-0.95x against gains up to 2x.
 
 With AVX-512, the last entries are handled by one masked vector rather
 than a scalar tail. From 128 entries, when the output is not aligned to 64
@@ -175,7 +198,9 @@ more.
 
 | $\nu$ | AVX-512 | AVX2 | NEON |
 |---|---|---|---|
-| 2 to 32 | shoup32 | shoup32 | shoup32 |
+| 2 to 30 | shoup32 | shoup32 | shoup32, from 16 entries sqdmulh |
+| 31 | shoup32 | shoup32 | shoup32, from 16 entries sqdmulh (not the lazy `scalar_addmul`) |
+| 32 | shoup32 | shoup32 | shoup32 |
 | 33 to 50 | shoup52 (with AVX512-IFMA), else fp50 | fp50 | fp50 (`scalar_mul` only) |
 | 51 | shoup52 (with AVX512-IFMA), else shoup64lazy | scalar code | scalar code |
 | 52 to 62 | shoup64lazy | scalar code | scalar code |
@@ -193,6 +218,21 @@ word of $x \hat c$ is computed from three 32-bit products and may be up to
 2 too small, so $xc - qn < 4n$, below $2^{64}$ for $\nu \le 62$, and the
 kernel corrects by $2n$, then by $n$; in shoup64, for $\nu = 63$, it is
 exact.
+
+The sqdmulh kernel of NEON works in radix $2^{31}$ on four 32-bit lanes,
+for $n < 2^{31}$: with $c' = \lfloor \hat c / 2^{33} \rfloor
+= \lfloor c 2^{31}/n \rfloor < 2^{31}$, the instruction SQDMULH (signed
+saturating doubling multiply, high half) gives
+$\lfloor 2 x c' / 2^{32} \rfloor = \lfloor x c' / 2^{31} \rfloor$, without
+saturation since $x, c' < 2^{31}$, and $xc - qn < 2n < 2^{32}$ is computed
+modulo $2^{32}$, then corrected by a minimum with $xc - qn - n$. The lazy
+`scalar_addmul` adds entries below $2n$ to a product below $2n$, which
+requires $4n \le 2^{32}$, hence $\nu \le 30$. The entries are packed to 32
+bits on load and widened on store. On Apple M4, from 16 entries, the
+shortest length timed, it was 1.02-1.37x faster than shoup32 at 16 entries
+and 1.06-1.83x from 24, at 20 to 31 bits, and 1.48-1.78x for `scalar_mul`
+and `scalar_addmul` from 256 entries (Dec 2026, buffers off 64-byte
+boundaries).
 
 The fp50 kernels are the doubles of [](#mul), with $c$ in place of the second
 entry; on AVX-512 without IFMA, they were faster than shoup64lazy at 33 to 50
@@ -231,7 +271,7 @@ $2^{53}$, so it is exact), one addition fewer than adding $n$ first; NEON
 converts with one instruction and adds $n$.
 
 The lazy functions run the exact code, whose outputs are reduced, for
-vectors of fewer than `NMOD_VEC_SIMD_MIN_LEN` entries, without SIMD, for $n =
+vectors shorter than the minimal lengths above, without SIMD, for $n =
 1$, and in the following cases:
 
 | Function | AVX-512 | AVX2 | NEON |
