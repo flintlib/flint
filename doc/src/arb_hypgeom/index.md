@@ -79,6 +79,7 @@ examples.
 void arb_hypgeom_rising_ui_forward(arb_t res, const arb_t x, ulong n, slong prec)
 void arb_hypgeom_rising_ui_bs(arb_t res, const arb_t x, ulong n, slong prec)
 void arb_hypgeom_rising_ui_rs(arb_t res, const arb_t x, ulong n, ulong m, slong prec)
+void arb_hypgeom_rising_ui_bsgs(arb_t res, const arb_t x, ulong n, slong prec)
 void arb_hypgeom_rising_ui_rec(arb_t res, const arb_t x, ulong n, slong prec)
 void arb_hypgeom_rising_ui(arb_t res, const arb_t x, ulong n, slong prec)
 void arb_hypgeom_rising(arb_t res, const arb_t x, const arb_t n, slong prec)
@@ -107,18 +108,28 @@ The variants differ in the algorithm; see
   [@Smi2001; @Joh2014b]. The tuning parameter $m$ can be given as 0 to
   choose it automatically (for large $n$, $m = \min(\sqrt n, 8 + 0.2
   \max(0, \mathit{prec} - 4096)^{0.4}, 60)$).
-- `arb_hypgeom_rising_ui_rec` chooses between the three by $n$,
-  `prec` and the bit length of $x$: the forward recurrence for small
-  $n$ (up to 20 below 512 bits, up to $\min(80, 6000/\mathit{prec})$
-  otherwise), binary splitting for $n \ge 20$ if $x$ has fewer than
-  $\mathit{prec}/8$ bits, and rectangular splitting otherwise. It
-  never calls the gamma function, which is why the gamma function
-  itself uses it for argument reduction.
+- `arb_hypgeom_rising_ui_bsgs` uses a baby-step giant-step algorithm
+  with exact giant steps, at the cost of about $\sqrt n$ full
+  multiplications. The working precision is raised to compensate for
+  the cancellation in the algorithm, so that the result is as accurate
+  as that of a numerically stable product. If the midpoint of $x$ is
+  much larger than $n$, it falls back to rectangular splitting.
+- `arb_hypgeom_rising_ui_rec` chooses between these by $n$, `prec` and
+  the bit length of $x$: the forward recurrence for small $n$ (up to 20
+  below 512 bits, up to $\min(80, 6000/\mathit{prec})$ otherwise),
+  binary splitting for $n \ge 20$ if $x$ has fewer than
+  $\mathit{prec}/8$ bits, the baby-step giant-step algorithm if $n \ge
+  5000$ and $\mathit{prec} \ge 5000$, and rectangular splitting
+  otherwise. It never calls the gamma
+  function, which is why the gamma function itself uses it for
+  argument reduction.
 - `arb_hypgeom_rising_ui` uses `arb_hypgeom_rising_ui_rec` if $n <
-  \max(\mathit{prec}, 100)$, and computes $\Gamma(x+n) \cdot
-  (1/\Gamma(x))$ otherwise. `arb_hypgeom_rising` does the same for an
-  exact nonnegative integer $n$ in that range and uses the gamma
-  function otherwise.
+  \max(\mathit{prec}, 100)$, or if $\mathit{prec} \ge 40000$, $|x| <
+  \mathit{prec}/4$ and $n < c \cdot \mathit{prec}$ with $c =
+  \min(\mathit{prec}/20000, 4)$, and computes $\Gamma(x+n) \cdot
+  (1/\Gamma(x))$ otherwise. `arb_hypgeom_rising` uses
+  `arb_hypgeom_rising_ui_rec` for an exact nonnegative integer $n <
+  \max(\mathit{prec}, 100)$ and the gamma function otherwise.
 
 These are the functions behind `arb_rising_ui` and `arb_rising` of
 [`arb`](arb).
@@ -129,6 +140,7 @@ These are the functions behind `arb_rising_ui` and `arb_rising` of
 void arb_hypgeom_rising_ui_jet_powsum(arb_ptr res, const arb_t x, ulong n, slong len, slong prec)
 void arb_hypgeom_rising_ui_jet_bs(arb_ptr res, const arb_t x, ulong n, slong len, slong prec)
 void arb_hypgeom_rising_ui_jet_rs(arb_ptr res, const arb_t x, ulong n, ulong m, slong len, slong prec)
+void arb_hypgeom_rising_ui_jet_bsgs(arb_ptr res, const arb_t x, ulong n, slong len, slong prec)
 void arb_hypgeom_rising_ui_jet(arb_ptr res, const arb_t x, ulong n, slong len, slong prec)
 
 Sets the vector `res` of length `len` to the coefficients of the
@@ -143,13 +155,14 @@ the coefficients as integer linear combinations of them;
 `arb_hypgeom_rising_ui_jet_bs` uses binary splitting of the product of
 the linear polynomials $x + k + t$; `arb_hypgeom_rising_ui_jet_rs` uses
 rectangular splitting with block size $m$ (0 chooses it), multiplying
-the block polynomials as truncated power series.
-`arb_hypgeom_rising_ui_jet` chooses: `len` = 1 is
+the block polynomials as truncated power series;
+`arb_hypgeom_rising_ui_jet_bsgs` applies the baby-step giant-step
+algorithm of `arb_hypgeom_rising_ui_bsgs` to the Taylor coefficients
+of the giant steps. `arb_hypgeom_rising_ui_jet` chooses: `len` = 1 is
 `arb_hypgeom_rising_ui_rec`, $n \le 7$ uses the power sums, and
 otherwise the choice depends on $n$, `len`, `prec` and the bit length
-of $x$ (binary splitting for $\mathit{len} \ge 64$, or for $n \ge 32$
-and $x$ with fewer than $\mathit{prec}/1024$ bits). The output must not
-overlap $x$.
+of $x$ (see [](algorithms/special-functions/gamma#rising)). The output
+must not overlap $x$.
 :::
 :::
 
@@ -165,16 +178,22 @@ indeterminate if $x$ contains a pole $0, -1, -2, \ldots$.
 
 ::: details
 `arb_hypgeom_gamma` passes exact arguments that are multiples of $1/4$
-(and above 1000 bits, of $2^{-\mathit{prec}/50}$) to
-`arb_hypgeom_gamma_fmpq`; otherwise it uses the tabulated Taylor
-series of `arb_hypgeom_gamma_taylor` if $|x|$ and `prec` are small
-enough, and the Stirling series of `arb_hypgeom_gamma_stirling`
+(and at high precision, exact arguments with few fractional bits) to
+`arb_hypgeom_gamma_fmpq`; otherwise it uses the tabulated Taylor series
+of `arb_hypgeom_gamma_taylor` if $|x|$ and `prec` are small enough, the
+baby-step giant-step algorithm of `arb_hypgeom_gamma_bsgs` at high
+precision for $|x|$ small compared to the precision, the baby-step
+giant-step summation of the saddle-point series of
+`arb_hypgeom_gamma_saddle_bgs` at extremely high precision for very
+large $x$, and the Stirling series of `arb_hypgeom_gamma_stirling`
 otherwise. `arb_hypgeom_gamma_fmpq` computes $\Gamma(n)$ as an exact
 factorial for moderate integers, reduces arguments with denominator 2,
 3, 4 or 6 to the constants $\sqrt\pi$, $\Gamma(1/3)$ and $\Gamma(1/4)$,
 uses a hypergeometric series summed by binary splitting at very high
-precision for other denominators, and otherwise the Taylor or Stirling
-series. The selection is described in [](arb_hypgeom/gamma).
+precision for other denominators, the saddle-point series of
+`arb_hypgeom_gamma_fmpq_saddle` for large $x$ at high precision, and
+otherwise the Taylor or Stirling series. The selection is described in
+[](arb_hypgeom/gamma).
 `arb_gamma`, `arb_gamma_fmpq` and `arb_gamma_fmpz` of [`arb`](arb) call
 these functions.
 :::
@@ -187,26 +206,174 @@ Sets `res` to the reciprocal gamma function $1/\Gamma(x)$, which is
 entire and zero at the nonpositive integers.
 
 ::: details
-Uses the same methods as `arb_hypgeom_gamma`, applied to the
-reciprocal, so that $x$ may contain a pole of $\Gamma$. This is the
+Uses the same methods as `arb_hypgeom_gamma` (including the
+baby-step giant-step algorithm), applied to the reciprocal, so that
+$x$ may contain a pole of $\Gamma$. This is the
 function behind `arb_rgamma`.
 :::
 :::
 
 ::: function
 void arb_hypgeom_lgamma(arb_t res, const arb_t x, slong prec)
+void arb_hypgeom_lgamma_fmpq(arb_t res, const fmpq_t x, slong prec)
 
 Sets `res` to $\log \Gamma(x)$ for $x > 0$. The result is indeterminate
 unless $x$ is positive; `acb_hypgeom_lgamma` computes the log-gamma
 function of negative and complex arguments.
 
 ::: details
-Computes $\log \Gamma(x)$ directly from the Stirling series, with
-argument reduction by the logarithm of a rising factorial, so that
-huge $x$ cause no overflow; exact rational arguments and arguments for
-which the Taylor series applies go through the gamma function followed
-by a logarithm. This is the function behind `arb_lgamma`.
+`arb_hypgeom_lgamma` passes the same exact arguments as
+`arb_hypgeom_gamma` to `arb_hypgeom_lgamma_fmpq`, uses the Taylor
+series of the gamma function followed by a logarithm where it applies,
+the baby-step giant-step algorithms where `arb_hypgeom_gamma` would use
+them (with the logarithms of the pieces), and otherwise computes
+$\log \Gamma(x)$ directly from the Stirling series, with argument
+reduction by the logarithm of a rising factorial, so that huge $x$
+cause no overflow. `arb_hypgeom_lgamma_fmpq` uses the saddle-point
+series for large $x$ at high precision. Near the zeros at $x = 1$ and
+$x = 2$, both functions raise the internal precision by about
+$\log_2(1/|x - c|)$ bits (at most $\mathit{prec}$), so that the error is
+relative unless $x$ is within about $2^{-\mathit{prec}}$ of $c$. See
+[](arb_hypgeom/gamma) and [](algorithms/special-functions/gamma#saddle).
+This is the function behind `arb_lgamma`.
 :::
+:::
+
+::: function
+void arb_hypgeom_lgamma_jet(arb_ptr res, const arb_t x, slong j0, slong len, slong prec)
+
+Sets the vector `res` of length `len` to the Taylor coefficients
+$[\varepsilon^j] \log\Gamma(x + \varepsilon)$ for $j = j_0, \ldots,
+j_0 + \mathit{len} - 1$, that is $\log\Gamma(x)$ for $j = 0$ and
+$\psi^{(j-1)}(x)/j!$ for $j \ge 1$. Coefficients with $j \ge 1$ are
+real for all real $x$ except the poles; the coefficient $j = 0$ is
+indeterminate unless $x > 0$. Requires $j_0 \ge 0$.
+
+::: details
+The constant term is computed by `arb_hypgeom_lgamma`. The other
+coefficients come from the Stirling series for the derivatives of
+$\log\Gamma$, with argument reduction by the logarithm of a rising
+factorial jet and the reflection formula below $-5$ (see
+[](algorithms/special-functions/gamma#stirling-derivatives)). Exact $x$
+of moderate height at high precision go to
+`arb_hypgeom_lgamma_fmpq_jet` where that is faster. The power series
+gamma functions of `arb_poly` use this function for short series.
+Inexact $x$ whose radius is not small compared to both the distance to
+the nearest pole and $2^{-\mathit{prec}}$ times it is evaluated at the
+midpoint with a bound for the propagated error, or by monotonicity for
+wide balls (see [](algorithms/special-functions/gamma#inexact)).
+:::
+:::
+
+::: function
+void arb_hypgeom_polygamma_ui(arb_t res, ulong m, const arb_t x, slong prec)
+
+Sets `res` to the polygamma function $\psi^{(m)}(x)$, the $m$-th
+derivative of the digamma function, for real $x$.
+
+::: details
+Computed as $(m+1)!$ times a single coefficient of
+`arb_hypgeom_lgamma_jet`, so that the cost does not grow much with
+$m$. Exact arguments of moderate height go to
+`arb_hypgeom_polygamma_fmpq_ui`. `acb_polygamma` uses this function for
+real $z$ and integer $0 \le s \le \max(5, \mathit{prec}/16)$. Inexact
+$x$ are handled as in `arb_hypgeom_lgamma_jet`.
+:::
+:::
+
+::: function
+void arb_hypgeom_polygamma_fmpq_ui(arb_t res, ulong m, const fmpq_t x, slong prec)
+
+Sets `res` to the polygamma function $\psi^{(m)}(x)$ of a rational
+number $x$.
+
+::: details
+For $1 \le m < \mathit{prec}$ at high precision (from about 7000 bits
+for $m = 1$ and $x$ of small height, more for larger $m$ and larger
+heights), this sums the factorial series $\psi(z) - \psi(z -
+\varepsilon) = \sum_{n \ge 1} (\varepsilon)_n / (n \, (z)_n)$ by binary
+splitting after shifting $x$ to $z \ge 0.7\,\mathit{prec}$ (see
+[](algorithms/special-functions/gamma#polygamma-rational)). Otherwise
+it calls `arb_hypgeom_polygamma_ui`.
+:::
+:::
+
+::: function
+void arb_hypgeom_lgamma_fmpq_jet(arb_ptr res, const fmpq_t x, slong j0, slong len, slong prec)
+
+Sets the vector `res` of length `len` to the Taylor coefficients
+$[\varepsilon^j] \log\Gamma(x + \varepsilon)$ for $j = j_0, \ldots,
+j_0 + \mathit{len} - 1$ at a rational number $x$, as
+`arb_hypgeom_lgamma_jet`.
+
+::: details
+Where it is faster (above about 6000 bits for small height), the
+coefficients $j \ge 2$ come from one factorial series as in
+`arb_hypgeom_polygamma_fmpq_ui`, $j = 1$ from `arb_hypgeom_digamma_fmpq`
+and $j = 0$ from `arb_hypgeom_lgamma_fmpq`. Otherwise
+`arb_hypgeom_lgamma_jet` is used, except for the coefficients $j \le 1$
+at denominators 1, 2, 3, 4 and 6, which use the rational special cases.
+:::
+:::
+
+::: function
+void arb_hypgeom_digamma_fmpq(arb_t res, const fmpq_t x, slong prec)
+
+Sets `res` to the digamma function $\psi(x)$ of a rational number $x$.
+
+::: details
+Integers use harmonic numbers, and small denominators (up to between 12
+and 60 depending on the precision) use Gauss's digamma theorem, which
+needs about $q/2$ logarithms of algebraic numbers for denominator $q$.
+At high precision, other $x$ of moderate size use the factorial series
+with a parameter difference, and large positive $x$ the jet of the
+saddle-point series of `arb_hypgeom_gamma_fmpq`; otherwise the Stirling
+series is used. See
+[](algorithms/special-functions/gamma#polygamma-rational).
+`arb_digamma` uses this function for exact dyadic arguments.
+:::
+:::
+
+::: function
+void arb_hypgeom_gamma_bsgs(arb_t res, const arb_t x, slong prec)
+
+Sets `res` to $\Gamma(x)$ computed by the baby-step giant-step
+evaluation of the incomplete gamma split of
+[](algorithms/special-functions/gamma#bsgs), for $|x| < 2^{24}$; falls
+back to `arb_hypgeom_gamma` for larger, non-finite or too imprecise $x$
+(radius above $2^{-3-b}$ with $b$ the bit length of the shift $|x|$).
+The cost is $O(\sqrt{p}\, M(p))$ up to logarithmic factors at precision
+$p$, and no Bernoulli numbers are needed. `arb_hypgeom_gamma`,
+`arb_hypgeom_rgamma` and `arb_hypgeom_lgamma` use the algorithm
+automatically at high precision; this function is provided for direct
+use and profiling.
+:::
+
+::: function
+int arb_hypgeom_gamma_saddle_bgs(arb_t res, const arb_t x, slong prec)
+
+Sets `res` to $\Gamma(x)$ for a real $x \ge 2$ by the saddle-point
+series of [](algorithms/special-functions/gamma#saddle) summed by
+baby-step giant-step in the value domain, and returns 1, or returns 0
+without changing `res` if the truncation bound does not hold at this
+precision (roughly, unless $x \ge 12\,\mathit{prec}$) or the radius of
+$x$ exceeds $1/4$. Unlike `arb_hypgeom_gamma_fmpq_saddle`, the cost
+does not depend on the bit size of $x$. `arb_hypgeom_gamma` uses it
+only at extremely high precision; this function is provided for direct
+use and profiling.
+:::
+
+::: function
+int arb_hypgeom_gamma_fmpq_saddle(arb_t res, const fmpq_t x, slong prec)
+
+Sets `res` to $\Gamma(x)$ for a rational $x > 0$ by the saddle-point
+series of [](algorithms/special-functions/gamma#saddle), computed by
+binary splitting, and returns 1, or returns 0 without changing `res` if
+the truncation bound does not hold at this precision (roughly, unless
+$x \ge 12\,\mathit{prec}$). The cost grows linearly with the bit size
+of the numerator of $x$. `arb_hypgeom_gamma_fmpq` uses it automatically
+where it is faster; this function is provided for direct use and
+profiling.
 :::
 
 ::: function

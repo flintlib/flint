@@ -40,6 +40,8 @@ arb_hypgeom_rising_ui_rec(arb_t res, const arb_t x, ulong n, slong prec)
     {
         if (n >= 20 && arb_bits(x) < prec / 8)
             arb_hypgeom_rising_ui_bs(res, x, n, prec);
+        else if (n >= 5000 && prec >= 5000)
+            arb_hypgeom_rising_ui_bsgs(res, x, n, prec);
         else
             arb_hypgeom_rising_ui_rs(res, x, n, 0, prec);
     }

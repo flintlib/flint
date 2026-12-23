@@ -84,7 +84,8 @@ TEST_FUNCTION_START(nmod_mpoly_divides, state)
             }
         }
 
-        flint_set_num_threads(n_randint(state, max_threads) + 1);
+        if (i % 8 == 0)
+            flint_set_num_threads(n_randint(state, max_threads) + 1);
 
         nmod_mpoly_clear(f, ctx);
         nmod_mpoly_clear(g, ctx);
@@ -141,7 +142,8 @@ TEST_FUNCTION_START(nmod_mpoly_divides, state)
             nmod_mpoly_randtest_bounds(h, state, len, exp_bound, ctx);
             nmod_mpoly_randtest_bounds(k, state, len, exp_bound, ctx);
 
-            flint_set_num_threads(n_randint(state, max_threads) + 1);
+            if (j == 0)
+                flint_set_num_threads(n_randint(state, max_threads) + 1);
 
             nmod_mpoly_mul(h, f, g, ctx);
             nmod_mpoly_assert_canonical(h, ctx);
@@ -308,7 +310,8 @@ TEST_FUNCTION_START(nmod_mpoly_divides, state)
             nmod_mpoly_randtest_bounds(h, state, len, exp_bound, ctx);
             nmod_mpoly_randtest_bounds(k, state, len, exp_bound, ctx);
 
-            flint_set_num_threads(n_randint(state, max_threads) + 1);
+            if (j == 0)
+                flint_set_num_threads(n_randint(state, max_threads) + 1);
 
             nmod_mpoly_set(h, f, ctx);
             nmod_mpoly_mul(h, h, g, ctx);

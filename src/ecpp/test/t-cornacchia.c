@@ -42,7 +42,8 @@ TEST_FUNCTION_START(ecpp_cornacchia, state)
             if (fmpz_fdiv_ui(N, 4) != 0)
                 continue;
             fmpz_fdiv_q_2exp(N, N, 2);
-            if (fmpz_cmp_ui(N, (ulong) (-D)) > 0 && fmpz_is_prime(N))
+            /* (a probable prime: proving primality cost the most) */
+            if (fmpz_cmp_ui(N, (ulong) (-D)) > 0 && fmpz_is_probabprime(N))
                 break;
         }
 

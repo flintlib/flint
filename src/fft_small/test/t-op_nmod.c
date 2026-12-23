@@ -60,7 +60,8 @@ TEST_FUNCTION_START(fft_small_op_nmod, state)
         fft_small_op_t A, B, Z, T;
         ulong *a, *b, *z, *ref, *t, *ta;
 
-        flint_set_num_threads(1 + n_randint(state, 8));
+        if (iter % 8 == 0)
+            flint_set_num_threads(1 + n_randint(state, 8));
 
         nmod_init(&mod, n_randbits(state, modbits));
 
@@ -231,7 +232,8 @@ TEST_FUNCTION_START(fft_small_op_nmod, state)
         fft_small_op_t X, B;
         ulong *b, *br, *v, *z, *ref;
 
-        flint_set_num_threads(1 + n_randint(state, 8));
+        if (iter % 8 == 0)
+            flint_set_num_threads(1 + n_randint(state, 8));
 
         nmod_init(&mod, n_randbits(state, 2 + n_randint(state, 49)));
 

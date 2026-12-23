@@ -670,24 +670,38 @@ These constructors are used by the test suite to run generic algorithms
 over many rings.
 
 ::: function
+void gr_ctx_init_random_flags(gr_ctx_t ctx, flint_rand_t state, int flags)
+
+Initialise `ctx` to a random ring. The rings are drawn from the built-in
+base rings ($\Z$, $\mathbb{Q}$, $\Z[i]$, $\Z/n\Z$ in its various
+representations, finite fields, number fields, balls) and from rings built
+over some of them (polynomials, multivariate polynomials, rational
+functions, series, vectors, matrices and debug wrappers). The base rings of
+the composite rings are kept in static storage, so only `ctx` is cleared by
+the caller. The `flags` are a combination of the following:
+
+* `GR_RANDOM_COMMUTATIVE_RING`: only commutative rings.
+* `GR_RANDOM_FIELD`: only fields.
+* `GR_RANDOM_CA`: also draw the Calcium fields (exact real and complex
+  numbers and algebraic numbers). They are left out by default since many
+  generic algorithms are very slow over them, so a test should opt in where
+  exact fields with undecidable equality are of interest.
+:::
+
+::: function
 void gr_ctx_init_random(gr_ctx_t ctx, flint_rand_t state)
 void gr_ctx_init_random_commutative_ring(gr_ctx_t ctx, flint_rand_t state)
 void gr_ctx_init_random_field(gr_ctx_t ctx, flint_rand_t state)
+
+Initialise `ctx` to a random ring, commutative ring or field, as
+`gr_ctx_init_random_flags` with flags 0, `GR_RANDOM_COMMUTATIVE_RING`
+and `GR_RANDOM_FIELD` respectively (so never a Calcium field).
+:::
+
+::: function
 void gr_ctx_init_random_finite_field(gr_ctx_t ctx, flint_rand_t state)
 
-Initialise `ctx` to a random ring, commutative ring, field or finite
-field. The rings are drawn from the built-in base rings ($\Z$, $\mathbb{Q}$,
-$\Z[i]$, $\Z/n\Z$ in its various representations, finite fields, number
-fields, balls, Calcium fields) and from rings built over some of them
-(polynomials, multivariate polynomials, series, vectors, matrices and
-debug wrappers). The base rings of the composite rings are kept in
-static storage, so only `ctx` is cleared by the caller.
-
-::: details
-Currently `gr_ctx_init_random` returns, with probability 1/2, the ring of
-power series of precision 1 over the zero ring $\Z/1\Z$, and only
-otherwise draws from the list above.
-:::
+Initialise `ctx` to a random finite field.
 :::
 
 ::: function

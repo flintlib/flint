@@ -13,8 +13,6 @@
 #include "gr_mat.h"
 #include "gr_poly.h"
 
-FLINT_DLL extern gr_static_method_table _ca_methods;
-
 TEST_FUNCTION_START(gr_mat_scalar, state)
 {
     slong iter;
@@ -32,20 +30,9 @@ TEST_FUNCTION_START(gr_mat_scalar, state)
         m = n_randint(state, 4);
         n = n_randint(state, 4);
 
-        /* Hack: avoid because slow */
         gr_ctx_init_random(ctx, state);
-        while (ctx->methods == _ca_methods)
-        {
-            gr_ctx_clear(ctx);
-            gr_ctx_init_random(ctx, state);
-        }
 
         gr_ctx_init_random(ctx_other, state);
-        while (ctx->methods == _ca_methods)
-        {
-            gr_ctx_clear(ctx_other);
-            gr_ctx_init_random(ctx_other, state);
-        }
 
         gr_mat_init(A, m, n, ctx);
         gr_mat_init(Cmn, m, n, ctx);

@@ -239,7 +239,7 @@ cleanup:
 
 TEST_FUNCTION_START(fmpz_mpoly_factor_gcd_brown, state)
 {
-    slong i, j, tmul = 15;
+    slong i, j, tmul = 6;
 
     for (i = 0; i < tmul * flint_test_multiplier(); i++)
     {

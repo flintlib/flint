@@ -20,12 +20,14 @@ TEST_FUNCTION_START(fmpz_mpoly_mul, state)
     tmul = 2;
 #endif
 
-    /* check fixed cases */
-    for (i = 0; i < 1 + tmul; i++)
+    /* check fixed cases, once for each number of threads */
+    for (i = 0; i < FLINT_MIN(max_threads, 1 + tmul); i++)
     {
         fmpz_mpoly_ctx_t ctx;
         fmpz_mpoly_t f, g, h, k;
         const char * vars[] = {"x", "y", "z", "t"};
+
+        flint_set_num_threads(i + 1);
 
         fmpz_mpoly_ctx_init(ctx, 4, ORD_DEGLEX);
         fmpz_mpoly_init(f, ctx);
@@ -77,8 +79,6 @@ TEST_FUNCTION_START(fmpz_mpoly_mul, state)
         fmpz_mpoly_clear(h, ctx);
         fmpz_mpoly_clear(k, ctx);
         fmpz_mpoly_ctx_clear(ctx);
-
-        flint_set_num_threads(n_randint(state, max_threads) + 1);
     }
 
     /* Check f*(g + h) = f*g + f*h */
@@ -148,9 +148,10 @@ TEST_FUNCTION_START(fmpz_mpoly_mul, state)
         fmpz_mpoly_ctx_clear(ctx);
     }
 
-    /* Check aliasing first argument */
+    /* Check aliasing of the first, the second or both arguments */
     for (i = 0; i < tmul * flint_test_multiplier(); i++)
     {
+        int alias;
         fmpz_mpoly_ctx_t ctx;
         fmpz_mpoly_t f, g, h;
         slong len, len1, len2, n;
@@ -190,79 +191,32 @@ TEST_FUNCTION_START(fmpz_mpoly_mul, state)
 
             flint_set_num_threads(n_randint(state, max_threads) + 1);
 
+            alias = n_randint(state, 3);
+            if (alias == 2)
+                fmpz_mpoly_set(g, f, ctx);
+
             fmpz_mpoly_mul(h, f, g, ctx);
             fmpz_mpoly_assert_canonical(h, ctx);
             flint_set_num_threads(n_randint(state, max_threads) + 1);
-            fmpz_mpoly_mul(f, f, g, ctx);
+            if (alias == 0)
+            {
+                fmpz_mpoly_mul(f, f, g, ctx);
+            }
+            else if (alias == 1)
+            {
+                fmpz_mpoly_mul(g, f, g, ctx);
+                fmpz_mpoly_swap(f, g, ctx);
+            }
+            else
+            {
+                fmpz_mpoly_mul(f, f, f, ctx);
+            }
             fmpz_mpoly_assert_canonical(f, ctx);
             result = fmpz_mpoly_equal(h, f, ctx);
             if (!result)
             {
                 printf("FAIL\n");
-                flint_printf("Check aliasing first arg\ni = %wd, j = %wd\n", i ,j);
-                fflush(stdout);
-                flint_abort();
-            }
-        }
-
-        fmpz_mpoly_clear(f, ctx);
-        fmpz_mpoly_clear(g, ctx);
-        fmpz_mpoly_clear(h, ctx);
-        fmpz_mpoly_ctx_clear(ctx);
-    }
-
-    /* Check aliasing second argument */
-    for (i = 0; i < tmul * flint_test_multiplier(); i++)
-    {
-        fmpz_mpoly_ctx_t ctx;
-        fmpz_mpoly_t f, g, h;
-        slong len, len1, len2, n;
-        flint_bitcnt_t coeff_bits, exp_bound, exp_bound1, exp_bound2;
-
-        fmpz_mpoly_ctx_init_rand(ctx, state, 4);
-        n = FLINT_MAX(WORD(1), ctx->minfo->nvars);
-
-        fmpz_mpoly_init(f, ctx);
-        fmpz_mpoly_init(g, ctx);
-        fmpz_mpoly_init(h, ctx);
-
-        exp_bound = 3 + n_randint(state, 1 + 100/n/n);
-        exp_bound1 = 3 + n_randint(state, 1 + 100/n/n);
-        exp_bound2 = 3 + n_randint(state, 1 + 100/n/n);
-
-        len = exp_bound + 1;
-        len1 = exp_bound1 + 1;
-        len2 = exp_bound2 + 1;
-        for (j = n_randint(state, n) + 2; j >= 0; j--)
-        {
-            len *= exp_bound + 1;
-            len1 *= exp_bound1 + 1;
-            len2 *= exp_bound2 + 1;
-            len = FLINT_MIN(len, WORD(1000));
-            len1 = FLINT_MIN(len, WORD(1000));
-            len2 = FLINT_MIN(len, WORD(1000));
-        }
-
-        coeff_bits = n_randint(state, 200);
-
-        for (j = 0; j < 2; j++)
-        {
-            fmpz_mpoly_randtest_bound(f, state, len1, coeff_bits, exp_bound1, ctx);
-            fmpz_mpoly_randtest_bound(g, state, len2, coeff_bits, exp_bound2, ctx);
-            fmpz_mpoly_randtest_bound(h, state, len, coeff_bits, exp_bound, ctx);
-
-            flint_set_num_threads(n_randint(state, max_threads) + 1);
-
-            fmpz_mpoly_mul(h, f, g, ctx);
-            fmpz_mpoly_assert_canonical(h, ctx);
-            flint_set_num_threads(n_randint(state, max_threads) + 1);
-            fmpz_mpoly_mul(g, f, g, ctx);
-            fmpz_mpoly_assert_canonical(g, ctx);
-            result = fmpz_mpoly_equal(h, g, ctx);
-            if (!result)
-            {
-                printf("FAIL\n");
-                flint_printf("Check aliasing second arg\ni = %wd, j = %wd\n", i ,j);
+                flint_printf("Check aliasing\ni = %wd, j = %wd, alias = %d\n", i, j, alias);
                 fflush(stdout);
                 flint_abort();
             }

@@ -31,7 +31,9 @@ TEST_FUNCTION_START(_nmod_poly_divrem_mpn_ctx, state)
 
         for (reps = 0; reps < 1000 * flint_test_multiplier(); reps++)
         {
-            flint_set_num_threads(1 + n_randint(state, 10));
+            /* (each new thread count recreates the pool's threads) */
+            if (reps % 8 == 0)
+                flint_set_num_threads(1 + n_randint(state, 10));
 
             /* 2 <= nbits <= FLINT_BITS */
             nbits = 2 + n_randint(state, FLINT_BITS - 1);

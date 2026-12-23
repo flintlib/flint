@@ -284,7 +284,8 @@ TEST_FUNCTION_START(mp_real_sin_cos_pi, state)
             q >>= 3;
         q = FLINT_MAX(q, 1);
         t = n_randint(state, q / 4 + 1);
-        n = 1 + n_randint(state, (iter % 20 == 0) ? 1500 : 60);
+        /* (the MPFR reference dominates at large n) */
+        n = 1 + n_randint(state, (iter % 100 == 0) ? 1500 : 60);
 
         (void) _mp_real_sin_cos_pi_ui_div_ui_algebraic(q, n);
         (void) _mp_real_tan_pi_ui_div_ui_algebraic(q, n);

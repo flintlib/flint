@@ -33,7 +33,8 @@ TEST_FUNCTION_START(nmod_poly_mat_mulmid_fft_small, state)
         int square, alias, success;
         ulong save_limit = flint_fft_small_max_transformed_ring_size;
 
-        flint_set_num_threads(1 + n_randint(state, 8));
+        if (iter % 8 == 0)
+            flint_set_num_threads(1 + n_randint(state, 8));
 
         /* the occasional large iterations cross the internal threading
            thresholds of the transform and export paths, so that both

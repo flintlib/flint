@@ -141,7 +141,7 @@ TEST_FUNCTION_START(fmpz_mpoly_mul_johnson, state)
         fmpz_mpoly_ctx_clear(ctx);
     }
 
-    /* Check aliasing first argument */
+    /* Check aliasing first or second argument */
     for (i = 0; i < 10 * flint_test_multiplier(); i++)
     {
         fmpz_mpoly_ctx_t ctx;
@@ -167,71 +167,22 @@ TEST_FUNCTION_START(fmpz_mpoly_mul_johnson, state)
 
         for (j = 0; j < 4; j++)
         {
+            int alias = n_randint(state, 2);
+
             fmpz_mpoly_randtest_bits(f, state, len1, coeff_bits, exp_bits1, ctx);
             fmpz_mpoly_randtest_bits(g, state, len2, coeff_bits, exp_bits2, ctx);
             fmpz_mpoly_randtest_bits(h, state, len, coeff_bits, exp_bits, ctx);
 
             fmpz_mpoly_mul_johnson(h, f, g, ctx);
             fmpz_mpoly_assert_canonical(h, ctx);
-            fmpz_mpoly_mul_johnson(f, f, g, ctx);
+            fmpz_mpoly_mul_johnson(f, alias ? g : f, alias ? f : g, ctx);
             fmpz_mpoly_assert_canonical(f, ctx);
             result = fmpz_mpoly_equal(h, f, ctx);
 
             if (!result)
             {
                 printf("FAIL\n");
-                flint_printf("Check aliasing second arg\ni = %wd, j = %wd\n", i ,j);
-                fflush(stdout);
-                flint_abort();
-            }
-        }
-
-        fmpz_mpoly_clear(f, ctx);
-        fmpz_mpoly_clear(g, ctx);
-        fmpz_mpoly_clear(h, ctx);
-        fmpz_mpoly_ctx_clear(ctx);
-    }
-
-    /* Check aliasing second argument */
-    for (i = 0; i < 10 * flint_test_multiplier(); i++)
-    {
-        fmpz_mpoly_ctx_t ctx;
-        fmpz_mpoly_t f, g, h;
-        slong len, len1, len2;
-        flint_bitcnt_t coeff_bits, exp_bits, exp_bits1, exp_bits2;
-
-        fmpz_mpoly_ctx_init_rand(ctx, state, 20);
-
-        fmpz_mpoly_init(f, ctx);
-        fmpz_mpoly_init(g, ctx);
-        fmpz_mpoly_init(h, ctx);
-
-        len = n_randint(state, 100);
-        len1 = n_randint(state, 100);
-        len2 = n_randint(state, 100);
-
-        exp_bits = n_randint(state, 200) + 2;
-        exp_bits1 = n_randint(state, 200) + 2;
-        exp_bits2 = n_randint(state, 200) + 2;
-
-        coeff_bits = n_randint(state, 200);
-
-        for (j = 0; j < 4; j++)
-        {
-            fmpz_mpoly_randtest_bits(f, state, len1, coeff_bits, exp_bits1, ctx);
-            fmpz_mpoly_randtest_bits(g, state, len2, coeff_bits, exp_bits2, ctx);
-            fmpz_mpoly_randtest_bits(h, state, len, coeff_bits, exp_bits, ctx);
-
-            fmpz_mpoly_mul_johnson(h, f, g, ctx);
-            fmpz_mpoly_assert_canonical(h, ctx);
-            fmpz_mpoly_mul_johnson(g, f, g, ctx);
-            fmpz_mpoly_assert_canonical(g, ctx);
-            result = fmpz_mpoly_equal(h, g, ctx);
-
-            if (!result)
-            {
-                printf("FAIL\n");
-                flint_printf("Check aliasing second arg\ni = %wd, j = %wd\n", i ,j);
+                flint_printf("Check aliasing first or second argument\ni = %wd, j = %wd, alias = %d\n", i, j, alias);
                 fflush(stdout);
                 flint_abort();
             }

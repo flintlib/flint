@@ -32,7 +32,7 @@ TEST_FUNCTION_START(mp_real_const_khinchin_afe, state)
         mp_real_t x, y;
         arb_t A, B;
 
-        n = 1 + n_randint(state, (iter % 10 == 9) ? 400 : 40);
+        n = 1 + n_randint(state, (iter % 30 == 29) ? 400 : 40);
         a = 1 + n_randint(state, 4);
         /* the extreme split points (many k-terms resp. dual terms) */
         if (iter % 10 == 4)

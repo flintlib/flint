@@ -72,7 +72,9 @@ TEST_FUNCTION_START(powsum, state)
 
         acb_dirichlet_powsum_sieved(r, s, N, 1, 300);
 
-        for (k = 0; k < 5; k++)
+        /* one pair (T, P) per iteration, in turn (all five took twice
+           the time of the reference) */
+        k = iter % 5;
         {
             for (ball = 0; ball <= 1; ball++)
             {

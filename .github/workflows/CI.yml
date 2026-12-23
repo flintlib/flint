@@ -109,7 +109,7 @@ jobs:
           python3 --version
           echo "MAKE=make -j$(expr $(nproc) + 1) --output-sync=target" >> $GITHUB_ENV
       - name: "Configure"
-        run: ./bootstrap.sh && ./configure CC=${CC} --enable-avx2 --enable-coverage
+        run: ./bootstrap.sh && ./configure CC=${CC} --enable-avx2 --enable-coverage=single
       - name: "Compile library"
         run: $MAKE && ldd libflint.so
       - name: "Compile tests"

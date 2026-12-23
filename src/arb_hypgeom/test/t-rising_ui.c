@@ -30,6 +30,8 @@ rising_algorithm(arb_t res, const arb_t x, ulong n, ulong m, slong prec, int alg
         arb_hypgeom_rising_ui_bs(res, x, n, prec);
     else if (alg == 3)
         arb_hypgeom_rising_ui_rec(res, x, n, prec);
+    else if (alg == 4)
+        arb_hypgeom_rising_ui_bsgs(res, x, n, prec);
     else
         arb_hypgeom_rising_ui(res, x, n, prec);
 }
@@ -51,9 +53,9 @@ TEST_FUNCTION_START(arb_hypgeom_rising_ui, state)
         m1 = n_randint(state, 2) ? 0 : 1 + n_randint(state, FLINT_MAX(n + k, 1));
         m2 = n_randint(state, 2) ? 0 : 1 + n_randint(state, FLINT_MAX(k, 1));
         m3 = n_randint(state, 2) ? 0 : 1 + n_randint(state, FLINT_MAX(n, 1));
-        alg1 = n_randint(state, 5);
-        alg2 = n_randint(state, 5);
-        alg3 = n_randint(state, 5);
+        alg1 = n_randint(state, 6);
+        alg2 = n_randint(state, 6);
+        alg3 = n_randint(state, 6);
         alias1 = n_randint(state, 2);
         alias2 = n_randint(state, 2);
         alias3 = n_randint(state, 2);

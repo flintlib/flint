@@ -31,7 +31,8 @@ TEST_FUNCTION_START(fmpz_mod_mat_mul_classical_threaded, state)
 
         slong m, k, n;
 
-        flint_set_num_threads(n_randint(state, max_threads) + 1);
+        if (i % 8 == 0)
+            flint_set_num_threads(n_randint(state, max_threads) + 1);
 
         m = n_randint(state, 50);
         k = n_randint(state, 50);

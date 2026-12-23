@@ -15,8 +15,6 @@
 #include "gr_vec.h"
 #include "gr_poly.h"
 
-FLINT_DLL extern gr_static_method_table _ca_methods;
-
 TEST_FUNCTION_START(gr_poly_squarefree_part, state)
 {
     slong iter;
@@ -32,12 +30,6 @@ TEST_FUNCTION_START(gr_poly_squarefree_part, state)
         int status = GR_SUCCESS;
 
         gr_ctx_init_random_commutative_ring(ctx, state);
-
-        while (ctx->methods == _ca_methods)
-        {
-            gr_ctx_clear(ctx);
-            gr_ctx_init_random_commutative_ring(ctx, state);
-        }
 
         gr_poly_init(A, ctx);
         gr_poly_init(B, ctx);

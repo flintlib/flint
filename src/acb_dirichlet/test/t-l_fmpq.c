@@ -9,6 +9,7 @@
     (at your option) any later version.  See <https://www.gnu.org/licenses/>.
 */
 
+#include <math.h>
 #include "test_helpers.h"
 #include "fmpq.h"
 #include "acb_dirichlet.h"
@@ -44,7 +45,8 @@ TEST_FUNCTION_START(acb_dirichlet_l_fmpq, state)
             fmpq_neg(x, x);
         acb_set_fmpq(s, x, prec);
 
-        if (n_randint(state, 2))
+        /* (the Hurwitz zeta function is very slow for s beyond 2^63) */
+        if (n_randint(state, 2) && fabs(fmpq_get_d(x)) < 1e18)
             acb_dirichlet_l_hurwitz(t, s, NULL, G, chi, prec);
         else
             acb_dirichlet_l(t, s, G, chi, prec);

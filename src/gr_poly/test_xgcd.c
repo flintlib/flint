@@ -16,8 +16,6 @@
 PUSH_OPTIONS
 OPTIMIZE_OSIZE
 
-FLINT_DLL extern gr_static_method_table _ca_methods;
-
 /*
  * The key invariant is the Bezout identity:
  *
@@ -68,8 +66,6 @@ void _gr_poly_test_xgcd(gr_method_poly_xgcd_op xgcd_impl,
             {
                 if (gr_ctx_is_finite(ctx) == T_TRUE && n_randint(state, 2) == 0)
                     n = 20;
-                else if (ctx->methods == _ca_methods)
-                    n = 4;
                 else
                     n = 6;
             }

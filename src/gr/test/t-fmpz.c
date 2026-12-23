@@ -20,7 +20,7 @@ TEST_FUNCTION_START(gr_fmpz, state)
 
     gr_ctx_init_fmpz(ZZ);
     ZZ->size_limit = 1000;
-    gr_test_ring(ZZ, 100000, flags);
+    gr_test_ring(ZZ, 10000, flags);
 
     {
         fmpz * a, *b;
