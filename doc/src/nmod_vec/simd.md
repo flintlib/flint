@@ -81,8 +81,8 @@ $$
 \frac{a}{n} - \frac{2^{32}}{n} - \frac{a_1}{2^{\nu - 1}}
 < \frac{a_1 m_1}{2^{\nu - 1}} \le \frac{a_1 2^{32}}{n} \le \frac{a}{n},
 $$
-so $q \le a/n$, and $q > a/n - 1 - 2^{32}/n - a_1/2^{\nu - 1}$. Both
-$2^{32}/n$ and $a_1/2^{\nu - 1}$ are below $2^{33 - \nu}$, so
+so $q \le a/n$, and $q > a/n - 1 - 2^{32}/n - a_1/2^{\nu - 1}$. Here
+$2^{32}/n \le 2^{33 - \nu}$ and $a_1/2^{\nu - 1} < 2^{33 - \nu}$, so
 $a/n - q < 1 + 2^{34 - \nu}$: at most 2 for $\nu \ge 34$ and 3 for
 $\nu = 33$, and $a - qn$ is below $2n$, respectively $3n$.
 :::
@@ -143,7 +143,7 @@ terms, convex in $n$, stay below 3 on $[2^{\nu - 1}, 2^{\nu})$: so
 $p - qn < 4n$, and the kernels correct by $2n$, then by $n$.
 
 The fp50 kernels compute $ab - qn$ in $(-n, n)$ with $q$ the rounded
-quotient, as `vec4d_mulmod`
+quotient [@HLQ2016], as `vec4d_mulmod`
 ([](algorithms/simd/fp-modular-arithmetic#multiplication)), and add $n$ to
 a negative result. The ifma50 kernel splits $p = p_1 2^{52} + p_0$ with two
 52-bit products, takes $s = \lfloor p/2^{\nu - 2} \rfloor < 2^{\nu + 2}$
@@ -169,7 +169,7 @@ products emulated, was slower than the scalar code.
 
 `_nmod_vec_scalar_mul_nmod` and `_nmod_vec_scalar_addmul_nmod`, for
 $c \notin \{0, 1, n - 1\}$, use [Shoup's method](algorithms/arithmetic/shoup)
-in several radixes, with $\hat c = \lfloor c 2^{64}/n \rfloor$ computed
+[@Sho2021; @Har2014] in several radixes, with $\hat c = \lfloor c 2^{64}/n \rfloor$ computed
 once; `_nmod_vec_scalar_addmul_nmod` adds the result and corrects once
 more.
 
@@ -241,15 +241,15 @@ vectors of fewer than `NMOD_VEC_SIMD_MIN_LEN` entries, without SIMD, for $n =
 | `_nmod_vec_scalar_mul_nmod_lazy` | none | $51 \le \nu \le 62$ | $51 \le \nu \le 62$ |
 | `_nmod_vec_scalar_addmul_nmod_lazy` | none | $51 \le \nu \le 62$ | $33 \le \nu \le 62$ |
 
-In these cases and without SIMD, from 8 entries and for $n > 2^{32}$, the
+In these cases and without SIMD, from 8 entries and for $n \ge 2^{32}$, the
 products by a scalar run instead Shoup's product without its last
 correction, which is in $[0, 2n)$ ([](algorithms/arithmetic/shoup#lem-quot)),
 and `_nmod_vec_scalar_addmul_nmod_lazy` adds `res` and corrects the sum, below
 $4n$, by $2n$: against the exact code, 1.05-1.66x at 8 to 12 entries and
 1.06-1.53x from 16 entries (Nov 2026). For $n < 2^{32}$,
 `_nmod_vec_scalar_addmul_nmod_lazy` runs the one-word loop of the exact code
-on `res` in $[0, 2n)$ directly: $\mathtt{res}[i] + \mathtt{vec}[i] c < 2n +
-(n - 1)^2 \le n^2$ fits one word.
+on `res` in $[0, 2n)$ directly: $\mathtt{res}[i] + \mathtt{vec}[i] c \le
+(2n - 1) + (n - 1)^2 = n^2$ fits one word.
 
 `_nmod_vec_scalar_mul_nmod_lazy` also runs the exact code for
 $c \in \{0, 1, n - 1\}$ (a zeroing, a copy or a negation), and

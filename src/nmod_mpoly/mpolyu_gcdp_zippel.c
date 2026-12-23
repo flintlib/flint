@@ -827,7 +827,7 @@ static int nmod_mpolyu_gcdp_zippel_bivar(
 
             changed = nmod_mpolyun_interp_crt_sm_mpolyu(&lastdeg, H, Ht, Geval,
                                                           modulus, alpha, ctx);
-            n_poly_set_coeff(tempmod, 0, ctx->mod.n - alpha);
+            n_poly_set_coeff(tempmod, 0, nmod_neg(alpha, ctx->mod));
             n_poly_mod_mul(modulus, modulus, tempmod, ctx->mod);
 
             have_enough = n_poly_degree(modulus) >= bound;
@@ -861,7 +861,7 @@ static int nmod_mpolyu_gcdp_zippel_bivar(
         else
         {
             nmod_mpolyun_interp_lift_sm_mpolyu(H, Geval, ctx);
-            n_poly_set_coeff(tempmod, 0, ctx->mod.n - alpha);
+            n_poly_set_coeff(tempmod, 0, nmod_neg(alpha, ctx->mod));
             n_poly_mod_mul(modulus, modulus, tempmod, ctx->mod);
         }
 

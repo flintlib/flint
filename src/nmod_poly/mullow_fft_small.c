@@ -505,10 +505,11 @@ _nmod_poly_mulmid_fft_small(nn_ptr z, nn_srcptr a, slong an, nn_srcptr b, slong 
         product is a few percent faster.
         So the transposed driver is used only when its transform is strictly
         shorter, as computed by the window selection of the plans of both
-        drivers. It is not used when the window is padded on both sides (it
-        starts before the full sums and ends after them).
+        drivers. A window padded on both sides (starting before the full
+        sums and ending after them) gives g zeros at both ends: the leading
+        ones are stored, the trailing ones are supplied by the driver.
     */
-    if (m < ln && (znlo >= sn - 1 || zn <= ln)
+    if (m < ln
         && _nmod_poly_mulmid_fft_small_transposed_shorter(an, bn, znlo, zn, sn, m))
     {
         slong lead = sn - 1 - znlo;     /* zeros in front of g, if > 0 */
@@ -531,6 +532,9 @@ _nmod_poly_mulmid_fft_small(nn_ptr z, nn_srcptr a, slong an, nn_srcptr b, slong 
         }
         else
         {
+            /* g = (lead zeros, l[0 .. glen)), with gn - lead - glen zeros
+               at the end that the driver supplies itself when the window
+               ends after the full sums (zn > ln) */
             slong glen = FLINT_MIN(ln, gn - lead);
 
             t = TMP_ARRAY_ALLOC(sn + lead + glen, ulong);

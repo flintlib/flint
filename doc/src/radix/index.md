@@ -572,6 +572,15 @@ The algorithms behind `radix_divmod_bn`, with its interface: a one-limb
 divisor (with `rem` of one limb), the blockwise algorithm (one low and one
 high product per block of $\mathit{bn}$ limbs), and the Karp–Markstein
 form with a half-precision inverse.
+
+::: details
+The one-limb algorithm does one division by $B$ per limb. With
+$\bar b = b^{-1} \bmod B$ and $w$ the limb left to cancel, it writes
+$w \bar b = mB + q_i$, where $q_i$ is the quotient limb. Since
+$\bar b b = 1 + kB$ for some $k < B$ computed once, the carry
+$\lfloor q_i b / B \rfloor$ is $wk - mb$, computed modulo $2^{\bits}$
+without another division.
+:::
 :::
 
 ::: function

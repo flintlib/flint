@@ -21,8 +21,7 @@
         32-bit words (doc: algorithms/arithmetic/barrett#thm-bounded) and
         one correction; for nu = 31, 32, two corrections (2n, then n).
       ifma50 (33 <= nu <= 50, AVX-512 with IFMA): the product in 52-bit
-        halves and the same step with 52-bit words (the kernel of
-        nmod_mat_mul_u52, #2597).
+        halves, as in nmod_mat_mul_u52, and the same step with 52-bit words.
       fp50 (33 <= nu <= 50, otherwise): in doubles, as vec4d_mulmod.
       red2bounded (51 <= nu <= 62, AVX-512): the full product, then the
         reduction of NMOD_RED2_BOUNDED, with a high product that may be 2

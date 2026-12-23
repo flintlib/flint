@@ -622,7 +622,7 @@ void _nmod_vec_scalar_mul_nmod(nn_ptr res, nn_srcptr vec,
       the exact code: 1.05-1.66x at 8-12 entries (0.92 once, Zen 4 with
       AVX2 only), 1.06-1.53x from 16 (Nov 2026).
       scalar_addmul, n < 2^32: the one-word loop of the exact code, since
-      res + vec c < 2n + (n - 1)^2 <= n^2 fits one word for res in [0, 2n)
+      res + vec c <= (2n - 1) + (n - 1)^2 = n^2 fits one word for res in [0, 2n)
       (with a reduction of res first: 0.56-0.77x the exact code).
       Otherwise the exact code, whose outputs are in [0, 2n) too;
       scalar_addmul first brings res to [0, n) there.

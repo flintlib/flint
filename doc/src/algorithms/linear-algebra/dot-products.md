@@ -383,8 +383,8 @@ $\Z/n\Z$, whose dot product methods are called by the generic code
 through `_gr_vec_dot` ([](gr_vec/dot)).
 
 The same bound governs algorithms that delay reductions without forming dot
-products. `nmod_mat_lu_classical_delayed` reads the number of words from
-the method returned by `_nmod_vec_dot_params` and then updates rows with
+products. `nmod_mat_lu_classical_delayed` gets the number of words from
+`_nmod_vec_dot_bound_limbs` and then updates rows with
 the `_nmod_vec_nored` functions in one, two or three words
 ([](algorithms/linear-algebra/gaussian-elimination#delayed)).
 `_nmod_poly_divrem_basecase` does the same with a bit count.

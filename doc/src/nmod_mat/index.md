@@ -817,9 +817,9 @@ void nmod_mat_solve_tril(nmod_mat_t X, const nmod_mat_t L, const nmod_mat_t B, i
 void nmod_mat_solve_triu(nmod_mat_t X, const nmod_mat_t U, const nmod_mat_t B, int unit)
 
 Sets $X = L^{-1} B$ for lower triangular $L$, respectively
-$X = U^{-1} B$ for upper triangular $U$. Uses substitution if $B$ has
-fewer than 64 rows or fewer than 64 columns, and the recursive algorithm
-otherwise.
+$X = U^{-1} B$ for upper triangular $U$. Uses substitution if $B$ has few
+rows or few columns, with bounds that depend on the modulus and the
+processor, and the recursive algorithm otherwise.
 :::
 
 ::: function
@@ -875,8 +875,8 @@ void nmod_mat_solve_tril_right(nmod_mat_t X, const nmod_mat_t L, const nmod_mat_
 void nmod_mat_solve_triu_right(nmod_mat_t X, const nmod_mat_t U, const nmod_mat_t B, int unit)
 
 Sets $X = B L^{-1}$ for lower triangular $L$, respectively $X = B U^{-1}$
-for upper triangular $U$. Uses substitution if $B$ has fewer than 64 rows
-or fewer than 64 columns, and the recursive algorithm otherwise.
+for upper triangular $U$. Chooses between substitution and the recursive
+algorithm as `nmod_mat_solve_tril` does.
 :::
 
 ::: function
@@ -1295,10 +1295,9 @@ multiplication runs serially.
 NMOD_MAT_SOLVE_TRI_ROWS_CUTOFF
 NMOD_MAT_SOLVE_TRI_COLS_CUTOFF
 
-The triangular solving functions use substitution when the right-hand
-side has fewer than `NMOD_MAT_SOLVE_TRI_ROWS_CUTOFF` (64) rows or fewer
-than `NMOD_MAT_SOLVE_TRI_COLS_CUTOFF` (64) columns, and the recursive
-algorithm otherwise.
+No longer used: the triangular solving functions choose between
+substitution and the recursive algorithm from bounds that depend on the
+modulus and the processor.
 :::
 
 ::: macro

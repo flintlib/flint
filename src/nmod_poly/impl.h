@@ -635,8 +635,8 @@ void _nmod_poly_mulmid_karatsuba_ifma(nn_ptr res, nn_srcptr poly1, slong len1, n
     operands are sums of up to 2^d coefficients, which must stay below 2^32
     (2^31 in absolute value for the signed middle products); the output
     coefficients, at most terms (n - 1)^2, must stay below 2^64. This gives
-    n up to 2^26 for 1024 coefficients, 2^28 for 256 and 2^30 for 16 (one
-    bit less for middle products).
+    n up to 2^26 for 1024 coefficients, 2^28 for 256 and 2^30 for 16 (up to
+    one bit less for middle products, beyond 64 coefficients).
 */
 static inline int
 _nmod_poly_karatsuba_one_word(ulong n, slong len, slong terms, int mid)

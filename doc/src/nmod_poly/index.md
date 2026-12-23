@@ -522,6 +522,10 @@ name choose the algorithm from the lengths and the number of bits of $n$:
   one word or the shorter operand has at most 4 coefficients; for middle
   products whose sums fit in one word, rows without reduction, for a
   shorter operand of up to 64 coefficients;
+- with AVX2 or NEON, for a shorter operand from about 12 to a few hundred
+  coefficients and $n < 2^{50}$ ($n < 2^{32}$ with NEON, $n < 2^{52}$ and
+  up to a few thousand coefficients with AVX512-IFMA), Karatsuba's
+  algorithm with vectorized base cases [@KO1962];
 - with AVX512-IFMA, for a shorter operand of at least 4 to 12 and at most
   64 to 511 coefficients, depending on the processor and on $n$, a vector
   kernel of the classical algorithm that accumulates the products of 8
@@ -1618,8 +1622,9 @@ allowed.
 
 ::: details
 For moduli below $2^{\bits - 1}$, lengths below
-`FLINT_MULMOD_SHOUP_THRESHOLD` (23 on common platforms) use Horner's rule
-with `nmod_mul`, lengths up to 50 Horner's rule with
+`FLINT_MULMOD_SHOUP_THRESHOLD` (0 to 14 depending on the processor) use
+Horner's rule with the products of `nmod` (reduced in one word for
+$n < 2^{\bits/2}$), lengths up to 50 Horner's rule with
 [Shoup multiplication](algorithms/arithmetic/shoup) by the fixed $c$
 (with lazy reduction if $3n - 1 \le 2^{\bits}$), and longer polynomials
 rectangular splitting. For larger moduli, Horner's rule is used up to

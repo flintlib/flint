@@ -527,7 +527,7 @@ do                                                                    \
         if (len == 10) _NMOD_VEC_DOT_SHORT3(10, expr1, expr2)           \
         _NMOD_VEC_DOT_SHORT3(11, expr1, expr2)                          \
     }                                                                   \
-}  while(0);                                                            \
+}
 
 FLINT_FORCE_INLINE ulong _nmod_vec_dot(nn_srcptr vec1, nn_srcptr vec2, slong len, nmod_t mod, dot_params_t params)
 {

@@ -51,7 +51,8 @@ stores the prefix products and multiplies with `nmod_mul`.
 `_nmod_vec_invert_shoup`, used when $n < 2^{\bits - 1}$, stores with every
 $p_j$ its precomputed [Shoup](algorithms/arithmetic/shoup) quotient
 $\lfloor p_j 2^{\bits} / n \rfloor$, and with every $v_j$ its quotient
-too. In step 1, the quotient of $v_j$ costs one division, and
+too. In step 1, the quotient of $v_j$ costs one division (or, where the
+hardware division is slow, a few multiplications by the inverse in `mod`), and
 `n_mulmod_and_precomp_shoup` computes $p_j$ together with its quotient
 from those of $p_{j-1}$ and $v_j$, without a further division. All
 multiplications in step 3 are then Shoup multiplications by $p_{j-1}$ and
