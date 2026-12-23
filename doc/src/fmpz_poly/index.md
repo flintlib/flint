@@ -322,6 +322,12 @@ prime to $\Z$ (an irreducible image modulo a prime that does not
 divide the leading coefficient proves irreducibility); `irreducible2`
 factors a random polynomial and returns a random factor; the third
 function chooses one of the two at random.
+
+A constant result is a prime number up to sign, and with
+$\mathit{len} = 1$ all results are of this form. Requires
+$\mathit{len} \ge 1$ and $\mathit{bits} \ge 1$, and
+$\mathit{bits} \ge 2$ when $\mathit{len} = 1$: no other sizes admit an
+irreducible polynomial.
 :::
 
 ## Input and output {#io}

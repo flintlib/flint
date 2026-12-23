@@ -161,6 +161,7 @@
 #include "t-pseudo_divrem_divconquer.c"
 #include "t-pseudo_rem.c"
 #include "t-pseudo_rem_cohen.c"
+#include "t-randtest_irreducible.c"
 #include "t-randtest_no_real_root.c"
 #include "t-rem_basecase.c"
 #include "t-remove.c"
@@ -355,6 +356,7 @@ test_struct tests[] =
     TEST_FUNCTION(fmpz_poly_pseudo_divrem_divconquer),
     TEST_FUNCTION(fmpz_poly_pseudo_rem),
     TEST_FUNCTION(fmpz_poly_pseudo_rem_cohen),
+    TEST_FUNCTION(fmpz_poly_randtest_irreducible),
     TEST_FUNCTION(fmpz_poly_randtest_no_real_root),
     TEST_FUNCTION(fmpz_poly_rem_basecase),
     TEST_FUNCTION(fmpz_poly_remove),
