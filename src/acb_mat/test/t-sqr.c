@@ -65,6 +65,30 @@ TEST_FUNCTION_START(acb_mat_sqr, state)
             flint_abort();
         }
 
+        /* classical version, aliased in a window; w2 is a second view of
+           the entries of w */
+        {
+            acb_mat_t p, w, w2;
+
+            acb_mat_init(p, n + 1, n + 2);
+            acb_mat_window_init(w, p, 1, 1, n + 1, n + 1);
+            acb_mat_window_init(w2, p, 1, 1, n + 1, n + 1);
+
+            acb_mat_sqr_classical(c, a, rbits2);
+            acb_mat_set(w, a);
+            acb_mat_sqr_classical(w, w, rbits2);
+
+            if (!acb_mat_contains_fmpq_mat(c, B) || !acb_mat_equal(w2, c))
+            {
+                flint_printf("FAIL (sqr_classical, window)\n\n");
+                flint_abort();
+            }
+
+            acb_mat_window_clear(w);
+            acb_mat_window_clear(w2);
+            acb_mat_clear(p);
+        }
+
         fmpq_mat_clear(A);
         fmpq_mat_clear(B);
 

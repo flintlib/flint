@@ -307,8 +307,19 @@ TEST_FUNCTION_START(acb_mat_approx_backend, state)
                 }
                 else
                 {
-                    acb_mat_set(X, A);
-                    result = acb_mat_approx_inv(X, X, prec);
+                    /* aliasing, in a window; V is a second view of its
+                       entries */
+                    acb_mat_t P1, W, V;
+
+                    acb_mat_init(P1, n + 1, n + 2);
+                    acb_mat_window_init(W, P1, 1, 1, n + 1, n + 1);
+                    acb_mat_window_init(V, P1, 1, 1, n + 1, n + 1);
+                    acb_mat_set(W, A);
+                    result = acb_mat_approx_inv(W, W, prec);
+                    acb_mat_set(X, V);
+                    acb_mat_window_clear(W);
+                    acb_mat_window_clear(V);
+                    acb_mat_clear(P1);
                 }
                 break;
             case 2:
