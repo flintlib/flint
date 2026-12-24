@@ -9,6 +9,7 @@
     (at your option) any later version.  See <https://www.gnu.org/licenses/>.
 */
 
+#include <stdlib.h>
 #include "arf.h"
 
 static int _arf_are_close(const arf_t x, const arf_t y, slong prec)
@@ -37,6 +38,12 @@ static int _arf_are_close(const arf_t x, const arf_t y, slong prec)
     fmpz_clear(delta);
 
     return result;
+}
+
+static int
+_arf_cmp_exp_desc(const void * x, const void * y)
+{
+    return -fmpz_cmp(ARF_EXPREF((arf_srcptr) x), ARF_EXPREF((arf_srcptr) y));
 }
 
 static int
@@ -131,36 +138,42 @@ arf_sum(arf_t s, arf_srcptr terms, slong len, slong prec, arf_rnd_t rnd)
         }
     }
 
-    /* merge blocks until all are well separated */
+    /* Merge blocks until all are well separated. With the blocks sorted
+       by decreasing exponent, a block is far from all later blocks as
+       soon as it is far from the next one, so it suffices to merge
+       neighbours in a linear pass. A merge can lower the exponent of the
+       merged block (by cancellation), so we sort again and repeat until
+       a pass makes no merge; then the blocks were sorted and pairwise
+       separated at the start of that pass. */
     have_merged = 1;
     while (used >= 2 && have_merged)
     {
         have_merged = 0;
 
-        for (i = 0; i < used && !have_merged; i++)
+        qsort(blocks, used, sizeof(arf_struct), _arf_cmp_exp_desc);
+
+        for (i = 0, j = 0; i < used; i++)
         {
-            for (j = i + 1; j < used && !have_merged; j++)
+            /* blocks[0, j) are the blocks kept so far */
+            if (j > 0 && _arf_are_close(blocks + j - 1, blocks + i, prec))
             {
-                if (_arf_are_close(blocks + i, blocks + j, prec))
-                {
-                    arf_add(blocks + i, blocks + i, blocks + j,
-                        ARF_PREC_EXACT, ARF_RND_DOWN);
+                arf_add(blocks + j - 1, blocks + j - 1, blocks + i,
+                    ARF_PREC_EXACT, ARF_RND_DOWN);
 
-                    /* remove the merged block */
-                    arf_swap(blocks + j, blocks + used - 1);
-                    used--;
+                /* remove the updated block if the sum is zero */
+                if (arf_is_zero(blocks + j - 1))
+                    j--;
 
-                    /* remove the updated block if the sum is zero */
-                    if (arf_is_zero(blocks + i))
-                    {
-                        arf_swap(blocks + i, blocks + used - 1);
-                        used--;
-                    }
-
-                    have_merged = 1;
-                }
+                have_merged = 1;
+            }
+            else
+            {
+                arf_swap(blocks + j, blocks + i);
+                j++;
             }
         }
+
+        used = j;
     }
 
     if (used == 0)
@@ -174,15 +187,9 @@ arf_sum(arf_t s, arf_srcptr terms, slong len, slong prec, arf_rnd_t rnd)
     }
     else
     {
-        /* find the two largest blocks */
-        for (i = 1; i < used; i++)
-            if (arf_cmpabs(blocks + 0, blocks + i) < 0)
-                arf_swap(blocks + 0, blocks + i);
-
-        for (i = 2; i < used; i++)
-            if (arf_cmpabs(blocks + 1, blocks + i) < 0)
-                arf_swap(blocks + 1, blocks + i);
-
+        /* The blocks are sorted by decreasing exponent, and separated
+           blocks have distinct exponents, so the first two blocks are the
+           two largest in absolute value. */
         res = _arf_add_eps(s, blocks + 0, arf_sgn(blocks + 1), prec, rnd);
     }
 

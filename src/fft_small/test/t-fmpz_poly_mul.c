@@ -27,7 +27,9 @@ TEST_FUNCTION_START(_fmpz_poly_mul_mid_mpn_ctx, state)
 
         for (reps = 0; reps < 1000 * flint_test_multiplier(); reps++)
         {
-            flint_set_num_threads(1 + n_randint(state, 10));
+            /* (each new thread count recreates the pool's threads) */
+            if (reps % 8 == 0)
+                flint_set_num_threads(1 + n_randint(state, 10));
 
             abits = 1 + n_randint(state, 250);
 
@@ -77,7 +79,9 @@ TEST_FUNCTION_START(_fmpz_poly_mul_mid_mpn_ctx, state)
 
         for (reps = 0; reps < 1000 * flint_test_multiplier(); reps++)
         {
-            flint_set_num_threads(1 + n_randint(state, 10));
+            /* (each new thread count recreates the pool's threads) */
+            if (reps % 8 == 0)
+                flint_set_num_threads(1 + n_randint(state, 10));
 
             abits = 1 + n_randint(state, 250);
             bbits = 1 + n_randint(state, 250);

@@ -998,10 +998,12 @@ void _nmod_poly_mul_mid_mpn_ctx(
         _nmod_poly_mul_mid_mpn_ctx(z, fn - 1, fn - 1 + zn, v, vn, f, fn, mod, R)
 
     does, transforms `v` of length `vn` and needs a convolution of length
-    `fn + vn - 1`. In the balanced case `fn = zn`, the usual one for Newton
-    iteration and power series division, that is a transform of length
-    `3*fn` against `2*fn`, so up to a factor of about 1.5 in the transform
-    work and 2 in the pointwise and conversion work; the wraparound of
+    `fn + vn - 1`. With `vn = fn + zn - 1` the ratio of the convolution
+    lengths is `(2*fn + zn - 2)/(fn + zn - 1)`; in the balanced case
+    `fn = zn`, the usual one for Newton iteration and power series
+    division, that is about `3*fn` against `2*fn`, a factor of about 1.5 in
+    the transform and pointwise work (the conversions read `v` and `f` in
+    both, so they cost about the same); the wraparound of
     _fft_small_plan_set_window closes part of that gap when a power of two
     sits in the right place. See nmod_poly/profile/p-mul_mulmid_tune.c.
 

@@ -27,7 +27,7 @@ TEST_FUNCTION_START(gr_mpoly_sqr_commutative_heap, state)
         flint_bitcnt_t exp_bits1;
         int status;
 
-        gr_ctx_init_random(cctx, state);
+        gr_ctx_init_random_flags(cctx, state, GR_RANDOM_CA);
 
         /* gr_mpoly_sqr_commutative_heap assumes a (approximately) commutative
            coefficient ring a priori; skip rings that are not known to be so */

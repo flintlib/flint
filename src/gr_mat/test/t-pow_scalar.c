@@ -13,8 +13,6 @@
 #include "gr_mat.h"
 #include "gr_poly.h"
 
-FLINT_DLL extern gr_static_method_table _ca_methods;
-
 TEST_GR_FUNCTION_START(gr_mat_pow_scalar, state, count_success, count_domain, count_unable)
 {
     slong iter;
@@ -29,18 +27,19 @@ TEST_GR_FUNCTION_START(gr_mat_pow_scalar, state, count_success, count_domain, co
         int status = GR_SUCCESS;
         int which;
 
-        while (1)
+        /* every fourth iteration also draws the Calcium fields (exact, so
+           that Jordan blocks of size > 1 occur), with small matrices since
+           these can be very slow */
+        if (iter % 4 == 0)
         {
-            gr_ctx_init_random(ctx, state);
-            if (gr_ctx_is_field(ctx) == T_TRUE)
-                break;
-            gr_ctx_clear(ctx);
-        }
-
-        if (ctx->methods == _ca_methods)
+            gr_ctx_init_random_flags(ctx, state, GR_RANDOM_FIELD | GR_RANDOM_CA);
             n = n_randint(state, 3);
+        }
         else
+        {
+            gr_ctx_init_random_field(ctx, state);
             n = n_randint(state, 6);
+        }
 
         which = n_randint(state, 2);
 

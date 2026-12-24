@@ -14,8 +14,6 @@
 #include "gr_special.h"
 #include "gr_poly.h"
 
-FLINT_DLL extern gr_static_method_table _ca_methods;
-
 static int
 gr_poly_tan_series_ref(gr_poly_t f, const gr_poly_t h, slong n, gr_ctx_t ctx)
 {
@@ -135,9 +133,7 @@ TEST_FUNCTION_START(gr_poly_tan_series, state)
         gr_poly_init(T, ctx);
         gr_poly_init(Tref, ctx);
 
-        if (ctx->methods == _ca_methods)
-            n = 1 + n_randint(state, 4);
-        else if (gr_ctx_is_finite(ctx) == T_TRUE)
+        if (gr_ctx_is_finite(ctx) == T_TRUE)
             n = 1 + n_randint(state, 80);
         else
             n = 1 + n_randint(state, 30);

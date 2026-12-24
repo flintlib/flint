@@ -174,9 +174,10 @@
     nmod_vec_dot: the split-limbs SIMD dot product (AVX2 / AVX-512, moduli
     above 2^32) is used from this length on (0: never); see src/nmod_vec.h
     (measured on Intel Xeon Silver 4514Y (Emerald Rapids); with IFMA it
-    only serves 53 to 60 bits)
+    only serves 53 to 60 bits, where u64 is faster below 192 terms and level
+    above, on a Sapphire Rapids VM as on Ice Lake, Dec 2026)
 */
-#define FLINT_NMOD_VEC_DOT_SPLIT_LIMBS_MIN_LEN 80
+#define FLINT_NMOD_VEC_DOT_SPLIT_LIMBS_MIN_LEN 0
 
 /*
     nmod_vec_dot: with AVX512-IFMA, the u52 SIMD dot product (moduli above
@@ -186,12 +187,16 @@
 #define FLINT_NMOD_VEC_DOT_U52_MIN_LEN 32
 
 /*
-    nmod_vec: the 512-bit kernels of _nmod_vec_reduce, _mul,
-    _scalar_mul_nmod and _scalar_addmul_nmod run from this length on
-    (NMOD_VEC_SIMD_MIN_LEN in src/nmod_vec.h). On Intel, a 512-bit load of
-    entries written just before by narrow stores waits for these stores
-    (no store forwarding): 8-15 such entries ran at 0.60-0.95x, and from
-    16 entries the kernels gained (Ice Lake, Cascade Lake, Nov 2026)
+    nmod_vec: with the 512-bit kernels, FLINT's callers of _nmod_vec_reduce
+    and _nmod_vec_mul keep inline loops below this length
+    (NMOD_VEC_SIMD_MIN_LEN in src/nmod_vec.h); these functions run their
+    kernels from this length (NMOD_VEC_SIMD_REDUCE_MUL_MIN_LEN), and the
+    products by a scalar from half of it (NMOD_VEC_SIMD_SCALAR_MIN_LEN). On
+    Intel, a 512-bit load of entries written just before by narrow stores
+    waits for these stores (no store forwarding): 8-15 such entries ran at
+    0.60-0.95x (Nov 2026); the kernels of reduce and mul won from 10-13
+    such entries, and from 2-5 entries otherwise (Ice Lake, Cascade Lake,
+    Dec 2026)
 */
 #define FLINT_NMOD_VEC_AVX512_MIN_LEN 16
 
@@ -218,7 +223,8 @@
     ((bits) <= 20 ? 192 : (bits) <= 26 ? 511 : (bits) <= 45 ? 384 \
      : (bits) <= 52 ? 511 : 256)
 #define FLINT_NMOD_POLY_IFMA_MAX_LEN_FFT_PRIME 96
-#define FLINT_NMOD_POLY_IFMA_LOW_MAX_LEN(bits) ((bits) <= 4 ? 511 : 768)
+#define FLINT_NMOD_POLY_IFMA_LOW_MAX_LEN(bits) \
+    ((bits) <= 4 ? 511 : (bits) <= 20 ? 736 : (bits) <= 52 ? 768 : 511)
 #define FLINT_NMOD_POLY_IFMA_LOW_MAX_LEN_FFT_PRIME 511
 #define FLINT_NMOD_POLY_IFMA_LOW_MAX_LEN_DIRECT(bits) \
     FLINT_NMOD_POLY_IFMA_LOW_MAX_LEN(bits)

@@ -384,10 +384,11 @@ proof or a performance property relies upon.
     involved generators prevent this
     ([](algorithms/exact/field-towers#merge-devices)), as does creating
     each root of prime power order in a tower of its own rather than as
-    a power of a root of a larger order created earlier. The trade-off
-    is that knowledge in a long tower is not reused by its copies;
-    relations are rediscovered when copies meet, at default precision,
-    which is cheap.
+    a power of a root of a larger order created earlier. The knowledge
+    in a long tower reaches its copies through the records of the
+    context ([](algorithms/exact/field-towers#merge-devices)): linear
+    relations found in one tower apply in the others; refinements of
+    higher degree are found again when copies meet.
 11. *Structure beats generality, but not always.* The canonical
     decompositions (prime-power roots of unity, prime radicals) give
     free relations and sparse representations, at the price of longer

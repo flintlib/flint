@@ -25,6 +25,7 @@ void _arb_hypgeom_rising_coeffs_fmpz(fmpz * c, ulong k, slong l);
 void arb_hypgeom_rising_ui_forward(arb_t res, const arb_t x, ulong n, slong prec);
 void arb_hypgeom_rising_ui_rs(arb_t res, const arb_t x, ulong n, ulong m, slong prec);
 void arb_hypgeom_rising_ui_bs(arb_t res, const arb_t x, ulong n, slong prec);
+void arb_hypgeom_rising_ui_bsgs(arb_t res, const arb_t x, ulong n, slong prec);
 void arb_hypgeom_rising_ui_rec(arb_t res, const arb_t x, ulong n, slong prec);
 void arb_hypgeom_rising_ui(arb_t y, const arb_t x, ulong n, slong prec);
 void arb_hypgeom_rising(arb_t y, const arb_t x, const arb_t n, slong prec);
@@ -32,6 +33,7 @@ void arb_hypgeom_rising(arb_t y, const arb_t x, const arb_t n, slong prec);
 void arb_hypgeom_rising_ui_jet_powsum(arb_ptr res, const arb_t x, ulong n, slong len, slong prec);
 void arb_hypgeom_rising_ui_jet_rs(arb_ptr res, const arb_t x, ulong n, ulong m, slong len, slong prec);
 void arb_hypgeom_rising_ui_jet_bs(arb_ptr res, const arb_t x, ulong n, slong len, slong prec);
+void arb_hypgeom_rising_ui_jet_bsgs(arb_ptr res, const arb_t x, ulong n, slong len, slong prec);
 void arb_hypgeom_rising_ui_jet(arb_ptr res, const arb_t x, ulong n, slong len, slong prec);
 
 void _arb_hypgeom_gamma_stirling_term_bounds(slong * bound, const mag_t zinv, slong N);
@@ -59,8 +61,17 @@ void arb_hypgeom_gamma(arb_t y, const arb_t x, slong prec);
 void arb_hypgeom_rgamma(arb_t y, const arb_t x, slong prec);
 
 void arb_hypgeom_lgamma(arb_t y, const arb_t x, slong prec);
+void arb_hypgeom_lgamma_jet(arb_ptr res, const arb_t x, slong j0, slong len, slong prec);
+void arb_hypgeom_polygamma_ui(arb_t res, ulong m, const arb_t x, slong prec);
+void arb_hypgeom_digamma_fmpq(arb_t res, const fmpq_t x, slong prec);
+void arb_hypgeom_polygamma_fmpq_ui(arb_t res, ulong m, const fmpq_t x, slong prec);
+void arb_hypgeom_lgamma_fmpq_jet(arb_ptr res, const fmpq_t x, slong j0, slong len, slong prec);
 
 void arb_hypgeom_gamma_fmpq(arb_t y, const fmpq_t x, slong prec);
+void arb_hypgeom_gamma_bsgs(arb_t res, const arb_t x, slong prec);
+int arb_hypgeom_gamma_saddle_bgs(arb_t res, const arb_t x, slong prec);
+int arb_hypgeom_gamma_fmpq_saddle(arb_t y, const fmpq_t x, slong prec);
+void arb_hypgeom_lgamma_fmpq(arb_t y, const fmpq_t x, slong prec);
 void arb_hypgeom_gamma_fmpz(arb_t y, const fmpz_t x, slong prec);
 
 void arb_hypgeom_pfq(arb_t res, arb_srcptr a, slong p, arb_srcptr b, slong q,
@@ -165,9 +176,15 @@ void arb_hypgeom_gamma_upper_series(arb_poly_t g, const arb_t s, const arb_poly_
 
 void arb_hypgeom_gamma_upper_integration(arb_t res, const arb_t s, const arb_t z, int regularized, slong prec);
 
+void arb_hypgeom_gamma_lower_inv(arb_t res, const arb_t s, const arb_t p, slong prec);
+void arb_hypgeom_gamma_upper_inv(arb_t res, const arb_t s, const arb_t q, slong prec);
+
 void arb_hypgeom_beta_lower(arb_t res, const arb_t a, const arb_t c, const arb_t z, int regularized, slong prec);
 void arb_hypgeom_beta_lower_series(arb_poly_t res, const arb_t a, const arb_t b, const arb_poly_t z, int regularized, slong len, slong prec);
 void _arb_hypgeom_beta_lower_series(arb_ptr res, const arb_t a, const arb_t b, arb_srcptr z, slong zlen, int regularized, slong len, slong prec);
+
+void arb_hypgeom_beta_lower_inv(arb_t res, const arb_t a, const arb_t b, const arb_t p, slong prec);
+void arb_hypgeom_beta_upper_inv(arb_t res, const arb_t a, const arb_t b, const arb_t q, slong prec);
 
 void arb_hypgeom_chebyshev_t(arb_t res, const arb_t nu, const arb_t z, slong prec);
 void arb_hypgeom_chebyshev_u(arb_t res, const arb_t nu, const arb_t z, slong prec);

@@ -21,12 +21,20 @@
 void
 fmpz_poly_randtest_irreducible1(fmpz_poly_t p, flint_rand_t state, slong len, flint_bitcnt_t bits)
 {
-    slong i;
+    slong i, n;
     fmpz_t c;
     fmpz_mod_ctx_t ctx;
     fmpz_mod_poly_t q;
 
-    len = 1 + n_randint(state, len);
+    /* The irreducible constants are the primes, which need two bits. */
+    if (len < 1 || bits < 1 || (len == 1 && bits == 1))
+    {
+        flint_throw(FLINT_ERROR, "Exception (fmpz_poly_randtest_irreducible). "
+                "No irreducible polynomial has len = %wd and bits = %wu.\n",
+                len, bits);
+    }
+
+    n = 1 + n_randint(state, len);
 
     fmpz_init(c);
 
@@ -36,7 +44,21 @@ fmpz_poly_randtest_irreducible1(fmpz_poly_t p, flint_rand_t state, slong len, fl
         fmpz_randprime(c, state, bits, 0);
     fmpz_mod_ctx_init(ctx, c);
     fmpz_mod_poly_init(q, ctx);
-    fmpz_mod_poly_randtest_irreducible(q, state, len, ctx);
+
+    while (1)
+    {
+        /* A nonzero constant is lifted to the prime c below, so do not
+           depend on whether fmpz_mod_poly_is_irreducible accepts it. */
+        if (n == 1)
+            fmpz_mod_poly_randtest_not_zero(q, state, 1, ctx);
+        else
+            fmpz_mod_poly_randtest_irreducible(q, state, n, ctx);
+
+        if (bits != 1 || fmpz_mod_poly_degree(q, ctx) >= 1)
+            break;
+
+        n = 1 + n_randint(state, len);
+    }
 
     fmpz_mod_poly_get_fmpz_poly(p, q, ctx);
 
@@ -48,8 +70,19 @@ fmpz_poly_randtest_irreducible1(fmpz_poly_t p, flint_rand_t state, slong len, fl
             fmpz_sub(p->coeffs + i, p->coeffs + i, c);
     }
 
-    fmpz_poly_content(c, p);
-    fmpz_poly_scalar_divexact_fmpz(p, p, c);
+    if (p->length > 1)
+    {
+        fmpz_poly_content(c, p);
+        fmpz_poly_scalar_divexact_fmpz(p, p, c);
+    }
+    else
+    {
+        /* A unit modulo c need not lift to a prime: use c, up to sign. */
+        if (fmpz_sgn(p->coeffs) < 0)
+            fmpz_neg(c, c);
+
+        fmpz_poly_set_fmpz(p, c);
+    }
 
     fmpz_mod_poly_clear(q, ctx);
     fmpz_mod_ctx_clear(ctx);
@@ -59,6 +92,13 @@ fmpz_poly_randtest_irreducible1(fmpz_poly_t p, flint_rand_t state, slong len, fl
 void
 fmpz_poly_randtest_irreducible2(fmpz_poly_t pol, flint_rand_t state, slong len, flint_bitcnt_t bits)
 {
+    /* The loop below only finds factors of positive degree. */
+    if (len <= 1 || bits == 0)
+    {
+        fmpz_poly_randtest_irreducible1(pol, state, len, bits);
+        return;
+    }
+
     while (1)
     {
         slong i;

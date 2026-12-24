@@ -47,7 +47,8 @@ TEST_FUNCTION_START(qfb_cornacchia, state)
                 if (fmpz_fdiv_ui(n, 4) != 0)
                     continue;
                 fmpz_fdiv_q_2exp(n, n, 2);
-                if (fmpz_cmp_ui(n, (ulong) (-Dv)) > 0 && fmpz_is_prime(n))
+                /* (a probable prime: proving primality cost the most) */
+                if (fmpz_cmp_ui(n, (ulong) (-Dv)) > 0 && fmpz_is_probabprime(n))
                     break;
             }
             fmpz_set_si(D, Dv);

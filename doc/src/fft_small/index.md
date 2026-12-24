@@ -1269,8 +1269,9 @@ inverse transform. `sd_fft_trunc_tr` reads the first `otrunc` entries,
 indexed like the output of `sd_fft_trunc`, and sets
 $d_t$ to a value congruent to
 $\sum_{i < \mathtt{otrunc}} d[\mathtt{sd\_fft\_ctx\_trunc\_index}(L, i)]\, w_i^t$
-for $0 \le t < \mathtt{itrunc}$. Each costs the same as the transform it
-transposes.
+for $0 \le t < \mathtt{itrunc}$. Each costs about the same as the
+transform it transposes (the truncated butterflies of `sd_ifft_trunc_tr`
+differ slightly in operation count from those of `sd_ifft_trunc`).
 
 ::: details
 `sd_fft_trunc_tr` accepts inputs in $(-2p, 2p)$ and produces outputs in
@@ -1280,7 +1281,9 @@ truncations are rounded as for the untransposed transforms: for $L > 8$
 to multiples of 256 (`sd_fft_trunc_tr` first zeroes the entries from
 `otrunc` to the next multiple of 256), and for $L \le 8$
 the full transform is computed (`sd_fft_trunc_tr` zeroes the entries from
-`otrunc` on, and `sd_ifft_trunc_tr` ignores `trunc`). The transposed
+`otrunc` on, and `sd_ifft_trunc_tr` ignores `trunc`). Like
+`sd_ifft_trunc`, `sd_ifft_trunc_tr` may overwrite entries past the rounded
+`trunc` but never reads their old values. The transposed
 inverse transform followed by a pointwise product and the transposed
 forward transform computes a transposed convolution; see
 [](fft_small/sd_fft#transposed) and

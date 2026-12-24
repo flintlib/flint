@@ -191,8 +191,8 @@ void _nmod_geometric_progression_extrapolate_init(nmod_geometric_progression_t G
                                                   slong len, nmod_t mod,
                                                   ulong q, ulong inv_q)
 {
-    /* ext_ff: sum_{i=0}^{len-1} x**i / (q**(i+1) - 1)    [for forward]  */
-    /* ext_fb: sum_{i=0}^{len-1} x**i / (q**(-i-1) - 1)   [for backward] */
+    /* ext_ff: sum_{i=0}^{len-2} x**i / (q**(i+1) - 1)    [for forward]  */
+    /* ext_fb: sum_{i=0}^{len-2} x**i / (q**(-i-1) - 1)   [for backward] */
     nmod_poly_init2_preinv(G->ext_ff, mod.n, mod.ninv, len-1);
     nmod_poly_init2_preinv(G->ext_fb, mod.n, mod.ninv, len-1);
     G->ext_ff->length = len-1;
@@ -240,8 +240,8 @@ void _nmod_geometric_progression_interpolate_extrapolate_init(nmod_geometric_pro
                                                               slong len, nmod_t mod,
                                                               ulong q, ulong inv_q)
 {
-    /* ext_ff: sum_{i=0}^{len-1} x**i / (q**(i+1) - 1)    [for forward]  */
-    /* ext_fb: sum_{i=0}^{len-1} x**i / (q**(-i-1) - 1)   [for backward] */
+    /* ext_ff: sum_{i=0}^{len-2} x**i / (q**(i+1) - 1)    [for forward]  */
+    /* ext_fb: sum_{i=0}^{len-2} x**i / (q**(-i-1) - 1)   [for backward] */
     nmod_poly_init2_preinv(G->ext_ff, mod.n, mod.ninv, len-1);
     nmod_poly_init2_preinv(G->ext_fb, mod.n, mod.ninv, len-1);
     G->ext_ff->length = len-1;
@@ -692,6 +692,10 @@ void _nmod_geometric_progression_init_function(nmod_geometric_progression_t G,
     G->ext_ff_fft = NULL;
     G->ext_fb_fft = NULL;
 
+    /* len = 0 (no point): the data of one point, so that G can be used
+       with no point and cleared as usual */
+    len = FLINT_MAX(len, 1);
+
     if (NMOD_CAN_USE_SHOUP(mod))
     {
         const ulong q = nmod_mul(r, r, mod);
@@ -732,7 +736,7 @@ void _nmod_geometric_progression_init_function(nmod_geometric_progression_t G,
                 _nmod_geometric_progression_extrapolate_init(G, len, mod, q, inv_q);
     }
 
-    if ((function & UWORD(8)) && len > 0)
+    if ((function & UWORD(8)) && G->len > 0)
         _nmod_geometric_progression_init_fft(G, len, len, len);
 }
 

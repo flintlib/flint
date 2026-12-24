@@ -12,10 +12,31 @@
 #include "arb.h"
 #include "arb_hypgeom.h"
 
+/* Whether to compute the rising factorial directly rather than as
+   a quotient of gamma functions. Above about 20000 bits, the BSGS
+   algorithm used by arb_hypgeom_rising_ui_rec beats two Stirling series
+   evaluations up to n of a few times prec (when x is not already large,
+   so that the gamma functions do not themselves need argument
+   reduction). */
+static int
+_rising_use_rec(const arb_t x, ulong n, slong prec)
+{
+    double c;
+
+    if (n < FLINT_MAX(prec, 100))
+        return 1;
+
+    if (prec < 40000 || arf_cmpabs_ui(arb_midref(x), prec / 4) >= 0)
+        return 0;
+
+    c = FLINT_MIN(prec / 20000.0, 4.0);
+    return n < c * prec;
+}
+
 void
 arb_hypgeom_rising_ui(arb_t y, const arb_t x, ulong n, slong prec)
 {
-    if (n < FLINT_MAX(prec, 100))
+    if (_rising_use_rec(x, n, prec))
     {
         arb_hypgeom_rising_ui_rec(y, x, n, prec);
     }

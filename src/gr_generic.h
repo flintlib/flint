@@ -221,6 +221,13 @@ WARN_UNUSED_RESULT int gr_generic_cmp(int * res, gr_srcptr x, gr_srcptr y, gr_ct
 WARN_UNUSED_RESULT int gr_generic_cmpabs(int * res, gr_srcptr x, gr_srcptr y, gr_ctx_t ctx);
 WARN_UNUSED_RESULT int gr_generic_cmp_other(int * res, gr_srcptr x, gr_srcptr y, gr_ctx_t y_ctx, gr_ctx_t ctx);
 WARN_UNUSED_RESULT int gr_generic_cmpabs_other(int * res, gr_srcptr x, gr_srcptr y, gr_ctx_t y_ctx, gr_ctx_t ctx);
+WARN_UNUSED_RESULT int gr_generic_sgn_re(int * res, gr_srcptr x, gr_ctx_t ctx);
+WARN_UNUSED_RESULT int gr_generic_sgn_im(int * res, gr_srcptr x, gr_ctx_t ctx);
+WARN_UNUSED_RESULT int gr_generic_cmp_re(int * res, gr_srcptr x, gr_srcptr y, gr_ctx_t ctx);
+WARN_UNUSED_RESULT int gr_generic_cmp_im(int * res, gr_srcptr x, gr_srcptr y, gr_ctx_t ctx);
+WARN_UNUSED_RESULT int gr_generic_cmpabs_re(int * res, gr_srcptr x, gr_srcptr y, gr_ctx_t ctx);
+WARN_UNUSED_RESULT int gr_generic_cmpabs_im(int * res, gr_srcptr x, gr_srcptr y, gr_ctx_t ctx);
+truth_t gr_generic_is_real(gr_srcptr x, gr_ctx_t ctx);
 
 WARN_UNUSED_RESULT int gr_generic_poly_factor_roots(gr_ptr c, gr_vec_t fac, fmpz_vec_t mult, gr_srcptr elt, int flags, gr_ctx_t ctx);
 WARN_UNUSED_RESULT int gr_generic_poly_factor(gr_ptr c, gr_vec_t fac, fmpz_vec_t mult, gr_srcptr elt, int flags, gr_ctx_t ctx);

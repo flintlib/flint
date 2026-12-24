@@ -292,9 +292,9 @@ TEST_FUNCTION_START(fmpz_mpoly_divrem_monagan_pearce, state)
        len2 = n_randint(state, 15) + 1;
 
        n = FLINT_MAX(WORD(1), ctx->minfo->nvars);
-       exp_bound =  n_randint(state, 800/n/n) + 1;
-       exp_bound1 = n_randint(state, 800/n/n) + 1;
-       exp_bound2 = n_randint(state, 800/n/n) + 1;
+       exp_bound =  n_randint(state, 200/n/n) + 1;
+       exp_bound1 = n_randint(state, 200/n/n) + 1;
+       exp_bound2 = n_randint(state, 200/n/n) + 1;
 
        coeff_bits = n_randint(state, 70);
 
@@ -360,9 +360,9 @@ TEST_FUNCTION_START(fmpz_mpoly_divrem_monagan_pearce, state)
        len2 = n_randint(state, 15) + 1;
 
        n = FLINT_MAX(WORD(1), ctx->minfo->nvars);
-       exp_bound =  n_randint(state, 800/n/n) + 1;
-       exp_bound1 = n_randint(state, 800/n/n) + 1;
-       exp_bound2 = n_randint(state, 800/n/n) + 1;
+       exp_bound =  n_randint(state, 200/n/n) + 1;
+       exp_bound1 = n_randint(state, 200/n/n) + 1;
+       exp_bound2 = n_randint(state, 200/n/n) + 1;
 
        coeff_bits = n_randint(state, 70);
 

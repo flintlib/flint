@@ -13,7 +13,7 @@
 #include "nmod_poly.h"
 #include "nmod_poly_mat.h"
 
-void nmod_poly_mat_set_trunc(nmod_poly_mat_t res, const nmod_poly_mat_t pmat, long len)
+void nmod_poly_mat_set_trunc(nmod_poly_mat_t res, const nmod_poly_mat_t pmat, slong len)
 {
     nmod_poly_struct * res_ij;
     nmod_poly_struct * pmat_ij;

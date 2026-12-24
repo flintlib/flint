@@ -14,11 +14,24 @@
 #include "nmod.h"
 #include "nmod_vec.h"
 
+/* The calls pair vec1 with NUM_SHIFTS windows of vec2, 8 entries apart so
+   that each window keeps the 64-byte alignment of the buffers. With one
+   repeated pair of vectors the branch predictor learns the data (with clang
+   at 63-64 bits on Intel, this read 2 to 3 times faster), and the SIMD
+   kernels depend on the placement of their operands. */
+#define NUM_SHIFTS 16
+#define WIN(i) (vec2 + 8 * ((i) % NUM_SHIFTS))
+
 typedef struct
 {
    flint_bitcnt_t bits;
    int fullword;
 } info_t;
+
+static nn_ptr vec_init_aligned(slong len)
+{
+   return flint_aligned_alloc(64, ((len + 7) & ~(slong) 7) * sizeof(ulong));
+}
 
 void sample(void * arg, ulong count)
 {
@@ -37,14 +50,14 @@ void sample(void * arg, ulong count)
 
    nmod_init(&mod, n);
 
-   vec1 = _nmod_vec_init(1000);
-   vec2 = _nmod_vec_init(1000);
-   res = _nmod_vec_init(1000);
+   vec1 = vec_init_aligned(1000);
+   vec2 = vec_init_aligned(1000 + 8 * (NUM_SHIFTS - 1));
+   res = vec_init_aligned(1000);
 
    for (j = 0; j < 1000; j++)
       vec1[j] = n_randint(state, n);
 
-   for (j = 0; j < 1000; j++)
+   for (j = 0; j < 1000 + 8 * (NUM_SHIFTS - 1); j++)
       vec2[j] = n_randint(state, n);
 
    switch (fullword)
@@ -53,7 +66,7 @@ void sample(void * arg, ulong count)
       prof_start();
       for (i = 0; i < count; i++)
          for (j = 0; j < 1000; j++)
-           res[j] = nmod_mul(vec1[j], vec2[j], mod);
+           res[j] = nmod_mul(vec1[j], WIN(i)[j], mod);
       prof_stop();
       break;
 
@@ -61,27 +74,28 @@ void sample(void * arg, ulong count)
       prof_start();
       for (i = 0; i < count; i++)
          for (j = 0; j < 1000; j++)
-           res[j] = _nmod_mul_fullword(vec1[j], vec2[j], mod);
+           res[j] = _nmod_mul_fullword(vec1[j], WIN(i)[j], mod);
       prof_stop();
       break;
 
    case 2:
       prof_start();
       for (i = 0; i < count; i++)
-         _nmod_vec_mul(res, vec1, vec2, 1000, mod);
+         _nmod_vec_mul(res, vec1, WIN(i), 1000, mod);
       prof_stop();
       break;
 
    case 3:
       prof_start();
       for (i = 0; i < count; i++)
-         _nmod_vec_mul_lazy(res, vec1, vec2, 1000, mod);
+         _nmod_vec_mul_lazy(res, vec1, WIN(i), 1000, mod);
       prof_stop();
       break;
    }
 
-   _nmod_vec_clear(vec1);
-   _nmod_vec_clear(vec2);
+   flint_aligned_free(vec1);
+   flint_aligned_free(vec2);
+   flint_aligned_free(res);
    FLINT_TEST_CLEAR(state);
 }
 

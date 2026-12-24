@@ -15,8 +15,6 @@
 #include "gr_poly.h"
 #include "gr_vec.h"
 
-FLINT_DLL extern gr_static_method_table _ca_methods;
-
 static int
 gr_poly_is_normal(const gr_poly_t pol, gr_ctx_t ctx)
 {
@@ -38,11 +36,6 @@ TEST_FUNCTION_START(gr_poly_shiftless_decomposition, state)
         else
         {
             gr_ctx_init_random(ctx, state);
-            while (ctx->methods == _ca_methods)
-            {
-                gr_ctx_clear(ctx);
-                gr_ctx_init_random(ctx, state);
-            }
         }
 
         gr_ptr a = gr_heap_init(ctx);

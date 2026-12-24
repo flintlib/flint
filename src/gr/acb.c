@@ -1079,6 +1079,70 @@ _gr_acb_cmp(int * res, const acb_t x, const acb_t y, const gr_ctx_t ctx)
     }
 }
 
+/* Signs and comparisons of the parts: decided when the balls are exact
+   or do not overlap, as for _gr_arb_cmp. */
+static int
+_arb_sgn_get_int(int * res, const arb_t x)
+{
+    if (arb_is_zero(x))
+        *res = 0;
+    else if (arb_is_positive(x))
+        *res = 1;
+    else if (arb_is_negative(x))
+        *res = -1;
+    else
+    {
+        *res = 0;
+        return GR_UNABLE;
+    }
+    return GR_SUCCESS;
+}
+
+static int
+_arb_cmp_get_int(int * res, const arb_t x, const arb_t y, int abs)
+{
+    int status = GR_SUCCESS;
+
+    if (abs)
+    {
+        arb_t t, u;
+        arb_init(t);
+        arb_init(u);
+        arb_abs(t, x);
+        arb_abs(u, y);
+        status = _arb_cmp_get_int(res, t, u, 0);
+        arb_clear(t);
+        arb_clear(u);
+        return status;
+    }
+
+    if ((arb_is_exact(x) && arb_is_exact(y)) || !arb_overlaps(x, y))
+        *res = arf_cmp(arb_midref(x), arb_midref(y));
+    else
+    {
+        *res = 0;
+        status = GR_UNABLE;
+    }
+    return status;
+}
+
+static int _gr_acb_sgn_re(int * res, const acb_t x, const gr_ctx_t ctx) { return _arb_sgn_get_int(res, acb_realref(x)); }
+static int _gr_acb_sgn_im(int * res, const acb_t x, const gr_ctx_t ctx) { return _arb_sgn_get_int(res, acb_imagref(x)); }
+static int _gr_acb_cmp_re(int * res, const acb_t x, const acb_t y, const gr_ctx_t ctx) { return _arb_cmp_get_int(res, acb_realref(x), acb_realref(y), 0); }
+static int _gr_acb_cmp_im(int * res, const acb_t x, const acb_t y, const gr_ctx_t ctx) { return _arb_cmp_get_int(res, acb_imagref(x), acb_imagref(y), 0); }
+static int _gr_acb_cmpabs_re(int * res, const acb_t x, const acb_t y, const gr_ctx_t ctx) { return _arb_cmp_get_int(res, acb_realref(x), acb_realref(y), 1); }
+static int _gr_acb_cmpabs_im(int * res, const acb_t x, const acb_t y, const gr_ctx_t ctx) { return _arb_cmp_get_int(res, acb_imagref(x), acb_imagref(y), 1); }
+
+static truth_t
+_gr_acb_is_real(const acb_t x, const gr_ctx_t ctx)
+{
+    if (arb_is_zero(acb_imagref(x)))
+        return T_TRUE;
+    if (!arb_contains_zero(acb_imagref(x)))
+        return T_FALSE;
+    return T_UNKNOWN;
+}
+
 static int
 _gr_acb_cmpabs(int * res, const acb_t x, const acb_t y, const gr_ctx_t ctx)
 {
@@ -1439,6 +1503,68 @@ static int
 _gr_acb_beta_lower(acb_t res, const acb_t x, const acb_t y, const acb_t z, int regularized, const gr_ctx_t ctx)
 {
     acb_hypgeom_beta_lower(res, x, y, z, regularized, ACB_CTX_PREC(ctx));
+    return acb_is_finite(res) ? GR_SUCCESS : GR_UNABLE;
+}
+
+static int
+_gr_acb_gamma_lower_inv(acb_t res, const acb_t x, const acb_t y, const gr_ctx_t ctx)
+{
+    if (acb_is_real(x) && acb_is_real(y))
+    {
+        arb_hypgeom_gamma_lower_inv(acb_realref(res), acb_realref(x), acb_realref(y), ACB_CTX_PREC(ctx));
+        arb_zero(acb_imagref(res));
+    }
+    else
+    {
+        acb_indeterminate(res);
+    }
+    return acb_is_finite(res) ? GR_SUCCESS : GR_UNABLE;
+}
+
+static int
+_gr_acb_gamma_upper_inv(acb_t res, const acb_t x, const acb_t y, const gr_ctx_t ctx)
+{
+    if (acb_is_real(x) && acb_is_real(y))
+    {
+        arb_hypgeom_gamma_upper_inv(acb_realref(res), acb_realref(x), acb_realref(y), ACB_CTX_PREC(ctx));
+        arb_zero(acb_imagref(res));
+    }
+    else
+    {
+        acb_indeterminate(res);
+    }
+    return acb_is_finite(res) ? GR_SUCCESS : GR_UNABLE;
+}
+
+static int
+_gr_acb_beta_lower_inv(acb_t res, const acb_t x, const acb_t y, const acb_t z, const gr_ctx_t ctx)
+{
+    if (acb_is_real(x) && acb_is_real(y) && acb_is_real(z))
+    {
+        arb_hypgeom_beta_lower_inv(acb_realref(res), acb_realref(x), acb_realref(y),
+            acb_realref(z), ACB_CTX_PREC(ctx));
+        arb_zero(acb_imagref(res));
+    }
+    else
+    {
+        acb_indeterminate(res);
+    }
+    return acb_is_finite(res) ? GR_SUCCESS : GR_UNABLE;
+}
+
+static int
+_gr_acb_beta_upper_inv(acb_t res, const acb_t x, const acb_t y, const acb_t z, const gr_ctx_t ctx)
+{
+    if (acb_is_real(x) && acb_is_real(y) && acb_is_real(z))
+    {
+        arb_hypgeom_beta_upper_inv(acb_realref(res), acb_realref(x), acb_realref(y),
+            acb_realref(z), ACB_CTX_PREC(ctx));
+        arb_zero(acb_imagref(res));
+    }
+    else
+    {
+        acb_indeterminate(res);
+    }
     return acb_is_finite(res) ? GR_SUCCESS : GR_UNABLE;
 }
 
@@ -2587,6 +2713,13 @@ gr_method_tab_input _acb_methods_input[] =
     {GR_METHOD_ARG,             (gr_funcptr) _gr_acb_arg},
     {GR_METHOD_CMP,             (gr_funcptr) _gr_acb_cmp},
     {GR_METHOD_CMPABS,          (gr_funcptr) _gr_acb_cmpabs},
+    {GR_METHOD_CMP_RE,          (gr_funcptr) _gr_acb_cmp_re},
+    {GR_METHOD_CMP_IM,          (gr_funcptr) _gr_acb_cmp_im},
+    {GR_METHOD_CMPABS_RE,       (gr_funcptr) _gr_acb_cmpabs_re},
+    {GR_METHOD_CMPABS_IM,       (gr_funcptr) _gr_acb_cmpabs_im},
+    {GR_METHOD_SGN_RE,          (gr_funcptr) _gr_acb_sgn_re},
+    {GR_METHOD_SGN_IM,          (gr_funcptr) _gr_acb_sgn_im},
+    {GR_METHOD_IS_REAL,         (gr_funcptr) _gr_acb_is_real},
     {GR_METHOD_MIN,             (gr_funcptr) _gr_acb_min},
     {GR_METHOD_MAX,             (gr_funcptr) _gr_acb_max},
     {GR_METHOD_PI,              (gr_funcptr) _gr_acb_pi},
@@ -2651,6 +2784,10 @@ gr_method_tab_input _acb_methods_input[] =
     {GR_METHOD_GAMMA_UPPER,     (gr_funcptr) _gr_acb_gamma_upper},
     {GR_METHOD_GAMMA_LOWER,     (gr_funcptr) _gr_acb_gamma_lower},
     {GR_METHOD_BETA_LOWER,      (gr_funcptr) _gr_acb_beta_lower},
+    {GR_METHOD_GAMMA_LOWER_INV, (gr_funcptr) _gr_acb_gamma_lower_inv},
+    {GR_METHOD_GAMMA_UPPER_INV, (gr_funcptr) _gr_acb_gamma_upper_inv},
+    {GR_METHOD_BETA_LOWER_INV,  (gr_funcptr) _gr_acb_beta_lower_inv},
+    {GR_METHOD_BETA_UPPER_INV,  (gr_funcptr) _gr_acb_beta_upper_inv},
     {GR_METHOD_EXP_INTEGRAL,    (gr_funcptr) _gr_acb_exp_integral},
     {GR_METHOD_EXP_INTEGRAL_EI, (gr_funcptr) _gr_acb_exp_integral_ei},
     {GR_METHOD_SIN_INTEGRAL,    (gr_funcptr) _gr_acb_sin_integral},

@@ -1,6 +1,6 @@
 [BCS1997]: P. Bürgisser, M. Clausen and M. A. Shokrollahi, *Algebraic Complexity Theory*, Grundlehren der mathematischen Wissenschaften 315, Springer (1997)
 [BGY1980]: R. P. Brent, F. G. Gustavson and D. Y. Y. Yun, "Fast solution of Toeplitz systems of equations and computation of Padé approximants", Journal of Algorithms 1:3 (1980), 259–295
-[BLS2003]: A. Bostan, G. Lecerf and É. Schost, "Tellegen's principle into practice", ISSAC 2003, 37–44
+[BLS2003]: A. Bostan, G. Lecerf and É. Schost, "Tellegen's principle into practice", ISSAC 2003, 37–44, https://doi.org/10.1145/860854.860870
 [BorMoe1974]: A. Borodin and R. Moenck, "Fast modular transforms", Journal of Computer and System Sciences 8:3 (1974), 366–386
 [Fid1972]: C. M. Fiduccia, "Polynomial evaluation via the division algorithm: the fast Fourier transform revisited", Proceedings of the 4th Annual ACM Symposium on Theory of Computing (STOC 1972), 88–93
 [Har2009a]: D. Harvey, "Faster polynomial multiplication via multipoint Kronecker substitution", Journal of Symbolic Computation 44:10 (2009), 1502–1510

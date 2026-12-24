@@ -1,7 +1,7 @@
 ---
 title: Multiplication by a fixed operand (Shoup)
 summary: Computes $ab \bmod n$ for fixed $a$ and $n$ with two low products, one high product and one comparison, using the precomputed quotient $\lfloor aB/n \rfloor$.
-complexity: One high product, two low products and one conditional subtraction per multiplication; one division per fixed operand.
+complexity: One high product, two low products and one conditional subtraction per multiplication; one precomputed quotient per fixed operand, by a division or by a few multiplications with the inverse of $n$.
 order: 20
 ---
 

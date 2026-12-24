@@ -220,12 +220,89 @@ _random_expr_num(gr_ptr x, acb_t z, slong depth, flint_rand_t state, gr_ctx_t K)
     return status;
 }
 
+/* Sign, absolute value and argument of a real number are decided by
+   its sign (not through x / sqrt(x conj(x)), an inversion in the field
+   of x, which took minutes for the first two numbers below); the floor
+   of an integer does not depend on the side of it on which the midpoint
+   of its enclosure lies. */
+static void
+check_real_step_functions(gr_ctx_t QQ)
+{
+    int real;
+
+    for (real = 0; real < 2; real++)
+    {
+        gr_ctx_t K;
+        gr_ptr x, y, z;
+        slong i;
+        const char * neg[3] = { "sin(6*pi/43) - pi - 4/3", "atan(-2) - cos(15*pi/38)", "log(6) - 2^(1/6) + 5/4*cos(30*pi/35) - 3" };
+        const char * ints[2] = {
+            "(2+sqrt(3))^4 + (2-sqrt(3))^4 + (sin(2*atan(-4)) - 2*sin(atan(-4))*cos(atan(-4)))",
+            "((1+sqrt(5))/2)^25 + ((1-sqrt(5))/2)^25 + (cos(2*atan(sqrt(22))) - (2*cos(atan(sqrt(22)))^2 - 1)) * cos(pi/33)" };
+        slong vals[2] = { 194, 167761 };
+
+        gr_ctx_init_tca(K, QQ, real ? TCA_REAL : 0);
+        GR_TMP_INIT3(x, y, z, K);
+
+        for (i = 0; i < 3; i++)
+        {
+            int ok = 1;
+            GR_MUST_SUCCEED(gr_set_str(x, neg[i], K));
+            ok = ok && gr_sgn(y, x, K) == GR_SUCCESS && gr_is_neg_one(y, K) == T_TRUE;
+            ok = ok && gr_csgn(y, x, K) == GR_SUCCESS && gr_is_neg_one(y, K) == T_TRUE;
+            ok = ok && gr_abs(y, x, K) == GR_SUCCESS && gr_add(y, y, x, K) == GR_SUCCESS && gr_is_zero(y, K) == T_TRUE;
+            ok = ok && gr_arg(y, x, K) == GR_SUCCESS && gr_pi(z, K) == GR_SUCCESS && gr_equal(y, z, K) == T_TRUE;
+            ok = ok && gr_neg(z, x, K) == GR_SUCCESS && gr_arg(y, z, K) == GR_SUCCESS && gr_is_zero(y, K) == T_TRUE;
+            ok = ok && gr_sgn(y, z, K) == GR_SUCCESS && gr_is_one(y, K) == T_TRUE;
+            if (!ok)
+            {
+                flint_printf("FAIL: sign of %s (real = %d)\n", neg[i], real);
+                flint_abort();
+            }
+        }
+
+        for (i = 0; i < 2; i++)
+        {
+            int ok = 1;
+            GR_MUST_SUCCEED(gr_set_str(x, ints[i], K));
+            GR_MUST_SUCCEED(gr_set_si(z, vals[i], K));
+            ok = ok && gr_floor(y, x, K) == GR_SUCCESS && gr_equal(y, z, K) == T_TRUE;
+            ok = ok && gr_ceil(y, x, K) == GR_SUCCESS && gr_equal(y, z, K) == T_TRUE;
+            ok = ok && gr_trunc(y, x, K) == GR_SUCCESS && gr_equal(y, z, K) == T_TRUE;
+            ok = ok && gr_nint(y, x, K) == GR_SUCCESS && gr_equal(y, z, K) == T_TRUE;
+            GR_MUST_SUCCEED(gr_neg(x, x, K));
+            GR_MUST_SUCCEED(gr_neg(z, z, K));
+            ok = ok && gr_floor(y, x, K) == GR_SUCCESS && gr_equal(y, z, K) == T_TRUE;
+            ok = ok && gr_ceil(y, x, K) == GR_SUCCESS && gr_equal(y, z, K) == T_TRUE;
+            ok = ok && gr_trunc(y, x, K) == GR_SUCCESS && gr_equal(y, z, K) == T_TRUE;
+            ok = ok && gr_nint(y, x, K) == GR_SUCCESS && gr_equal(y, z, K) == T_TRUE;
+            if (!ok)
+            {
+                flint_printf("FAIL: floor, ceil, trunc or nint of %s (real = %d)\n", ints[i], real);
+                flint_abort();
+            }
+        }
+
+        /* a tie: 17/2 with an exact zero added is rounded to 8 */
+        GR_MUST_SUCCEED(gr_set_str(x, "8 + 1/2 + (tan(atan(-9/5))*cos(atan(-9/5)) - sin(atan(-9/5)))", K));
+        if (gr_nint(y, x, K) != GR_SUCCESS || gr_set_si(z, 8, K) != GR_SUCCESS || gr_equal(y, z, K) != T_TRUE)
+        {
+            flint_printf("FAIL: nint of a tie (real = %d)\n", real);
+            flint_abort();
+        }
+
+        GR_TMP_CLEAR3(x, y, z, K);
+        gr_ctx_clear(K);
+    }
+}
+
 TEST_FUNCTION_START(tca_numeric, state)
 {
     gr_ctx_t QQ, K;
     slong iter;
 
     gr_ctx_init_fmpq(QQ);
+    check_real_step_functions(QQ);
     gr_ctx_init_tca(K, QQ, 0);
 
     for (iter = 0; iter < 200 * flint_test_multiplier(); iter++)

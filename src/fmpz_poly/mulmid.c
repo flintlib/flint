@@ -15,6 +15,7 @@
 #include "fmpz.h"
 #include "fmpz_vec.h"
 #include "fmpz_poly.h"
+#include "fmpz_poly/impl.h"
 #include "fft.h"
 
 #if FLINT_HAVE_FFT_SMALL
@@ -283,6 +284,31 @@ _fmpz_poly_mulmid(fmpz * res, const fmpz * poly1, slong len1,
     sbits2 = (poly1 == poly2 && len1 == len2) ? sbits1 : _fmpz_vec_max_bits(poly2, len2);
     bits1 = FLINT_ABS(sbits1);
     bits2 = FLINT_ABS(sbits2);
+
+#if FLINT_HAVE_FFT_SMALL
+    /* Coefficient sizes differing by a factor of more than 10 at sizes
+       where splitting the large coefficients into chunks beats the
+       methods below (see mulmid_split.c). The first condition is a cheap
+       filter: the split needs at least one chunk of
+       max(2000, 10 (bmin + 1)) bits. */
+    if (len2 >= 8 && FLINT_MAX(bits1, bits2) >= FLINT_MAX(2000, 10 * (FLINT_MIN(bits1, bits2) + 1)))
+    {
+        int use = (bits1 <= bits2) ?
+            _fmpz_poly_mulmid_split_use(len1, len2, bits1, bits2, nlo, nhi) :
+            _fmpz_poly_mulmid_split_use(len2, len1, bits2, bits1, nlo, nhi);
+
+        if (use)
+        {
+            if (bits1 <= bits2)
+                _fmpz_poly_mulmid_split_bits(res, poly1, len1, sbits1, poly2, len2, sbits2,
+                    nlo, nhi, _fmpz_poly_mulmid_split_chunk_limbs(bits1));
+            else
+                _fmpz_poly_mulmid_split_bits(res, poly2, len2, sbits2, poly1, len1, sbits1,
+                    nlo, nhi, _fmpz_poly_mulmid_split_chunk_limbs(bits2));
+            return;
+        }
+    }
+#endif
 
     /* Middle products whose cyclic Schoenhage-Strassen transform is at
        most 3/4 of the truncated length (see fft_convolution_choose_mid),

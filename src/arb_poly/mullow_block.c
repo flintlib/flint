@@ -18,7 +18,7 @@
    from the polynomials `A(x)` and `B(x)` (represented by vectors of
    coefficients ``x`` and ``y``) such that `A(2^{-c} x)` and `B(2^{-c} x)`
    have slowly varying coefficients. */
-static void
+void
 _arb_poly_get_scale(fmpz_t scale, arb_srcptr x, slong xlen,
                                   arb_srcptr y, slong ylen)
 {
@@ -236,6 +236,98 @@ _mag_vec_get_fmpz_2exp_blocks(fmpz * coeffs,
 
 /* Similar to ``_mag_vec_get_fmpz_2exp_blocks``, but takes as input the values
    instead of the radii of ``x``. */
+/* Statistics of the decomposition of the midpoints of x into blocks
+   made by _arb_vec_get_fmpz_2exp_blocks below (same rule), for cost
+   estimates: the number of blocks, the sum of their heights (the bit
+   sizes of their integer coefficients) and the sum of length times
+   height. */
+void
+_arb_vec_block_stats(slong * nblocks, double * sum_height,
+    double * sum_len_height, arb_srcptr x, slong len, const fmpz_t scale,
+    slong prec)
+{
+    fmpz_t top, bot, t, b, v, block_top, block_bot;
+    slong i, bits, maxheight, start;
+    double h;
+    int in_zero;
+
+    fmpz_init(top);
+    fmpz_init(bot);
+    fmpz_init(t);
+    fmpz_init(b);
+    fmpz_init(v);
+    fmpz_init(block_top);
+    fmpz_init(block_bot);
+
+    *nblocks = 0;
+    *sum_height = 0.0;
+    *sum_len_height = 0.0;
+    start = 0;
+    in_zero = 1;
+
+    maxheight = (prec == ARF_PREC_EXACT) ? ARF_PREC_EXACT : ALPHA * prec + BETA;
+
+    for (i = 0; i < len; i++)
+    {
+        bits = arf_bits(arb_midref(x + i));
+
+        if (bits == 0)
+            continue;
+
+        fmpz_set(top, ARF_EXPREF(arb_midref(x + i)));
+        fmpz_submul_ui(top, scale, i);
+        fmpz_sub_ui(bot, top, bits);
+
+        if (in_zero)
+        {
+            fmpz_swap(block_top, top);
+            fmpz_swap(block_bot, bot);
+        }
+        else
+        {
+            fmpz_max(t, top, block_top);
+            fmpz_min(b, bot, block_bot);
+            fmpz_sub(v, t, b);
+
+            if (fmpz_cmp_ui(v, maxheight) < 0)
+            {
+                fmpz_swap(block_top, t);
+                fmpz_swap(block_bot, b);
+            }
+            else
+            {
+                fmpz_sub(v, block_top, block_bot);
+                h = fmpz_get_d(v);
+                *nblocks += 1;
+                *sum_height += h;
+                *sum_len_height += h * (i - start);
+                start = i;
+                fmpz_swap(block_top, top);
+                fmpz_swap(block_bot, bot);
+            }
+        }
+
+        in_zero = 0;
+    }
+
+    if (!in_zero)
+    {
+        fmpz_sub(v, block_top, block_bot);
+        h = fmpz_get_d(v);
+        *nblocks += 1;
+        *sum_height += h;
+        *sum_len_height += h * (len - start);
+    }
+
+    fmpz_clear(top);
+    fmpz_clear(bot);
+    fmpz_clear(t);
+    fmpz_clear(b);
+    fmpz_clear(v);
+    fmpz_clear(block_top);
+    fmpz_clear(block_bot);
+}
+
 static void
 _arb_vec_get_fmpz_2exp_blocks(fmpz * coeffs, fmpz * exps,
     slong * blocks, const fmpz_t scale, arb_srcptr x, slong len, slong prec)

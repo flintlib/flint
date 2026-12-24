@@ -3516,6 +3516,7 @@ tca_hypgeom_pfq_vec(tca_t res, const tca_struct * a, slong p,
 
     status = _tca_view_finish(status, res, real, alg, ctx);
     CA_RETRY_END(status == GR_UNABLE)
+    CA_DENSE_RESULT(res);
     _tca_unlock(ctx);
     return status;
 }

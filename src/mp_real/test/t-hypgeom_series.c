@@ -217,7 +217,8 @@ TEST_FUNCTION_START(mp_real_hypgeom_series, state)
        coefD = q (content mode for large q) */
     for (iter = 0; iter < 200 * flint_test_multiplier(); iter++)
     {
-        flint_set_num_threads(1 + n_randint(state, 4));
+        if (iter % 8 == 0)
+            flint_set_num_threads(1 + n_randint(state, 4));
         slong n = 1 + n_randint(state, (iter % 10 == 0) ? 300 : 40);
         int hyp = n_randint(state, 2);
         fmpz * P, * Q;
@@ -294,7 +295,8 @@ TEST_FUNCTION_START(mp_real_hypgeom_series, state)
        the double range, power -1 */
     for (iter = 0; iter < 300 * flint_test_multiplier(); iter++)
     {
-        flint_set_num_threads(1 + n_randint(state, 4));
+        if (iter % 8 == 0)
+            flint_set_num_threads(1 + n_randint(state, 4));
         slong n = 1 + n_randint(state, (iter % 10 == 0) ? 60 : 12);
         slong d = n_randint(state, 4), Plen, Qlen = d + 1, Rlen, i, M;
         slong bits = (iter % 3 == 0) ? 300 : 60;
@@ -458,7 +460,8 @@ TEST_FUNCTION_START(mp_real_hypgeom_series, state)
        paired factor by factor with |a k + b| <= u k + v for k >= 1 */
     for (iter = 0; iter < 100 * flint_test_multiplier(); iter++)
     {
-        flint_set_num_threads(1 + n_randint(state, 4));
+        if (iter % 8 == 0)
+            flint_set_num_threads(1 + n_randint(state, 4));
         slong n = 1 + n_randint(state, (iter % 10 == 0) ? 40 : 12);
         slong nfac = 1 + n_randint(state, 3), i, j, M;
         int power = n_randint(state, 3) == 0 ? -1 : 1;

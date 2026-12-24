@@ -2457,6 +2457,7 @@ tca_eisenstein_e(tca_t res, ulong k, const tca_t tau_in, gr_ctx_t ctx)
         status = _tca_view_finish(_mod_eisenstein(res, k, tau, ctx), res, real, alg, ctx);
     GR_TMP_CLEAR(tau, ctx);
     CA_RETRY_END(status == GR_UNABLE)
+    CA_DENSE_RESULT(res);
     _tca_unlock(ctx);
     return status;
 }
@@ -2493,6 +2494,7 @@ tca_eisenstein_g(tca_t res, ulong k, const tca_t tau_in, gr_ctx_t ctx)
     status = _tca_view_finish(status, res, real, alg, ctx);
     GR_TMP_CLEAR(tau, ctx);
     CA_RETRY_END(status == GR_UNABLE)
+    CA_DENSE_RESULT(res);
     _tca_unlock(ctx);
     return status;
 }

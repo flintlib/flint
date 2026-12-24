@@ -314,16 +314,20 @@ gr_ctx_init_random_ring_builtin_poly(gr_ctx_t ctx, flint_rand_t state)
     }
 }
 
-void gr_ctx_init_random(gr_ctx_t ctx, flint_rand_t state)
+static void
+_gr_ctx_init_random(gr_ctx_t ctx, flint_rand_t state, int flags)
 {
-    if (n_randint(state, 2))
-    {
-        gr_ctx_init_nmod(_gr_some_base_rings + 1, 1);
-        gr_series_ctx_init(ctx, _gr_some_base_rings + 1, 1);
-        return;
-    }
+    slong which;
 
-    switch (n_randint(state, 12))
+    /* The Calcium fields are exact but can be very slow (with coefficient
+       explosion in many algorithms), so they are opt-in. */
+    do
+    {
+        which = n_randint(state, 12);
+    }
+    while (which == 9 && !(flags & GR_RANDOM_CA));
+
+    switch (which)
     {
         case 0:
         case 1:
@@ -365,26 +369,33 @@ void gr_ctx_init_random(gr_ctx_t ctx, flint_rand_t state)
 */
 }
 
-void gr_ctx_init_random_commutative_ring(gr_ctx_t ctx, flint_rand_t state)
+void gr_ctx_init_random_flags(gr_ctx_t ctx, flint_rand_t state, int flags)
 {
     while (1)
     {
-        gr_ctx_init_random(ctx, state);
-        if (gr_ctx_is_commutative_ring(ctx) == T_TRUE)
+        _gr_ctx_init_random(ctx, state, flags);
+
+        if ((!(flags & GR_RANDOM_COMMUTATIVE_RING) || gr_ctx_is_commutative_ring(ctx) == T_TRUE) &&
+            (!(flags & GR_RANDOM_FIELD) || gr_ctx_is_field(ctx) == T_TRUE))
             break;
+
         gr_ctx_clear(ctx);
     }
 }
 
+void gr_ctx_init_random(gr_ctx_t ctx, flint_rand_t state)
+{
+    gr_ctx_init_random_flags(ctx, state, 0);
+}
+
+void gr_ctx_init_random_commutative_ring(gr_ctx_t ctx, flint_rand_t state)
+{
+    gr_ctx_init_random_flags(ctx, state, GR_RANDOM_COMMUTATIVE_RING);
+}
+
 void gr_ctx_init_random_field(gr_ctx_t ctx, flint_rand_t state)
 {
-    while (1)
-    {
-        gr_ctx_init_random(ctx, state);
-        if (gr_ctx_is_field(ctx) == T_TRUE)
-            break;
-        gr_ctx_clear(ctx);
-    }
+    gr_ctx_init_random_flags(ctx, state, GR_RANDOM_FIELD);
 }
 
 void

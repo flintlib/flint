@@ -472,6 +472,38 @@ TEST_FUNCTION_START(acb_hypgeom_gamma_incomplete_integration, state)
         acb_clear(g0); acb_clear(g1); acb_clear(t);
     }
 
+    /* The same region at a precision above 1000 bits, where the error
+       bounds are below the range of a double: full accuracy, and
+       P(s, z) + Q(s, z) = 1. */
+    {
+        acb_t s, z, p, q;
+        slong prec = 1200;
+
+        acb_init(s); acb_init(z); acb_init(p); acb_init(q);
+
+        /* s = 2^50, z = s - 2^25 */
+        acb_one(s);
+        acb_mul_2exp_si(s, s, 50);
+        acb_one(z);
+        acb_mul_2exp_si(z, z, 25);
+        acb_sub(z, s, z, prec);
+
+        acb_hypgeom_gamma_lower(p, s, z, 1, prec);
+        acb_hypgeom_gamma_upper(q, s, z, 1, prec);
+        acb_add(z, p, q, prec);
+
+        if (acb_rel_accuracy_bits(p) < prec - 12 || acb_rel_accuracy_bits(q) < prec - 12
+            || !arb_contains_si(acb_realref(z), 1))
+        {
+            flint_printf("FAIL: high precision (beyond the contours)\n\n");
+            flint_printf("p = "); acb_printd(p, 30); flint_printf("\n");
+            flint_printf("q = "); acb_printd(q, 30); flint_printf("\n");
+            flint_abort();
+        }
+
+        acb_clear(s); acb_clear(z); acb_clear(p); acb_clear(q);
+    }
+
     flint_set_num_threads(1);
 
     TEST_FUNCTION_END(state);

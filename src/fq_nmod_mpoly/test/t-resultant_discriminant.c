@@ -186,8 +186,9 @@ TEST_FUNCTION_START(fq_nmod_mpoly_resultant_discriminant, state)
 
         len1 = n_randint(state, 12);
         len2 = n_randint(state, 12);
+        /* disc(a*b) costs the most: it is dense in the other variables */
         exp_bound1 = n_randint(state, 4) + 1;
-        exp_bound2 = n_randint(state, 5) + 1;
+        exp_bound2 = n_randint(state, 4) + 1;
         fq_nmod_mpoly_randtest_bound(a, state, len1, exp_bound1, ctx);
         fq_nmod_mpoly_randtest_bound(b, state, len2, exp_bound2, ctx);
 

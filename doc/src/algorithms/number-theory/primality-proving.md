@@ -15,7 +15,10 @@ it decides small inputs directly, tries the classical $n \pm 1$ tests,
 which succeed when $n - 1$ or $n + 1$ is sufficiently factored, and
 otherwise runs one of two general-purpose algorithms: the APRCL test,
 based on Jacobi sums in cyclotomic rings, or elliptic curve primality
-proving (ECPP), which also produces a certificate.
+proving (ECPP), which also produces a certificate. With AVX-512 IFMA,
+inputs below $2^{256}$ are instead decided by Miller's test, which relies
+on GRH for Dirichlet L-functions, taken as proved in FLINT
+([](algorithms/number-theory/primality-miller), [](guide/correctness/guarantees#grh)).
 
 ## Tests based on $n \pm 1$ {#n-pm-1}
 
@@ -202,10 +205,14 @@ For $n$ beyond two words, `fmpz_is_prime` proceeds as follows:
 1. Trial division by about as many primes as $n$ has bits, a test for
    being a square, and a base-2 strong probable prime test, which reject
    almost all composites cheaply.
-2. The $n \pm 1$ tests, if the feasibility check says they can succeed
-   (with the small factor base described above when step 3 would use
+2. With AVX-512 IFMA, if $n < 2^{256}$:
+   [Miller's test](algorithms/number-theory/primality-miller), which is
+   faster than both the $n \pm 1$ tests and ECPP at these sizes, and a
+   proof by GRH for Dirichlet L-functions. Nothing else is tried.
+3. The $n \pm 1$ tests, if the feasibility check says they can succeed
+   (with the small factor base described above when step 4 would use
    ECPP).
-3. Otherwise ECPP if $n$ has at least as many bits as a threshold that
+4. Otherwise ECPP if $n$ has at least as many bits as a threshold that
    depends on the number of threads available (82 bits for one or two
    threads, so that ECPP gets every $n$ not certified by `n_ll_is_prime`,
    which covers all $n < 2^{81}$ and the 82-bit $n$ below
@@ -217,9 +224,10 @@ For $n$ beyond two words, `fmpz_is_prime` proceeds as follows:
    threads. With one thread, ECPP is about 1.6 times faster than APRCL at
    96 bits and 2 times at 400 bits.
 
-For two-word $n$, `n_ll_is_prime` first does trial division and a base-2
-strong probable prime test and can certify many inputs directly; the
-others go through steps 2 and 3. Word-size $n$ are decided by
+For two-word $n$, `n_ll_is_prime_sw` first does trial division and a
+base-2 strong probable prime test and certifies every $n < \psi_{13}$
+directly; with IFMA, `n_ll_is_prime` decides the rest by Miller's test,
+and otherwise they go through steps 3 and 4. Word-size $n$ are decided by
 `n_is_prime`. To prove a number prime and keep the proof,
 use `ecpp_prove`; a certificate can be checked by `ecpp_verify` or by
 PARI/GP.

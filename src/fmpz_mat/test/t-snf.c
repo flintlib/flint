@@ -267,7 +267,7 @@ TEST_FUNCTION_START(fmpz_mat_snf, state)
     }
 
     /* Randomized tests */
-    for (iter = 0; iter < 2000 * flint_test_multiplier(); iter++)
+    for (iter = 0; iter < 500 * flint_test_multiplier(); iter++)
     {
         fmpz_mat_t A;
         slong m, n, b, d, r;

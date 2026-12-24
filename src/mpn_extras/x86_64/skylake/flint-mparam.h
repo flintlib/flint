@@ -164,10 +164,20 @@
 /*
     nmod_vec_dot: the split-limbs SIMD dot product (AVX2 / AVX-512, moduli
     above 2^32) is used from this length on (0: never); see src/nmod_vec.h
-    (measured on Intel Xeon Gold 6246R (Cascade Lake, AVX-512); client
-    Skylake (AVX2 only) not measured)
+    (measured on Intel Xeon Gold 6246R (Cascade Lake, AVX-512): against
+    _DOT2, 0.89-0.97x at 96-160 terms, ahead from 192, up to 1.62x at 2048,
+    Dec 2026; client Skylake (AVX2 only) not measured)
 */
-#define FLINT_NMOD_VEC_DOT_SPLIT_LIMBS_MIN_LEN 128
+#define FLINT_NMOD_VEC_DOT_SPLIT_LIMBS_MIN_LEN 192
+
+/*
+    nmod_vec_dot: the same in the three-limb band (moduli above about 2^61
+    at 128 terms), where split limbs beat _DOT3 from 128 terms already:
+    1.34x at 63-64 bits in the callers (dot products, classical matrix
+    products; Intel Xeon Gold 6246R, Dec 2026); without this definition,
+    the two-limb value above
+*/
+#define FLINT_NMOD_VEC_DOT3_SPLIT_LIMBS_MIN_LEN 128
 
 /*
     nmod_vec_dot: split limbs are used for moduli up to 2^this; see
@@ -184,12 +194,16 @@
 #define FLINT_NMOD_VEC_DOT_U52_MIN_LEN 40
 
 /*
-    nmod_vec: the 512-bit kernels of _nmod_vec_reduce, _mul,
-    _scalar_mul_nmod and _scalar_addmul_nmod run from this length on
-    (NMOD_VEC_SIMD_MIN_LEN in src/nmod_vec.h). On Intel, a 512-bit load of
-    entries written just before by narrow stores waits for these stores
-    (no store forwarding): 8-15 such entries ran at 0.60-0.95x, and from
-    16 entries the kernels gained (Ice Lake, Cascade Lake, Nov 2026)
+    nmod_vec: with the 512-bit kernels, FLINT's callers of _nmod_vec_reduce
+    and _nmod_vec_mul keep inline loops below this length
+    (NMOD_VEC_SIMD_MIN_LEN in src/nmod_vec.h); these functions run their
+    kernels from this length (NMOD_VEC_SIMD_REDUCE_MUL_MIN_LEN), and the
+    products by a scalar from half of it (NMOD_VEC_SIMD_SCALAR_MIN_LEN). On
+    Intel, a 512-bit load of entries written just before by narrow stores
+    waits for these stores (no store forwarding): 8-15 such entries ran at
+    0.60-0.95x (Nov 2026); the kernels of reduce and mul won from 10-13
+    such entries, and from 2-5 entries otherwise (Ice Lake, Cascade Lake,
+    Dec 2026)
 */
 #define FLINT_NMOD_VEC_AVX512_MIN_LEN 16
 

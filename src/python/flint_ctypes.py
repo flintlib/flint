@@ -362,6 +362,11 @@ libgr.gr_get_str.argtypes = (ctypes.POINTER(ctypes.c_char_p), ctypes.c_void_p, c
 libgr.gr_get_str_n.argtypes = (ctypes.POINTER(ctypes.c_char_p), ctypes.c_void_p, c_slong, ctypes.POINTER(gr_ctx_struct))
 libgr.gr_cmp.argtypes = (ctypes.POINTER(ctypes.c_int), ctypes.c_void_p, ctypes.c_void_p, ctypes.POINTER(gr_ctx_struct))
 libgr.gr_cmpabs.argtypes = (ctypes.POINTER(ctypes.c_int), ctypes.c_void_p, ctypes.c_void_p, ctypes.POINTER(gr_ctx_struct))
+for _name in ("gr_cmp_re", "gr_cmp_im", "gr_cmpabs_re", "gr_cmpabs_im"):
+    getattr(libgr, _name).argtypes = (ctypes.POINTER(ctypes.c_int), ctypes.c_void_p, ctypes.c_void_p, ctypes.POINTER(gr_ctx_struct))
+for _name in ("gr_sgn_re", "gr_sgn_im"):
+    getattr(libgr, _name).argtypes = (ctypes.POINTER(ctypes.c_int), ctypes.c_void_p, ctypes.POINTER(gr_ctx_struct))
+libgr.gr_is_real.argtypes = (ctypes.c_void_p, ctypes.POINTER(gr_ctx_struct))
 
 libgr.gr_heap_clear.argtypes = (ctypes.c_void_p, ctypes.POINTER(gr_ctx_struct))
 
@@ -2301,6 +2306,38 @@ class gr_ctx:
         """
         return ctx._ternary_op_with_flag(a, b, x, regularized, libgr.gr_beta_lower, "beta_lower($a, $b, $x)")
 
+    def gamma_lower_inv(ctx, s, p):
+        """
+            >>> RR.gamma_lower_inv(3, 0.25)
+            [1.727299417860519 +/- 4.38e-16]
+            >>> CC.gamma_lower_inv(3, 0.25+1j)
+            Traceback (most recent call last):
+              ...
+            FlintUnableError: failed to compute gamma_lower_inv(s, p) in {Complex numbers (acb, prec = 53)} for {s = 3.000000000000000}, {p = (0.2500000000000000 + 1.000000000000000*I)}
+        """
+        return ctx._binary_op(s, p, libgr.gr_gamma_lower_inv, "gamma_lower_inv($s, $p)")
+
+    def gamma_upper_inv(ctx, s, q):
+        """
+            >>> RR.gamma_upper(3, RR.gamma_upper_inv(3, 0.25), regularized=True)
+            [0.250000000000000 +/- 2.17e-16]
+        """
+        return ctx._binary_op(s, q, libgr.gr_gamma_upper_inv, "gamma_upper_inv($s, $q)")
+
+    def beta_lower_inv(ctx, a, b, p):
+        """
+            >>> RR.beta_lower_inv(2, 3, 0.5)
+            [0.3857275681323895 +/- 6.45e-17]
+        """
+        return ctx._ternary_op(a, b, p, libgr.gr_beta_lower_inv, "beta_lower_inv($a, $b, $p)")
+
+    def beta_upper_inv(ctx, a, b, q):
+        """
+            >>> RR.beta_lower(2, 3, RR.beta_upper_inv(2, 3, 0.25), regularized=True)
+            [0.75000000000000 +/- 2.11e-15]
+        """
+        return ctx._ternary_op(a, b, q, libgr.gr_beta_upper_inv, "beta_upper_inv($a, $b, $q)")
+
     def exp_integral(ctx, x, y):
         """
             >>> RR.exp_integral(1, 2)
@@ -2922,7 +2959,7 @@ class gr_ctx:
             >>> ZZx.falling(ZZx([0,1]), 5)
             x^5-10*x^4+35*x^3-50*x^2+24*x
             >>> RR.log(RR.falling(RR.pi(), 10**7))
-            [151180898.717408 +/- 5.16e-7]
+            [151180898.717408 +/- 5.12e-7]
             >>> RR.falling(10.5, 3.5)
             [2360.99664364330 +/- 4.00e-12]
 
@@ -2998,7 +3035,7 @@ class gr_ctx:
             >>> RRser.gamma(RRser("1+x",error=2))
             1 + [-0.577215664901533 +/- 3.58e-16]*x + O(x^2)
             >>> CCser.gamma(CCser("1+I*x",error=2))
-            ([1.00000000000000 +/- 2.41e-16] + [+/- 3.63e-21]*I) + ([+/- 2.61e-20] + [-0.57721566490153 +/- 3.87e-15]*I)*x + O(x^2)
+            1 + ([-0.577215664901533 +/- 3.59e-16]*I)*x + O(x^2)
             >>> RRser("x").gamma()
             Traceback (most recent call last):
               ...
@@ -3028,11 +3065,11 @@ class gr_ctx:
             >>> RR.rgamma(10)
             [2.755731922398589e-6 +/- 5.96e-22]
             >>> CC.rgamma(10+1j)
-            ([-1.832460269663227e-6 +/- 8.72e-22] + [-2.253146713119946e-6 +/- 8.64e-22]*I)
+            ([-1.832460269663227e-6 +/- 7.91e-22] + [-2.253146713119946e-6 +/- 8.32e-22]*I)
             >>> RRser.rgamma(RRser("1+x",error=2))
             1 + [0.577215664901533 +/- 3.58e-16]*x + O(x^2)
             >>> CCser.rgamma(CCser("1+I*x",error=2))
-            ([1.000000000000000 +/- 2.35e-16] + [+/- 3.63e-21]*I) + ([+/- 2.61e-20] + [0.57721566490153 +/- 3.95e-15]*I)*x + O(x^2)
+            1 + ([0.577215664901533 +/- 3.59e-16]*I)*x + O(x^2)
         """
         return ctx._unary_op(x, libgr.gr_rgamma, "lgamma($x)")
 
@@ -3045,7 +3082,7 @@ class gr_ctx:
             >>> RRser.digamma(RRser("1+x",error=2))
             [-0.5772156649015329 +/- 9.00e-17] + [1.644934066848226 +/- 4.71e-16]*x + O(x^2)
             >>> CCser.digamma(CCser("1+I*x",error=2))
-            ([-0.5772156649015329 +/- 5.96e-17] + [+/- 7.87e-20]*I) + ([+/- 1.44e-19] + [1.644934066848226 +/- 6.75e-16]*I)*x + O(x^2)
+            [-0.5772156649015329 +/- 4.15e-17] + ([1.644934066848226 +/- 6.32e-16]*I)*x + O(x^2)
         """
         return ctx._unary_op(x, libgr.gr_digamma, "digamma($x)")
 
@@ -3073,7 +3110,7 @@ class gr_ctx:
             >>> ZZp64.harmonic(1000)
             6514760847963681162
             >>> RR.harmonic(10.5)
-            [2.97545479443731 +/- 5.16e-15]
+            [2.97545479443731 +/- 5.15e-15]
             >>> RR.harmonic(15092688622113788323693563264538101449859497)
             [100.000000000000 +/- 4.34e-14]
         """
@@ -3181,7 +3218,7 @@ class gr_ctx:
             >>> CC.polylog(2, -1)
             [-0.822467033424113 +/- 3.21e-16]
             >>> CCser.polylog(CCser("0.5+x", error=2), CCser("0.5"))
-            [0.80612672304285 +/- 4.71e-15] + ([-0.2905212160378 +/- 3.08e-14] + [+/- 1.97e-14]*I)*x + O(x^2)
+            [0.80612672304285 +/- 4.67e-15] + ([-0.2905212160378 +/- 2.94e-14] + [+/- 1.97e-14]*I)*x + O(x^2)
             >>> CCser.polylog(CCser("0.5+x", error=2), CCser("0.5+x"))
             Traceback (most recent call last):
               ...
@@ -3195,7 +3232,7 @@ class gr_ctx:
         Polygamma function.
 
             >>> CC.polygamma(2, 3)
-            [-0.1541138063191886 +/- 7.16e-17]
+            [-0.1541138063191886 +/- 7.26e-17]
         """
         return ctx._binary_op(s, z, libgr.gr_polygamma, "polygamma($s, $z)")
 
@@ -4339,6 +4376,89 @@ class gr_elem:
             if status & GR_UNABLE: raise Undecidable(f"unable to compare x = {self} and y = {other} in {self.parent()}")
             if status & GR_DOMAIN: raise ValueError(f"ordering not defined for x = {self} and y = {other} in {self.parent()}")
         return c[0]
+
+    def _cmp_fun(self, other, op, rstr):
+        self, other = gr_elem._binary_coercion(self, other)
+        c = (ctypes.c_int * 1)()
+        status = op(c, self._ref, other._ref, self._ctx)
+        if status:
+            if status & GR_UNABLE: raise Undecidable(f"unable to compare {rstr} for x = {self} and y = {other} in {self.parent()}")
+            if status & GR_DOMAIN: raise ValueError(f"{rstr} not defined for x = {self} and y = {other} in {self.parent()}")
+        return c[0]
+
+    def _sgn_fun(self, op, rstr):
+        c = (ctypes.c_int * 1)()
+        status = op(c, self._ref, self._ctx)
+        if status:
+            if status & GR_UNABLE: raise Undecidable(f"unable to decide {rstr} for x = {self} in {self.parent()}")
+            if status & GR_DOMAIN: raise ValueError(f"{rstr} not defined for x = {self} in {self.parent()}")
+        return c[0]
+
+    def cmpabs(self, other):
+        """
+        Compare the absolute values: -1, 0 or 1.
+
+            >>> QQbar(2).sqrt().cmpabs(QQbar(-3).sqrt())
+            -1
+            >>> C = ComplexField_tca(); (C.i() + 1).cmpabs(C(2).sqrt()), C.pi().cmpabs(-C.i() * 3)
+            (0, 1)
+        """
+        return gr_elem._cmp_fun(self, other, libgr.gr_cmpabs, "|x|, |y|")
+
+    def cmp_re(self, other):
+        """
+        Compare the real parts (``cmp_im``: the imaginary parts;
+        ``cmpabs_re``, ``cmpabs_im``: their absolute values): -1, 0 or 1.
+
+            >>> x = QQbar(2).sqrt() + QQbar(-3).sqrt(); y = QQbar(-1).sqrt() - 2
+            >>> x.cmp_re(y), x.cmp_im(y), x.cmpabs_re(y), x.cmpabs_im(y)
+            (1, 1, -1, 1)
+            >>> C = ComplexField_tca(); x = C.pi() + C.i() * C(1).exp(); y = C(1).exp() - C.i() * C.pi()
+            >>> x.cmp_re(y), x.cmp_im(y), x.cmpabs_re(y), x.cmpabs_im(y)
+            (1, 1, 1, -1)
+            >>> x.cmp_re(x.conj()), x.cmp_im(x.conj()), x.cmpabs_im(x.conj())
+            (0, 1, 0)
+            >>> I = ZZi.i(); (3 - 4*I).cmp_re(2 + 5*I), (3 - 4*I).cmp_im(2 + 5*I), (3 - 4*I).cmpabs_im(2 + 4*I)
+            (1, -1, 0)
+        """
+        return gr_elem._cmp_fun(self, other, libgr.gr_cmp_re, "Re(x), Re(y)")
+
+    def cmp_im(self, other):
+        return gr_elem._cmp_fun(self, other, libgr.gr_cmp_im, "Im(x), Im(y)")
+
+    def cmpabs_re(self, other):
+        return gr_elem._cmp_fun(self, other, libgr.gr_cmpabs_re, "|Re(x)|, |Re(y)|")
+
+    def cmpabs_im(self, other):
+        return gr_elem._cmp_fun(self, other, libgr.gr_cmpabs_im, "|Im(x)|, |Im(y)|")
+
+    def sgn_re(self):
+        """
+        The sign of the real part (``sgn_im``: of the imaginary part) as
+        an integer -1, 0 or 1.
+
+            >>> x = QQbar(-3).sqrt() - 1; x.sgn_re(), x.sgn_im()
+            (-1, 1)
+            >>> C = ComplexField_tca(); x = (C.i() * C(2).sqrt()).exp(); x.sgn_re(), x.sgn_im(), (x + 1 / x).sgn_im()
+            (1, 1, 0)
+            >>> (CC(2) - 3 * CC.i()).sgn_re(), (CC(2) - 3 * CC.i()).sgn_im()
+            (1, -1)
+        """
+        return gr_elem._sgn_fun(self, libgr.gr_sgn_re, "the sign of Re(x)")
+
+    def sgn_im(self):
+        return gr_elem._sgn_fun(self, libgr.gr_sgn_im, "the sign of Im(x)")
+
+    def is_real(self):
+        """
+        Whether the element is a real number.
+
+            >>> QQbar(2).sqrt().is_real(), QQbar(-2).sqrt().is_real(), ZZi(3).is_real(), QQ(2).is_real()
+            (True, False, True, True)
+            >>> C = ComplexField_tca(); x = (C.i() * C(2).sqrt()).exp(); x.is_real(), (x + 1 / x).is_real()
+            (False, True)
+        """
+        return self._unary_predicate(self, libgr.gr_is_real, "is_real")
 
     def __lt__(self, other):
         return gr_elem._cmp(self, other) < 0
@@ -5641,6 +5761,7 @@ TCA_ALGEBRAIC = 4
 GR_TOWER_PRINT_NUMERIC = 1
 GR_TOWER_PRINT_SYMBOLIC = 2
 GR_TOWER_PRINT_DEFS = 4
+GR_TOWER_PRINT_REDUCED = 8
 GR_TOWER_GENS_SPLIT_IMAGINARY = 1
 GR_TOWER_GENS_COMPOSITE_ROOTS = 2
 GR_TOWER_GENS_COMPOSITE_RADICALS = 4
@@ -5658,6 +5779,7 @@ def _gr_tower_option_names():
 GR_TOWER_OPTION_NAMES = _gr_tower_option_names()
 GR_TOWER_TRIG_EXPONENTIAL = 0
 GR_TOWER_TRIG_TANGENT = 1
+GR_TOWER_TRIG_EXPONENTIAL_REAL = 2
 
 class gr_ctx_tca(gr_ctx):
     r"""
@@ -5732,7 +5854,7 @@ class gr_ctx_tca(gr_ctx):
         >>> (C(1)/4).digamma()
         (-pi-6*t4-2*t3)/2 {t3 = euler; t4 = log(2)}
         >>> C.lambertw(3*C(3).exp()), C.polylog(2, C(1)/2)
-        (3, (pi^2-6*t4^2)/12 {t4 = log(2)})
+        (3, (-6*t4^2+pi^2)/12 {t4 = log(2)})
         >>> C.lambertw(C(1)).exp() * C.lambertw(C(1))
         1
         >>> C.polygamma(1, C(3)/4), C.polylog(2, C.i())
@@ -5815,18 +5937,22 @@ class gr_ctx_tca(gr_ctx):
         """
         return libgr.tca_ctx_num_towers(self._ref)
 
-    def set_print(self, numeric=False, symbolic=True, defs=True, digits=6):
+    def set_print(self, numeric=False, symbolic=True, defs=True, digits=6, reduced=False):
         """
         Sets the printing of elements: a numerical value with the
         given number of digits, the symbolic expression in the
         generators, and the definitions of the generators involved.
+        With reduced=True, an element computed before its tower was
+        simplified is printed in the current form of the tower (from a
+        reduced copy) rather than as stored.
         Called without arguments, restores the default (expression with
-        definitions).
+        definitions, as stored).
         """
         flags = 0
         if numeric: flags |= GR_TOWER_PRINT_NUMERIC
         if symbolic: flags |= GR_TOWER_PRINT_SYMBOLIC
         if defs: flags |= GR_TOWER_PRINT_DEFS
+        if reduced: flags |= GR_TOWER_PRINT_REDUCED
         libgr.tca_ctx_set_print(self._ref, flags, digits)
 
     @property
@@ -5898,7 +6024,9 @@ class gr_ctx_tca(gr_ctx):
         power orders are used. ``trig_form`` selects the form of sin,
         cos and tan of real arguments in the complex field:
         GR_TOWER_TRIG_EXPONENTIAL (through exp) or GR_TOWER_TRIG_TANGENT
-        (through tangents, as in the real field). Elements of number
+        (through tangents, as in the real field);
+        GR_TOWER_TRIG_EXPONENTIAL_REAL (experimental) makes the real
+        field use the forms of the complex field. Elements of number
         fields of one generator of degree up to ``dense_form_degree_limit``
         (default 2^20) also have a dense form (a polynomial in the
         generator, multiplied with FLINT's polynomial arithmetic), on which
@@ -9793,20 +9921,6 @@ ZZx_fmpz_poly = PolynomialRing_fmpz_poly()
 QQx_fmpq_poly = PolynomialRing_fmpq_poly()
 
 
-class fmpz_poly(gr_poly):
-    _struct_type = fmpz_poly_struct
-
-    @staticmethod
-    def _default_context():
-        return ZZx_fmpz_poly
-
-    def __init__(self, val=None, context=None):
-        if isinstance(val, (list, tuple)):
-            gr_elem.__init__(self, ZZx_gr_poly(val), context)
-        else:
-            gr_elem.__init__(self, val, context)
-
-
 class fmpz_mpoly(gr_elem):
     _struct_type = fmpz_mpoly_struct
 
@@ -11372,6 +11486,12 @@ def test_psl2z():
     assert raises(lambda: PSL2Z(M([[1, 2], [3, 4]])), ValueError)
 
 def test_polynomial():
+    p = ZZx([1, 2])
+    assert type(p) is fmpz_poly
+    product = p * fmpz_poly([0, 1])
+    assert type(product) is fmpz_poly
+    assert product == ZZx([0, 1, 2])
+
     poly_types = [ZZx_fmpz_poly, ZZx_gr_poly, QQx_fmpq_poly, QQx_gr_poly]
     for A in poly_types:
         for B in poly_types + [VecZZ, VecQQ]:

@@ -13,8 +13,6 @@
 #include "gr_mat.h"
 #include "gr_poly.h"
 
-FLINT_DLL extern gr_static_method_table _ca_methods;
-
 TEST_GR_FUNCTION_START(gr_mat_gr_poly_solve_lode_newton, state, count_success, count_domain, count_unable)
 {
     slong iter;
@@ -32,8 +30,7 @@ TEST_GR_FUNCTION_START(gr_mat_gr_poly_solve_lode_newton, state, count_success, c
         sol_len = 1 + n_randint(state, 16);
 
         gr_ctx_init_random(ctx, state);
-        /* Hack: avoid CA because slow */
-        while (ctx->methods == _ca_methods || gr_ctx_is_finite_characteristic(ctx) != T_FALSE || gr_ctx_is_field(ctx) != T_TRUE)
+        while (gr_ctx_is_finite_characteristic(ctx) != T_FALSE || gr_ctx_is_field(ctx) != T_TRUE)
         {
             gr_ctx_clear(ctx);
             gr_ctx_init_random(ctx, state);

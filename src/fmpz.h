@@ -692,6 +692,7 @@ int fmpz_is_prime_pseudosquare(const fmpz_t n);
 int fmpz_is_prime_pocklington(fmpz_t F, fmpz_t R, const fmpz_t n, nn_ptr pm1, slong num_pm1);
 int fmpz_is_prime_morrison(fmpz_t F, fmpz_t R, const fmpz_t n, nn_ptr pm1, slong num_pm1);
 int fmpz_is_prime(const fmpz_t p);
+int fmpz_is_prime_miller(const fmpz_t n);
 
 void fmpz_nextprime(fmpz_t res, const fmpz_t n, int proved);
 

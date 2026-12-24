@@ -285,7 +285,11 @@ void sd_fft_ctx_fit_depth_with_lock(sd_fft_ctx_t Q, ulong k);
 FLINT_FORCE_INLINE void sd_fft_ctx_fit_depth(sd_fft_ctx_t Q, ulong depth)
 {
 #if FLINT_USES_PTHREAD
-    ulong tdepth = (ulong)atomic_load_explicit(&Q->w2tab_depth, memory_order_relaxed);
+    /* acquire pairs with the store in sd_fft_ctx_fit_depth_with_lock: a
+       thread that sees the new depth also sees the tables w2tab[k] filled
+       before it (a relaxed load does not order them on weak-memory
+       machines such as AArch64) */
+    ulong tdepth = (ulong)atomic_load_explicit(&Q->w2tab_depth, memory_order_acquire);
 #else
     ulong tdepth = (ulong)Q->w2tab_depth;
 #endif

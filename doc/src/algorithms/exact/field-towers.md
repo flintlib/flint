@@ -195,7 +195,10 @@ context is made. Every context, current or superseded, records for each
 variable the stable identifier of the generator it represents, so that
 elements created in old contexts remain convertible after reorderings
 and eliminations. Conversion is a renaming of variables, done lazily
-when an element is next used.
+when an element is next used: in a scratch copy when the element is a
+source operand, which is never written
+([](algorithms/exact/tower-representations#elements)), and in the
+element itself when it is the result.
 
 *Example (layout).* For the tower $\mathbb{Q}(\sqrt 2)(\sqrt{1 + \sqrt
 2})$ above, a fixed tower made by `gr_tower_init` has capacity 8: $a_1$
@@ -436,7 +439,9 @@ primes: $\sqrt{a/b}$ and $\sqrt[n]{a/b}$ are factored, so that $\sqrt 6
 = \sqrt 2 \sqrt 3$ and $\sqrt{12} = 2\sqrt 3$ hold without any search,
 and Mordell's theorem proves the degrees. The factorization is by trial
 division, with word-size cofactors factored completely; a cofactor
-beyond that remains a single opaque radicand. Roots of prime power
+beyond that remains a single opaque radicand
+(`GR_TOWER_OPT_RADICAL_FACTOR` changes how far the factorization goes,
+[](#atomization)). Roots of prime power
 orders are likewise decomposed, as for roots of unity.
 
 The square root of a negative rational $-AB^2$ ($A$ squarefree) is
@@ -553,6 +558,23 @@ followed by a Euclidean reduction), and the factorization in
 $\mathbb{Z}[i]$ uses FLINT's Gaussian integers. The branch, a multiple
 of $\pi i/4$, is determined numerically.
 
+The primes are those found by trial division
+(`GR_TOWER_OPT_SMOOTH_LIMIT` of them, 3512 by default, the primes below
+$2^{15}$), and those of a cofactor which fits in a word. A larger
+cofactor of the denominator is the argument of one generator, and so is
+what remains of the Gaussian integer $w$ in the numerator, normalized
+by a unit and by conjugation to $a + bi$ with $a > b > 0$: the
+logarithm of the other one of the pair is $\log \overline w = \log
+N(w) - \log w$ with the real generator $\log N(w)$, as for the two
+primes above a rational prime. So $\arctan(1/M) = \operatorname{Im}
+\log(M + i)$ is $(2\log(M + i) - \log(M^2 + 1))/(2i)$ when $M^2 + 1$
+is not factored, and its conjugate is known to the tower. (The two
+were unrelated generators $\log(M + i)$ and $\log(1 + Mi)$, conjugate
+up to $\pi i/2$, and $\overline{\overline z} = z$ for $z = \log
+\Gamma(-3 - i \arctan 10^{-24})$ did not finish in 20 s; it takes 2 s.)
+`GR_TOWER_OPT_LOG_FACTOR` changes how far the factorization goes
+([](#atomization)).
+
 Logarithms of pairwise non-associate Gaussian primes are linearly
 independent over $\mathbb{Q}$ together with $\pi i$, by unique
 factorization in $\mathbb{Z}[i]$: a relation would make a product of
@@ -573,6 +595,69 @@ Conversely, $\exp\bigl(\sum_j c_j \log u_j + r\pi i\bigr)$ with rational
 $c_j$, $r$ and algebraic $u_j$ is a product of principal powers
 $u_j^{c_j}$ and the root of unity $e^{r\pi i}$; for instance $\exp((\log
 2i - \pi i/2)/2)$ is the canonical $\sqrt 2$.
+
+The logarithms of elements $w_j$ which are not algebraic numbers (up to
+four of them, with coefficients $p_j/q$ of a common denominator $q \le
+64$, and when the product of the numbers of terms of the $w_j$, with
+the multiplicities $|p_j|$, is at most $2^{18}$) are combined into one
+root. With $p_j = q a_j + b_j$, $0 \le b_j < q$,
+
+$$
+\exp\Bigl(\sum_j \frac{p_j}{q} \log w_j\Bigr)
+  = \zeta \prod_j w_j^{a_j} \Bigl(\prod_j w_j^{b_j}\Bigr)^{1/q},
+$$
+
+where $\zeta$ is a $q$-th root of unity, since the $q$-th powers of the
+two sides are equal. It is identified from enclosures of the two sides
+(the one $q$-th root of unity in the enclosure of their quotient); when
+it is not, the exponential is a generator as before. For a single
+logarithm, $\exp(c \log w)$ is the power $(w^{1/q})^{b} w^{a}$ of the
+principal root, with $\zeta = 1$. So $\exp(\tfrac12 \log \pi) =
+\sqrt\pi$, and
+
+$$
+e^{i \arg z} = \exp\bigl(\tfrac12 (\log z - \log \overline z)\bigr)
+  = \pm \frac{\sqrt{z \overline z}}{\overline z} = \frac{|z|}{\overline z},
+$$
+
+with the square root that $|z|$ is, so that $|z|\, e^{i \arg z} = z$
+holds by the arithmetic of the field. As an exponential generator, its
+relation $e^{2 i \arg z} = z/\overline z$ is found by the zero test
+([](algorithms/exact/zero-testing#richardson)), but the elimination
+needs $z/\overline z$ in the nested field, an inverse which is not
+computed when the estimate of its work is too large
+([](algorithms/exact/tower-representations#canonical)): the identity
+was undecided for 27 of 533 random numbers $z = x + iy$, among them
+$\cos(17\pi/31) + i \operatorname{atan}(3/4)$.
+
+Two cases of the rule do not need the root of the product.
+
+- *Integer coefficients.* $\exp(\sum_j a_j \log w_j + r\pi i) =
+  \zeta \prod_j w_j^{a_j}$ exactly, for integers $a_j$: no root and no
+  enclosure. $\exp(\log w) = w$ is otherwise left to the relation
+  search which follows the adjunction of the exponential, which finds
+  it numerically, and did not for $w$ a quotient by a polynomial in
+  eight logarithms whose value is $10^{-10}$
+  ([](algorithms/exact/zero-testing#richardson)).
+- *Conjugate pairs.* Two logarithms with equal coefficients $c = p/2$
+  whose arguments are conjugates, $\log w$ and $\log \overline w =
+  \overline{\log w}$ (known from the conjugate of the generator, when
+  it has been computed): $\exp(c (\log w + \overline{\log w})) =
+  |w|^{p}$, with the absolute value that $|w|$ is. (For other
+  denominators $|w|^{2c}$ would be a root of the square root $|w|$,
+  where the general rule takes one root of the product: with the
+  nested roots, $|e^z| = e^{\operatorname{Re} z}$ for $z =
+  \operatorname{atanh}(u)$, whose exponential is a square root, did not
+  finish, and takes 6 ms without them.) The exponential of
+  the real part of a logarithm is then an absolute value by
+  construction, $e^{\operatorname{Re} \log w} = |w|$, where the root of
+  the product $w \overline w$ taken as a fraction is $|w|$ only after a
+  zero test ($|N/D|$ is $|N|/|D|$, two roots of polynomials), and is not
+  taken at all when the product is too large. For $z = \log\Gamma(-7/3
+  + i \operatorname{atan}(10^{-19}))$, whose exponential is a fraction
+  with 3500 terms, $|e^z| = e^{\operatorname{Re} z}$ was an identity
+  between an exponential and two square roots which took 20 s; the two
+  sides are now the same element.
 
 *Example (Gaussian logarithms and Machin's formula).* The split prime $5
 = 2^2 + 1^2$ is represented by the Gaussian prime $2 + i$, and
@@ -598,6 +683,89 @@ $$
 so that $4\operatorname{atan}\frac15 - \operatorname{atan}\frac{1}{239}$
 reduces to $\pi/4$ by linear algebra on the coordinates, without a
 relation search.
+
+### How far to decompose {#atomization}
+
+Each of the devices of this section replaces a number by a combination
+of simpler ones. The Calcium paper [@Joh2021calcium] calls this
+*atomization*, with the example of $\sqrt 2 + \sqrt 3$ in
+$\mathbb{Q}(\sqrt 2, \sqrt 3)$ instead of a field of its own, and the
+reverse *unification*. Atomization pays when the atoms are shared
+between numbers, since relations then hold in the representation; it
+costs when they are not, since a number that enters no relation has
+become a sum or a product of several generators, and every polynomial
+in it a polynomial in several variables. The other extreme leaves the
+structure to the relation search and to the merges, which find $\log 6
+= \log 2 + \log 3$ and $\sqrt 6 = \sqrt 2 \sqrt 3$ when the numbers
+meet, without factoring anything.
+
+The choices are options of the context, with these defaults.
+
+| Choice | Option | Default | Alternatives |
+|---|---|---|---|
+| integers in logarithms | `GR_TOWER_OPT_LOG_FACTOR` | primes found by trial division, a generator for the cofactor | none; only complete factorizations; complete factoring |
+| integers in radicals | `GR_TOWER_OPT_RADICAL_FACTOR` | the same | the same |
+| squarefree radicands | `GR_TOWER_OPT_COMPOSITE_RADICALS` | products of radicals of primes | one generator |
+| $\sqrt{-A}$ | `GR_TOWER_OPT_SPLIT_IMAGINARY` | one generator | $i\sqrt A$ |
+| $e^{x + y}$ | `GR_TOWER_OPT_EXP_SPLIT` | one generator | $e^x e^y$, term by term |
+| roots of unity | `GR_TOWER_OPT_CYCLOTOMIC_DEGREE_LIMIT` | prime power orders | one generator up to a degree |
+| number fields | `GR_TOWER_OPT_PRIMITIVE_DEGREE_LIMIT` | towers | a primitive element up to a degree |
+
+The catalog of `gr_tower_profile.py` has a category `generators` of 18
+problems, each easy with one choice and hard with another, and
+`gr_tower_option_sweep.py` runs the whole catalog (943 problems) with one option
+changed at a time. With "better" meaning decided where the defaults do
+not decide, or in less than half the time on a problem that takes the
+defaults more than 20 ms, and "worse" the converse (three runs with the
+defaults differ by factors between 0.72 and 1.41 on such problems):
+
+| Change | decided | better | worse | gained | lost |
+|---|---|---|---|---|---|
+| defaults | 939 | | | | |
+| logarithms: no factoring | 941 | 7 | 4 | 2 | 0 |
+| logarithms: complete factorizations only | 941 | 4 | 1 | 2 | 0 |
+| logarithms: complete factoring | 938 | 0 | 6 | 0 | 1 |
+| trial division by 25 primes | 941 | 4 | 2 | 2 | 0 |
+| radicals: no factoring | 939 | 5 | 32 | 0 | 0 |
+| radicals: complete factorizations only | 939 | 0 | 0 | 0 | 0 |
+| radicals: complete factoring | 938 | 0 | 2 | 0 | 1 |
+| composite radicals | 939 | 3 | 12 | 0 | 0 |
+| $\sqrt{-A} = i\sqrt A$ | 939 | 2 | 1 | 0 | 0 |
+| exponentials split | 939 | 4 | 5 | 1 | 1 |
+| one root of unity up to degree 128 | 929 | 5 | 23 | 0 | 10 |
+| primitive elements up to degree 16 | 926 | 4 | 83 | 0 | 13 |
+
+- *Logarithms.* The cofactor is where the default goes wrong: small
+  factors are split off a number whose remaining generator is shared
+  with nothing. $\arctan 10^{-24}$ is a combination of twelve
+  logarithms and $\pi$ ($10^{48} + 1$ has five prime factors below
+  $2^{15}$ and a cofactor of 117 bits), and a polynomial in it is a
+  polynomial in thirteen variables: $(x + 1)^8 (x - 1)^8 = (x^2 -
+  1)^8$ for this $x$ does not finish in 20 s, and takes 3 ms when the
+  logarithm is factored only if the factorization is complete (two
+  generators). That value is better on four problems and worse on one
+  (0.16 s instead of 14 ms); in the random test of complex parts it
+  gives the same answers with 21 numbers out of time instead of 23.
+  Without any factoring, the sum of $\log 2, \ldots, \log 200$ against
+  $\log 200!$ takes 18 s instead of 13 ms (a lattice reduction for
+  each new generator). Complete factoring gains nothing on the catalog,
+  and costs 1.3 s for the logarithm of a product of two primes of
+  about 90 bits.
+- *Radicals and roots of unity.* Atomization is right on the catalog.
+  The exception is a radicand with many prime factors: the inverse of
+  $1 + \sqrt{6469693230}$ (ten primes) takes 72 ms in a field of
+  degree 1024 and 1 ms with one generator.
+- *Exponentials.* Splitting is better when many exponentials share
+  terms (the fifteen $e^{\sqrt{p_i} + \sqrt{p_j}}$ of six primes
+  against products of the $e^{\sqrt{p_i}}$: 12 ms, and not finished in
+  20 s with 21 generators and fifteen relations) and worse for long
+  sums (one exponential of a sum of twenty terms: 1.2 s instead of
+  45 ms).
+
+No default has been changed on this evidence. Choosing, for each
+problem, the best of the twenty single changes that were tried (these
+and eight of other kinds) makes 50 of the 943 problems better, decides
+three of the four that the defaults do not, and saves 9.2 s of 45.0 s.
 
 ### Generators in Calcium and in `tca` {#generators-compared}
 
@@ -643,10 +811,28 @@ in its generators (after an absorption, $\sqrt 5$ may be represented in
 $\mathbb{Q}(\zeta_5)$ by $-2\zeta_5^3 - 2\zeta_5^2 - 1$).
 
 The *registry* of the context holds the towers. A binary operation
-looks for the smallest existing tower containing the definitions of
-both operands, and otherwise merges. With this rule, a $5 \times 5$
-determinant over several algebraic numbers creates 10 towers instead of
-226.
+works in the tower of one operand when it contains the generators of
+the other. Otherwise it uses a third tower of the registry only when
+that tower is exactly what a merge would build: its generators are
+those of the two operands (the definitions themselves or their
+aliases, with those that the moduli involve) and no others. Otherwise
+it merges (`_tca_common_tower`).
+
+The restriction on third towers is deliberate. A tower that merely
+contains both operands may hold many other generators, with which the
+operands have nothing to do, and it may represent the generators of
+the operands by expressions in others ($\sqrt 2$ as $\zeta_8 -
+\zeta_8^3$): the result then lives in a field chosen by the history of
+the context rather than by the operands. With any containing tower
+accepted, $\cos(\pi/257)$ took 70 s instead of 2 s after the other
+computations of the test catalog had left such towers behind, and the
+roots of a quartic over $\mathbb{Q}(\sqrt 2, \sqrt 3)$ were not found
+after a theta function had been evaluated (its tower contained
+$\zeta_{24}$, and the radicand of a square root, a negative real
+number, could not be proved real in terms of it). The price is more
+towers in computations which mix a fixed set of generators: a $5
+\times 5$ determinant over the square roots of five primes creates 27
+towers instead of 10 (2 ms instead of 1 ms).
 
 *Example (an alias).* In a fresh `tca` field, $\sqrt 5$ is the generator
 $a_1$ of $\mathbb{Q}(\sqrt 5)$ and $\zeta_5 = e^{2\pi i/5}$ the generator
@@ -694,7 +880,13 @@ Each generator of $B$ is, in this order:
 - *identified*
   - with a generator of $U$ with the same definition id; or
   - with an existing generator by its definition (roots of unity,
-    radicals); or
+    radicals, functions with equal arguments: the arguments are
+    compared as fractions, then by their enclosures, and their
+    difference is formed and tested for zero only when the enclosures
+    overlap; in a field with a history most of the generators compared
+    are other numbers, fractions with other denominators, and the
+    numerator of the difference of two fractions of a thousand terms
+    has a million); or
   - by having the same origin polynomial and an enclosure meeting the
     same isolating disk of its roots, a purely numerical but rigorous
     rule, which matters because exact searches in targets of degree
@@ -753,6 +945,17 @@ the last root being given by Vieta's formula
 roots then reduce to the coefficients
 ([](algorithms/exact/tower-roots#splitting)).
 
+A generator without an origin polynomial is tested against the
+algebraic generators of the absorbing tower as well: a generator
+$\beta$ there which is a root of the modulus $q$ is the generator
+being absorbed, or a conjugate to divide out. The exact test $q(\beta)
+= 0$ is an evaluation in the top field, so the candidates are first
+filtered numerically, at doubling precisions up to the precision limit
+of the numerical separation (256 bits): with coefficients that are
+$10^{100}$ times combinations of the generators, the default precision
+excludes no candidate, and each exact evaluation took seconds in a
+field with several transcendental generators.
+
 ### Keeping merges cheap {#merge-devices}
 
 Several devices keep merging cheap.
@@ -784,6 +987,32 @@ Several devices keep merging cheap.
   expensive zero tests over unreduced elements. It is skipped when all
   transcendental generators are $\pi$ or logarithms of rational or
   Gaussian primes, which are provably independent ([](#logarithms)).
+- *Relation flow.* A generator $g$ with a linear modulus
+  $X - v$ (a transcendental generator eliminated by a relation, a step
+  refined to a linear factor, a tangent expressed in a basis) is a
+  proven identity between numbers, valid in every tower containing $g$
+  and the generators of $v$. When a tower is used after such a modulus
+  has appeared (`_tca_rebase_export`), the context records the identity
+  as a fraction in variables standing for definition ids, with no
+  reference to a tower. The record applies in a tower containing the
+  definitions of $g$ and of all the generators of $v$, when an
+  operation there involves all of them: when a merge produces the
+  tower from operands whose prefixes hold them, before its relation
+  search, and when the operands of an operation in the tower do
+  (`_tca_rebase_check`, `_rebase_relevant`); $g$ gets the modulus
+  $X - v$ there (`_gr_tower_set_linear_gens`, which reorders the
+  generators as needed). A record is not applied because a tower
+  merely contains the generators: that would reorder a tower, and
+  rewrite its elements, for operations that involve none of them. Records are told apart by the definition and
+  the definitions involved, and dropped when the definition is in no
+  live tower. With $r = \sqrt e$, $h = e^{1/2}$ and $r - h$ found zero
+  in a tower that is then freed, a later $r + h$ is $2h$ at once.
+  Refinements to factors of higher degree, proofs of irreducibility
+  (which are relative to the earlier generators of a tower) and proofs
+  of independence do not flow. `GR_TOWER_OPT_RELATION_FLOW` turns the
+  records off. The records of the theta functions
+  ([](algorithms/exact/tower-modular#rebasing)) are of the same kind,
+  made from formulas rather than from relations found.
 - *Comparison by enclosures.* Equality tests and comparisons between
   elements of different towers first compare enclosures computed in each
   tower; disjoint enclosures decide without merging. Sorting the roots
@@ -817,6 +1046,36 @@ This recurses to the base field, where squares of rational numbers and
 of rational functions are tested directly (`gr_tower_sqrt`). No lattice
 reduction is involved, and nested radicals such as $\sqrt{5 + 2\sqrt 6}
 = \sqrt 2 + \sqrt 3$ are denested exactly.
+
+The recursion passes through every level below $k$, so that it applies
+only when all the steps up to $k$ are quadratic. This is tested before
+any arithmetic. (It used to be found when the recursion reached the
+step: in a tower with eleven algebraic steps, a step of degree 4 below
+five quadratic ones, the norms through the five took 125 s before the
+search gave up; `rg.sqrt_descent` in the catalog.) The number of
+recursive calls is bounded by an option, which does not bound the cost
+of the norms: each norm $u^2 - r v^2$ squares the size of the element,
+and along a chain of quadratic steps over several transcendental
+generators the sizes grow doubly exponentially (2600, 10 000 and
+39 000 integer coefficients at three successive steps, for an absolute
+value in a field with a history; the square of the last asked for
+2.7 GB). The products of a norm are therefore not formed when they
+have more than $2^{24}$ pairs of integer coefficients: the search
+returns `GR_UNABLE`, and the caller adjoins a root, as a step which may
+be reducible. Before this bound a third of the numbers on which a test
+of absolute values and arguments ran for more than 30 s were in this
+search, in `gr_abs` (the square root of $x \overline x$) or in a merge
+which looked for an absorbed quadratic generator in the other tower.
+
+The search finds a square root up to its sign, which is decided by
+enclosures: against the square root of the enclosure of $x$, or
+against an enclosure of the principal root given by the caller
+(`gr_tower_sqrt_enclosure`). The second is needed for a negative real
+$x$ written with generators which are not real, for which the first
+contains both roots at every precision: $\sqrt{-\operatorname{atan}^2
+(1/3)}$ is $(\pi i + 2\log 5 - 4\log(2 + i))/4$ in a complex field, and
+it was found and then dropped, a generator being adjoined for it. A
+caller who has proved that $x$ is real has the enclosure of the root.
 
 *Lattice search.* For a root of a polynomial $q$ isolated by an
 enclosure, a candidate element of the tower is found by an integer

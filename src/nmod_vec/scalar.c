@@ -60,7 +60,9 @@ _smul_tail(nn_ptr res, nn_srcptr vec, slong i, slong len, ulong c, ulong c_pr,
             res[i] = (t >= 2 * mod.n) ? t - 2 * mod.n : t;
         }
         else
-            res[i] = add ? nmod_add(res[i], t, mod) : t;
+            /* _nmod_add has no branch: nmod_add's branch on the data
+               mispredicts (gcc; 1.35-2.2x at 9-15 entries, Dec 2026) */
+            res[i] = add ? _nmod_add(res[i], t, mod) : t;
     }
 }
 #endif
@@ -306,6 +308,65 @@ _smul_shoup32_neon(nn_ptr r, nn_srcptr a, slong len, ulong c, ulong c_pr, nmod_t
     return i;
 }
 
+/*
+    nu <= 31 (nu <= 30 for add && lazy), from NMOD_VEC_SIMD_SQDMULH_MIN_LEN
+    entries: Shoup's method in radix 2^31 on four 32-bit lanes, with
+    c' = c_pr >> 33 = floor(c 2^31 / n) < 2^31. SQDMULH gives
+    q = floor(2 x c' / 2^32) = floor(x c' / 2^31) for x, c' < 2^31 (no
+    saturation), so that x c - q n is in [0, 2n) (doc:
+    algorithms/arithmetic/shoup#lem-quot), below 2^32: it is computed modulo
+    2^32 by MUL and MLS, and min(t, t - n) corrects it. The sums of addmul
+    are below 2n, and below 4n < 2^32 for the lazy one. Against
+    _smul_shoup32_neon on Apple M4 (Dec 2026, buffers off 64-byte
+    boundaries, inputs rotated): from 16 entries, the shortest length
+    timed, 1.02-1.37x at 16 entries and 1.06-1.83x from 24, at 20-31 bits;
+    1.48-1.78x for mul and addmul from 256 entries.
+*/
+#define NMOD_VEC_SIMD_SQDMULH_MIN_LEN 16
+
+FLINT_FORCE_INLINE uint32x4_t
+_smul_sqdmulh_step(nn_ptr r, uint32x4_t x, int32x4_t vcq, uint32x4_t vc,
+                   uint32x4_t vn, uint32x4_t vs, int add, int lazy)
+{
+    uint32x4_t q = vreinterpretq_u32_s32(vqdmulhq_s32(vreinterpretq_s32_u32(x), vcq));
+    uint32x4_t t = vmlsq_u32(vmulq_u32(x, vc), q, vn);
+    if (!lazy)
+        t = vminq_u32(t, vsubq_u32(t, vn));
+    if (add)
+    {
+        t = vaddq_u32(t, _nv_neon_ld4_u32(r));
+        t = vminq_u32(t, vsubq_u32(t, vs));
+    }
+    return t;
+}
+
+FLINT_FORCE_INLINE slong
+_smul_sqdmulh_neon(nn_ptr r, nn_srcptr a, slong len, ulong c, ulong c_pr, nmod_t mod,
+                   int add, int lazy)
+{
+    const int32x4_t vcq = vdupq_n_s32((int32_t) (c_pr >> 33));
+    const uint32x4_t vc = vdupq_n_u32((uint32_t) c);
+    const uint32x4_t vn = vdupq_n_u32((uint32_t) mod.n);
+    const uint32x4_t vs = vdupq_n_u32((uint32_t) (lazy ? 2 * mod.n : mod.n));
+    slong i;
+
+    for (i = 0; i + 8 <= len; i += 8)
+    {
+        uint32x4_t x0 = _nv_neon_ld4_u32(a + i), x1 = _nv_neon_ld4_u32(a + i + 4);
+        uint32x4_t t0 = _smul_sqdmulh_step(r + i, x0, vcq, vc, vn, vs, add, lazy);
+        uint32x4_t t1 = _smul_sqdmulh_step(r + i + 4, x1, vcq, vc, vn, vs, add, lazy);
+        _nv_neon_st4_u32(r + i, t0);
+        _nv_neon_st4_u32(r + i + 4, t1);
+    }
+    if (i + 4 <= len)
+    {
+        uint32x4_t x0 = _nv_neon_ld4_u32(a + i);
+        _nv_neon_st4_u32(r + i, _smul_sqdmulh_step(r + i, x0, vcq, vc, vn, vs, add, lazy));
+        i += 4;
+    }
+    return i;
+}
+
 #endif
 
 #if !NMOD_VEC_SIMD_ZMM && (NMOD_VEC_SIMD_YMM || NMOD_VEC_SIMD_NEON)
@@ -393,7 +454,9 @@ _nmod_vec_scalar_mul_simd(nn_ptr res, nn_srcptr vec, slong len, ulong c, nmod_t 
         i = (nu <= 31) ? _smul_shoup32_ymm(res, vec, len, c, c_pr, mod, add, 1, lazy)
                        : _smul_shoup32_ymm(res, vec, len, c, c_pr, mod, add, 0, lazy);
 #else
-        i = _smul_shoup32_neon(res, vec, len, c, c_pr, mod, add, lazy);
+        i = (len >= NMOD_VEC_SIMD_SQDMULH_MIN_LEN && nu <= ((add && lazy) ? 30 : 31))
+            ? _smul_sqdmulh_neon(res, vec, len, c, c_pr, mod, add, lazy)
+            : _smul_shoup32_neon(res, vec, len, c, c_pr, mod, add, lazy);
 #endif
     else
         i = _smul_fp50(res, vec, len, c, mod, add, lazy);
@@ -431,18 +494,28 @@ _scalar_addmul_lazy_simd(nn_ptr res, nn_srcptr vec, slong len, ulong c, nmod_t m
 }
 
 /* n > 1 holds there, since c is not 0 */
-# define _SCALAR_SIMD_APPLIES(len, mod, add) ((len) >= NMOD_VEC_SIMD_MIN_LEN \
-        && NMOD_BITS(mod) <= NMOD_VEC_SIMD_SCALAR_MAX_BITS(add))
+# define _SCALAR_SIMD_APPLIES(len, mod, add, lazy) \
+        ((len) >= NMOD_VEC_SIMD_SCALAR_MIN_LEN(add, lazy) \
+         && NMOD_BITS(mod) <= NMOD_VEC_SIMD_SCALAR_MAX_BITS(add))
 
 #endif
+
+/*
+    The 64-bit loops (generic, REDC, FULLWORD) are not vectorized: clang
+    vectorizes them into code that moves every product between scalar and
+    vector registers. Without it, clang's 64-bit scalar_mul goes from
+    0.54-0.62x to 1.15-1.20x of gcc's from 17 entries on Ice Lake and Cascade
+    Lake, from 1.03x to 1.16x on Zen 4 (Dec 2026).
+*/
 
 void
 _nmod_vec_scalar_addmul_nmod_generic(nn_ptr res, nn_srcptr vec, slong len, ulong c, nmod_t mod)
 {
     slong i;
 
+    NMOD_VEC_NO_VECTORIZE
     for (i = 0; i < len; i++)
-        res[i] = nmod_addmul(res[i], vec[i], c, mod);
+        _NV_ADDMUL(res[i], res[i], vec[i], c, mod);
 }
 
 void _nmod_vec_scalar_addmul_nmod_shoup(nn_ptr res, nn_srcptr vec,
@@ -483,6 +556,32 @@ _scalar_addmul_bounded(nn_ptr res, nn_srcptr vec, slong len, ulong c, nmod_t mod
         res[i] = _nmod_addmul_bounded(res[i], vec[i], c, mod);
 }
 
+/* odd n of FLINT_BITS bits, with clang: res[i] + REDC(vec[i] c'), c' = c 2^64
+   mod n, 1.11-1.13x the generic loop from 17 entries on x86 and 1.25x on
+   Apple M4; with gcc, 0.84-0.90x (Dec 2026) */
+#if defined(__clang__)
+#define NMOD_VEC_ADDMUL_REDC_MIN_LEN 16
+
+static void
+_scalar_addmul_redc(nn_ptr res, nn_srcptr vec, slong len, ulong c, nmod_t mod)
+{
+    nmod_redc_ctx_t ctx;
+    ulong c_redc;
+    slong i;
+
+    nmod_redc_ctx_init_nmod(ctx, mod);
+    c_redc = nmod_redc_set_nmod(c, ctx);
+    NMOD_VEC_NO_VECTORIZE
+    for (i = 0; i < len; i++)
+    {
+        /* res[i] + t mod n with a mask, as n_ll_redc (n has 64 bits, so
+           _nmod_add does not apply; nmod_add's branch mispredicts) */
+        ulong d = mod.n - nmod_redc_mul(vec[i], c_redc, ctx), a = res[i];
+        res[i] = (a - d) + (mod.n & -(ulong) (a < d));
+    }
+}
+#endif
+
 /* For n < 2^(FLINT_BITS / 2), the one reduction of res[i] + vec[i] c is
    faster than Shoup's product and addition. Built with clang, Shoup's loop is
    vectorized and becomes faster from 32 terms on (on Ice Lake; from 256 on
@@ -503,8 +602,13 @@ void _nmod_vec_scalar_addmul_nmod(nn_ptr res, nn_srcptr vec,
     else if (c == mod.n - UWORD(1))
         _nmod_vec_sub(res, res, vec, len, mod);
 #if NMOD_VEC_SIMD_ZMM || NMOD_VEC_SIMD_YMM || NMOD_VEC_SIMD_NEON
-    else if (_SCALAR_SIMD_APPLIES(len, mod, 1))
+    else if (_SCALAR_SIMD_APPLIES(len, mod, 1, 0))
         _scalar_addmul_simd(res, vec, len, c, mod);
+#endif
+#if defined(__clang__)
+    else if (NMOD_BITS(mod) == FLINT_BITS && len >= NMOD_VEC_ADDMUL_REDC_MIN_LEN
+             && mod.n % 2 != 0)
+        _scalar_addmul_redc(res, vec, len, c, mod);
 #endif
     else if (NMOD_BITS(mod) == FLINT_BITS)
         _nmod_vec_scalar_addmul_nmod_generic(res, vec, len, c, mod);
@@ -528,6 +632,7 @@ _nmod_vec_scalar_mul_nmod_redc(nn_ptr res, nn_srcptr vec, slong len, ulong c, nm
     ulong c_redc;
     nmod_redc_ctx_init_nmod(ctx, mod);
     c_redc = nmod_redc_set_nmod(c, ctx);
+    NMOD_VEC_NO_VECTORIZE
     for (i = 0; i < len; i++)
         res[i] = nmod_redc_mul(vec[i], c_redc, ctx);
 }
@@ -537,8 +642,9 @@ static void _nmod_vec_scalar_mul_nmod_fullword(nn_ptr res, nn_srcptr vec,
 {
     slong i;
 
+    NMOD_VEC_NO_VECTORIZE
     for (i = 0; i < len; i++)
-        NMOD_MUL_FULLWORD(res[i], vec[i], c, mod);
+        _NV_MUL_PRENORM(res[i], vec[i], c, mod, 0);
 }
 
 void _nmod_vec_scalar_mul_nmod_generic(nn_ptr res, nn_srcptr vec,
@@ -546,8 +652,9 @@ void _nmod_vec_scalar_mul_nmod_generic(nn_ptr res, nn_srcptr vec,
 {
     slong i;
 
+    NMOD_VEC_NO_VECTORIZE
     for (i = 0; i < len; i++)
-        NMOD_MUL_PRENORM(res[i], vec[i], c << mod.norm, mod);
+        _NV_MUL_PRENORM(res[i], vec[i], c << mod.norm, mod, mod.norm);
 }
 
 void _nmod_vec_scalar_mul_nmod_shoup(nn_ptr res, nn_srcptr vec,
@@ -591,8 +698,14 @@ void _nmod_vec_scalar_mul_nmod(nn_ptr res, nn_srcptr vec,
         _nmod_vec_set(res, vec, len);
     else if (c == mod.n - UWORD(1))
         _nmod_vec_neg(res, vec, len, mod);
+#if NMOD_VEC_SIMD_ZMM || NMOD_VEC_SIMD_YMM
+    /* on x86, the kernel for n < 2^32 inline (the bound on n leaves out the
+       others): 0.98-1.12x at 8-32 entries, 0.96-1.04x below 8 (Dec 2026) */
+    else if (_SCALAR_SIMD_APPLIES(len, mod, 0, 0) && NMOD_BITS(mod) <= 32)
+        _nmod_vec_scalar_mul_simd(res, vec, len, c, mod, 0, 0);
+#endif
 #if NMOD_VEC_SIMD_ZMM || NMOD_VEC_SIMD_YMM || NMOD_VEC_SIMD_NEON
-    else if (_SCALAR_SIMD_APPLIES(len, mod, 0))
+    else if (_SCALAR_SIMD_APPLIES(len, mod, 0, 0))
         _scalar_mul_simd(res, vec, len, c, mod);
 #endif
     else if (NMOD_BITS(mod) == FLINT_BITS)
@@ -622,7 +735,7 @@ void _nmod_vec_scalar_mul_nmod(nn_ptr res, nn_srcptr vec,
       the exact code: 1.05-1.66x at 8-12 entries (0.92 once, Zen 4 with
       AVX2 only), 1.06-1.53x from 16 (Nov 2026).
       scalar_addmul, n < 2^32: the one-word loop of the exact code, since
-      res + vec c < 2n + (n - 1)^2 <= n^2 fits one word for res in [0, 2n)
+      res + vec c <= (2n - 1) + (n - 1)^2 = n^2 fits one word for res in [0, 2n)
       (with a reduction of res first: 0.56-0.77x the exact code).
       Otherwise the exact code, whose outputs are in [0, 2n) too;
       scalar_addmul first brings res to [0, n) there.
@@ -662,7 +775,7 @@ void _nmod_vec_scalar_mul_nmod_lazy(nn_ptr res, nn_srcptr vec,
     if (c <= UWORD(1) || c == mod.n - UWORD(1))
         _nmod_vec_scalar_mul_nmod(res, vec, len, c, mod);
 #if NMOD_VEC_SIMD_ZMM || NMOD_VEC_SIMD_YMM || NMOD_VEC_SIMD_NEON
-    else if (_SCALAR_SIMD_APPLIES(len, mod, 0))
+    else if (_SCALAR_SIMD_APPLIES(len, mod, 0, 1))
         _scalar_mul_lazy_simd(res, vec, len, c, mod);
 #endif
     else if (len >= NMOD_VEC_LAZY_SHOUP_MIN_LEN && NMOD_BITS(mod) > 32)
@@ -678,7 +791,7 @@ void _nmod_vec_scalar_addmul_nmod_lazy(nn_ptr res, nn_srcptr vec,
     if (c == UWORD(0))
         return;
 #if NMOD_VEC_SIMD_ZMM || NMOD_VEC_SIMD_YMM || NMOD_VEC_SIMD_NEON
-    else if (_SCALAR_SIMD_APPLIES(len, mod, 1))
+    else if (_SCALAR_SIMD_APPLIES(len, mod, 1, 1))
         _scalar_addmul_lazy_simd(res, vec, len, c, mod);
 #endif
     else if (NMOD_BITS(mod) <= FLINT_BITS / 2)

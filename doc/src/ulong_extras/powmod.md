@@ -28,9 +28,13 @@ saves the shifts when the operands are already kept in shifted form.
 
 Right-to-left binary exponentiation: the base is squared once for each bit
 of the exponent below the top bit, and multiplied into the result once for
-each set bit after the lowest. Each step is one modular multiplication with
-a [Möller–Granlund](algorithms/arithmetic/moller-granlund) reduction, so
-the cost is at most $2 \log_2 e$ modular multiplications.
+each set bit after the lowest, so the cost is at most $2 \log_2 e$ modular
+multiplications. In `n_powmod2_preinv` and `n_powmod_ui_preinv` these use
+[Möller–Granlund](algorithms/arithmetic/moller-granlund) reductions.
+`n_powmod2_ui_preinv` works as `nmod_pow_ui`: with one-word products for
+$n \le 2^{\bits/2}$, and in
+[Montgomery form](algorithms/arithmetic/montgomery#use) for odd $n$ and all
+but small exponents.
 
 ## Example {#example}
 

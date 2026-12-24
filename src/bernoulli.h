@@ -25,6 +25,7 @@ extern slong FLINT_TLS_PREFIX bernoulli_cache_num;
 extern FLINT_TLS_PREFIX fmpq * bernoulli_cache;
 
 void bernoulli_cache_compute(slong n);
+void bernoulli_cache_clear(void);
 
 /*
 Crude bound for the bits in d(n) = denom(B_n).
@@ -91,6 +92,32 @@ void bernoulli_rev_next(fmpz_t numer, fmpz_t denom, bernoulli_rev_t iter);
 void bernoulli_rev_clear(bernoulli_rev_t iter);
 
 void bernoulli_fmpq_vec_no_cache(fmpq * res, ulong a, slong num);
+
+/* cache limit for functions that read long ranges of Bernoulli numbers */
+
+FLINT_DLL extern slong bernoulli_cache_max_num;
+
+/* descending reads: from the cache below the limit, otherwise generated
+   on the fly by a reverse iterator */
+
+#define BERNOULLI_CACHED_REV_WINDOW 8
+
+typedef struct
+{
+    slong cache_num;        /* indices < cache_num are read from the cache */
+    ulong nmax;             /* the largest index that can be read */
+    int have_rev;
+    bernoulli_rev_t rev;
+    fmpq buf[BERNOULLI_CACHED_REV_WINDOW];
+    fmpq zero;
+}
+bernoulli_cached_rev_struct;
+
+typedef bernoulli_cached_rev_struct bernoulli_cached_rev_t[1];
+
+void bernoulli_cached_rev_init(bernoulli_cached_rev_t B, ulong nmax);
+const fmpq * bernoulli_cached_rev_get(bernoulli_cached_rev_t B, ulong n);
+void bernoulli_cached_rev_clear(bernoulli_cached_rev_t B);
 
 #define BERNOULLI_ENSURE_CACHED(n) \
   do { \

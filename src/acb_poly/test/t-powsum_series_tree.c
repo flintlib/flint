@@ -103,7 +103,8 @@ TEST_FUNCTION_START(acb_poly_powsum_series_tree, state)
         z2 = _acb_vec_init(len);
 
         _acb_poly_powsum_series_naive(z1, s, a, q, n, len, prec);
-        flint_set_num_threads(1 + n_randint(state, 3));
+        if (iter % 8 == 0)
+            flint_set_num_threads(1 + n_randint(state, 3));
         _acb_poly_powsum_series_tree(z2, s, a, q, n, len, prec);
 
         for (i = 0; i < len; i++)

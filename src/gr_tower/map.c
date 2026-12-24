@@ -349,8 +349,7 @@ _absorb_find_definition(gr_tower_t U, gr_tower_map_t map, int kind, slong param,
             fmpz_mpoly_q_init(a, F->mctx);
             gr_tower_flat_convert(diff, &ga->data, ga->mctx, F);
             gr_tower_flat_convert(a, args + i, *actx, F);
-            fmpz_mpoly_q_sub(diff, diff, a, F->mctx);
-            eq = gr_tower_flat_num_is_zero(diff, F);
+            eq = gr_tower_flat_equal(diff, a, F, NULL, NULL);
             fmpz_mpoly_q_clear(diff, F->mctx);
             fmpz_mpoly_q_clear(a, F->mctx);
         }
@@ -478,6 +477,14 @@ _absorb_trans(gr_tower_t U, gr_tower_map_t map, gr_tower_t B, slong j, slong d)
             slong du = _absorb_find_definition(U, map, t->kind, t->def_param, args, nargs, &actx);
             if (du >= 0)
             {
+                /* (what is known of the argument holds for both) */
+                if (t->arg_real && !GR_TOWER_GEN(U, du)->arg_real)
+                {
+                    GR_TOWER_GEN(U, du)->arg_real = 1;
+                    GR_TOWER_GEN(U, du)->enclosure_prec = 0;
+                }
+                if (GR_TOWER_GEN(U, du)->conj_kind == GR_TOWER_CONJ_UNKNOWN)
+                    GR_TOWER_GEN(U, du)->conj_kind = t->conj_kind;
                 _absorb_args_clear(args, nargs, actx);
                 _map_set_image_gen(map, d, du);
                 return GR_SUCCESS;
@@ -537,6 +544,8 @@ _absorb_trans(gr_tower_t U, gr_tower_map_t map, gr_tower_t B, slong j, slong d)
         nt->def_id = t->def_id;
         nt->def_param = t->def_param;
         nt->status = t->status;
+        nt->arg_real = t->arg_real;
+        nt->conj_kind = t->conj_kind;
         if (t->enclosure_prec > nt->enclosure_prec)
         {
             acb_set(&nt->enclosure, &t->enclosure);
@@ -1248,7 +1257,9 @@ _structured_image(fmpz_mpoly_q_t img, fmpz_mpoly_ctx_struct ** img_ctx, gr_tower
                 fmpz_mpoly_q_init(mm + 0, F->mctx);
                 fmpz_mpoly_q_init(mm + 1, F->mctx);
                 fmpz_mpoly_q_one(mm + 0, F->mctx);
-                _mul_gen_pow(mm + 0, F, 0, q / n_pow(l, f));
+                /* (the new generator is not necessarily first: tangent
+                   generators may have been moved in front of it) */
+                _mul_gen_pow(mm + 0, F, gr_tower_gid_order(U, gid_new), q / n_pow(l, f));
                 fmpz_mpoly_q_neg(mm + 0, mm + 0, F->mctx);
                 fmpz_mpoly_q_one(mm + 1, F->mctx);
 
@@ -1419,6 +1430,7 @@ _absorb_same_root(gr_tower_t U, gr_tower_map_t map, const gr_tower_gen_struct * 
         const gr_tower_gen_struct * g = GR_TOWER_GEN(U, du);
         slong gid = g->gid;
         fmpz_mpoly_q_t diff;
+        truth_t same;
 
         if (g->kind != GR_TOWER_ALGEBRAIC || g->def_kind != GR_TOWER_ROOT || g->def_param != step->def_param || g->arg.mctx == NULL)
             continue;
@@ -1430,10 +1442,10 @@ _absorb_same_root(gr_tower_t U, gr_tower_map_t map, const gr_tower_gen_struct * 
             fmpz_mpoly_q_t a;
             fmpz_mpoly_q_init(a, F->mctx);
             gr_tower_flat_convert(a, arg, map->mctx, F);
-            fmpz_mpoly_q_sub(diff, diff, a, F->mctx);
+            same = gr_tower_flat_equal(diff, a, F, NULL, NULL);
             fmpz_mpoly_q_clear(a, F->mctx);
         }
-        if (gr_tower_flat_num_is_zero(diff, F) == T_TRUE)
+        if (same == T_TRUE)
         {
             _map_set_image_gen(map, d, gr_tower_gid_order(U, gid));
             found = 1;
@@ -1543,26 +1555,39 @@ _divide_out_conjugates(gr_poly_t q, const acb_t z, slong * match, const fmpz_pol
             known = (q->length == origin->length);
         }
 
-        /* otherwise a numerical filter */
+        /* otherwise a numerical filter (up to the precision limit of
+           the numerical separation: the exact test evaluates q at the
+           generator in the top field, and coefficients with large
+           cancellation -- 10^100 times a combination of generators --
+           do not exclude a root at the default precision) */
         if (!candidate && origin == NULL)
         {
             acb_poly_t f;
             acb_t zb, v;
-            slong i, prec = GR_TOWER_DEFAULT_PREC;
+            slong i, prec;
 
             acb_poly_init(f);
             acb_init(zb);
             acb_init(v);
-            for (i = 0; i < q->length && status == GR_SUCCESS; i++)
+            candidate = 1;
+            for (prec = GR_TOWER_DEFAULT_PREC; candidate && status == GR_SUCCESS &&
+                    prec <= FLINT_MAX(GR_TOWER_DEFAULT_PREC, GR_TOWER_OPTION(U, GR_TOWER_OPT_PREC_LIMIT)); prec *= 2)
             {
-                status |= gr_tower_get_acb(v, gr_poly_coeff_srcptr(q, i, top), prec, U);
-                acb_poly_set_coeff_acb(f, i, v);
+                for (i = 0; i < q->length && status == GR_SUCCESS; i++)
+                {
+                    status |= gr_tower_get_acb(v, gr_poly_coeff_srcptr(q, i, top), prec, U);
+                    acb_poly_set_coeff_acb(f, i, v);
+                }
+                if (status == GR_SUCCESS && gr_tower_step_get_acb(zb, U, k, prec) == GR_SUCCESS)
+                {
+                    acb_poly_evaluate(v, f, zb, prec);
+                    candidate = acb_contains_zero(v);
+                }
+                else
+                    break;
             }
-            if (status == GR_SUCCESS && gr_tower_step_get_acb(zb, U, k, prec) == GR_SUCCESS)
-            {
-                acb_poly_evaluate(v, f, zb, prec);
-                candidate = acb_contains_zero(v);
-            }
+            if (status != GR_SUCCESS)
+                candidate = 0;
             acb_poly_clear(f);
             acb_clear(zb);
             acb_clear(v);

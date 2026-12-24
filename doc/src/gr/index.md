@@ -1144,6 +1144,51 @@ same relations between $|x|$ and $|y|$. They call `gr_cmp` or
 :::
 
 ::: function
+int gr_sgn_re(int * res, gr_srcptr x, gr_ctx_t ctx)
+int gr_sgn_im(int * res, gr_srcptr x, gr_ctx_t ctx)
+
+Set `*res` to the sign ($-1$, $0$ or $1$) of the real part or of the
+imaginary part of $x$. In a real ring the real part is $x$ and the
+imaginary part is 0.
+:::
+
+::: function
+int gr_cmp_re(int * res, gr_srcptr x, gr_srcptr y, gr_ctx_t ctx)
+int gr_cmp_im(int * res, gr_srcptr x, gr_srcptr y, gr_ctx_t ctx)
+int gr_cmpabs_re(int * res, gr_srcptr x, gr_srcptr y, gr_ctx_t ctx)
+int gr_cmpabs_im(int * res, gr_srcptr x, gr_srcptr y, gr_ctx_t ctx)
+
+Set `*res` to $-1$, $0$ or $1$ according to the order of
+$\operatorname{Re}(x)$ and $\operatorname{Re}(y)$, of
+$\operatorname{Im}(x)$ and $\operatorname{Im}(y)$, of
+$|\operatorname{Re}(x)|$ and $|\operatorname{Re}(y)|$, and of
+$|\operatorname{Im}(x)|$ and $|\operatorname{Im}(y)|$. Unlike `gr_cmp`,
+these are defined for all complex numbers; together with `gr_cmpabs`
+they correspond to `qqbar_cmp_re`, `qqbar_cmp_im`, `qqbar_cmpabs_re`,
+`qqbar_cmpabs_im` and `qqbar_cmpabs`.
+
+The generic implementations compute the parts with `gr_re` and `gr_im`
+and compare them with `gr_cmp` or `gr_cmpabs` (in an ordered ring they
+compare the elements themselves). Types overload them when the parts
+are stored or bounded separately (`fmpzi`, `acb`, `acf`, the generic
+complex rings, where the comparison is done in the ring of the parts)
+or when the answer can be had without the parts: `qqbar` compares
+enclosures of the two numbers before any exact computation, and the
+`tca` fields compare enclosures, use the conjugation map of the field,
+and otherwise take the sign of one part of $x - y$
+([](algorithms/exact/tower-real-fields#cmp-parts)). The status is
+`GR_UNABLE` when the order is not decided (overlapping balls).
+:::
+
+::: function
+truth_t gr_is_real(gr_srcptr x, gr_ctx_t ctx)
+
+Whether $x$ is a real number: always in an ordered ring, and otherwise
+whether $\operatorname{Im}(x) = 0$ (the generic implementation tests
+`gr_im` with `gr_is_zero`).
+:::
+
+::: function
 int gr_min(gr_ptr res, gr_srcptr x, gr_srcptr y, gr_ctx_t ctx)
 int gr_max(gr_ptr res, gr_srcptr x, gr_srcptr y, gr_ctx_t ctx)
 

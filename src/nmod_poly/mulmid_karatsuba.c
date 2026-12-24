@@ -3850,8 +3850,8 @@ _kara_mul_split(nn_ptr res, nn_srcptr a, slong q, slong len1, nn_srcptr b,
        FLINT_NMOD_POLY_IFMA_KARA_ONE_WORD(29) and one word is exact (see
        impl.h);
     2. one word, exact (_nmod_poly_karatsuba_one_word: n up to about 2^26
-       for 1024 coefficients, 2^28 for 256, 2^30 for 16, one bit less for
-       middle products);
+       for 1024 coefficients, 2^28 for 256, 2^30 for 16, up to one bit less
+       for middle products beyond 64 coefficients);
     3. one word with reduced upper levels (_kara_reduced_ok): n <= 2^30 and
        len2 <= 2^17; with NEON also n < 2^32 (2^31 for middle products) and
        len2 <= 2^14, on 16-bit limbs at the lowest levels;

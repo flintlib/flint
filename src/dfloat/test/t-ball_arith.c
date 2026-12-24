@@ -280,7 +280,8 @@ TEST_FUNCTION_START(ball_arith, state)
 
     DFLOAT_TEST_SKIP_IF_UNSUPPORTED(state);
 
-    for (iter = 0; iter < 200000 * flint_test_multiplier(); iter++)
+    /* (each iteration also checks 16 points against arb at 2000 bits) */
+    for (iter = 0; iter < 50000 * flint_test_multiplier(); iter++)
     {
         int n, op, special, status, ref, ref2, aliasing;
         ball_t x, y, r, r2;

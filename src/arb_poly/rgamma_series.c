@@ -11,6 +11,7 @@
 
 #include "arb_poly.h"
 #include "arb_poly/impl.h"
+#include "arb_hypgeom.h"
 #include "arb_hypgeom/impl.h"
 
 void
@@ -88,6 +89,49 @@ _arb_poly_rgamma_series(arb_ptr res, arb_srcptr h, slong hlen, slong len, slong 
             /* TODO: use div_series? */
             _arb_poly_inv_series(u, v, rflen, len, wp);
             _arb_poly_mullow(v, t, len, u, len, len, wp);
+        }
+    }
+    else if (!(arb_contains_int(h) && !arb_is_positive(h)) && _arb_hypgeom_lgamma_jet_use(len, prec))
+    {
+        /* rgamma(h + eps) = rgamma(h) exp(-sum_(j>=1) [eps^j] log Gamma(h + eps) eps^j);
+           close to a pole -k (h < 1/2), where the exponential would
+           cancel, rgamma(h + eps) = (h + eps)_(k+1) rgamma(h + k + 1 + eps) */
+        slong k1 = 0;
+
+        if (arf_cmp_d(arb_midref(h), 0.5) < 0 && arf_cmp_si(arb_midref(h), -64) > 0)
+        {
+            /* within 1/8 of the pole */
+            arb_set_si(f, arf_get_si(arb_midref(h), ARF_RND_NEAR));
+            arb_sub(f, h, f, MAG_BITS);
+            if (arf_cmpabs_2exp_si(arb_midref(f), -3) < 0)
+                k1 = 1 - arf_get_si(arb_midref(h), ARF_RND_NEAR);
+        }
+
+        arb_add_ui(f + 1, h, k1, wp);
+        arb_zero(t);
+        arb_hypgeom_lgamma_jet(t + 1, f + 1, 1, len - 1, wp);
+        _arb_vec_neg(t, t, len);
+        _arb_poly_exp_series(u, t, len, len, wp);
+        arb_hypgeom_rgamma(f, f + 1, wp);
+        _arb_vec_scalar_mul(v, u, len, f, wp);
+
+        /* times (h + eps)_(k1), one linear factor at a time (no
+           cancellation, unlike the polynomial algorithms for the rising
+           factorial at negative h) */
+        if (k1 > 0)
+        {
+            slong j, i;
+            for (j = k1 - 1; j >= 0; j--)
+            {
+                /* v <- v (h + j + eps) */
+                arb_add_si(f, h, j, wp);
+                for (i = len - 1; i >= 1; i--)
+                {
+                    arb_mul(u, v + i, f, wp);
+                    arb_add(v + i, u, v + i - 1, wp);
+                }
+                arb_mul(v, v, f, wp);
+            }
         }
     }
     else

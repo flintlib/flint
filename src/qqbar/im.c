@@ -32,6 +32,9 @@ qqbar_im(qqbar_t res, const qqbar_t x)
         }
         else
         {
+            /* (read before res is written: res may be aliased with x) */
+            int sgn_im = qqbar_sgn_im(x);
+
             /* im(x) = (x - conj(x)) / (2i) */
             qqbar_conj(t, x);
 
@@ -39,7 +42,7 @@ qqbar_im(qqbar_t res, const qqbar_t x)
             {
                 /* conj(x) is in Q(x); we have computed im(x)^2 */
                 qqbar_sqrt(res, res);
-                if (qqbar_sgn_im(x) < 0)
+                if (sgn_im < 0)
                     qqbar_neg(res, res);
             }
             else

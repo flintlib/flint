@@ -22,9 +22,11 @@
     4 * U52_DOT_CHUNK + 4 = 508 halves, and the eight lanes together
     8 * 508 * (2^52 - 1) < 2^64) and summed across the lanes into a
     two-limb total, reduced at the very end. That total is the unreduced
-    dot product, which _nmod_vec_dot_params only sends here when it fits
-    two limbs (a direct caller must ensure the same). The tail of fewer than 8
-    terms goes through masked loads.
+    dot product, which the function of the two-limb band (_nmod_vec_dot2,
+    dot.c) only sends here when it fits two limbs (a direct caller must
+    ensure the same), from FLINT_NMOD_VEC_DOT_U52_MIN_LEN terms; called
+    directly, the kernel runs at any length. The tail of fewer than 8 terms
+    goes through masked loads.
 
     The three variants (vec1[i] * vec2[i], vec1[i] * vec2[len-1-i] and
     vec1[i] * vec2[i][offset]) differ only in how the 8 entries of vec2
@@ -33,6 +35,7 @@
 
 #include "nmod.h"
 #include "nmod_vec.h"
+#include "impl_simd.h"
 
 #if NMOD_VEC_HAVE_DOT_U52
 
@@ -84,9 +87,21 @@ u52_dot_acc_dump(ulong * t1, ulong * t0, const u52_dot_acc * a)
 }
 
 /*
-    Chunks of U52_DOT_CHUNK unrolled iterations; after the last chunk, the
-    remaining vectors go to the accumulators in turn, the last one masked.
+    Chunks of U52_DOT_CHUNK unrolled iterations; after the last chunk, the at
+    most three remaining vectors go to accumulators 0, 1 and 2, and the
+    masked tail to accumulator 3, each by a constant index. Indexed by a
+    counter, the accumulators were kept on the stack: the kernel took
+    1.10-1.25x longer at 32-128 terms on Sapphire Rapids, and up to 1.46x on
+    Zen 4 when gcc placed these stack accesses differently.
 */
+#define U52_DOT_REM(J, LOAD2)                                               \
+    if (i < vecs)                                                           \
+    {                                                                       \
+        u52_dot_acc_step(&acc, J,                                           \
+                _mm512_loadu_si512((const void *) (vec1 + i)), LOAD2(i));   \
+        i += 8;                                                             \
+    }
+
 #define U52_DOT_BODY(LOAD2, LOAD2_MASKED)                                   \
     u52_dot_acc acc;                                                        \
     ulong t1 = 0, t0 = 0, res;                                              \
@@ -112,14 +127,14 @@ u52_dot_acc_dump(ulong * t1, ulong * t0, const u52_dot_acc * a)
         }                                                                   \
     }                                                                       \
                                                                             \
-    for (j = 0; i < vecs; i += 8, j++)                                      \
-        u52_dot_acc_step(&acc, j,                                           \
-                _mm512_loadu_si512((const void *) (vec1 + i)), LOAD2(i));   \
+    U52_DOT_REM(0, LOAD2)                                                   \
+    U52_DOT_REM(1, LOAD2)                                                   \
+    U52_DOT_REM(2, LOAD2)                                                   \
                                                                             \
     if (i < len)                                                            \
     {                                                                       \
         const __mmask8 m = (__mmask8) ((1 << (len - i)) - 1);               \
-        u52_dot_acc_step(&acc, j % U52_DOT_NACC,                            \
+        u52_dot_acc_step(&acc, 3,                                           \
                 _mm512_maskz_loadu_epi64(m, (const void *) (vec1 + i)),     \
                 LOAD2_MASKED(i, m));                                        \
     }                                                                       \
@@ -128,13 +143,83 @@ u52_dot_acc_dump(ulong * t1, ulong * t0, const u52_dot_acc * a)
     NMOD2_RED2(res, t1, t0, mod);                                           \
     return res;
 
-ulong
-_nmod_vec_dot_u52(nn_srcptr vec1, nn_srcptr vec2, slong len, nmod_t mod)
+#if NMOD_VEC_SIMD_ZMM
+/*
+    The same with aligned loads (the vector sources of impl_simd.h, mode 2):
+    the head of h < 8 entries goes to the fourth pair, the full vectors
+    stop one vector early when vec2 is realigned, and the last entries are
+    one or two masked tails in the first pair. Each lane of the sum of the
+    four pairs holds at most 4 U52_DOT_CHUNK + 6 = 510 halves between two
+    dumps (the head, one remaining vector in each of the first three pairs
+    and two tails), still below 512 as the bounds above need.
+*/
+FLINT_STATIC_NOINLINE ulong
+_u52_dot_aligned(nn_srcptr vec1, nn_srcptr vec2, slong len, nmod_t mod)
 {
-    /* the parameters may come from a longer length: short products are
-       faster with the scalar code */
-    if (len < NMOD_VEC_DOT_U52_MIN_LEN)
-        return _nmod_vec_dot2(vec1, vec2, len, mod);
+    u52_dot_acc acc;
+    ulong t1 = 0, t0 = 0, res;
+    _nv_zsrc s;
+    const slong h = _nv_zsrc_init(&s, vec1, vec2, len, 2);
+    const slong stop = _nv_zsrc_stop(&s, 2);
+    const slong full = stop - stop % U52_DOT_UNROLL;
+    __m512i x, y;
+    slong i = 0, cstop;
+    int j;
+
+    u52_dot_acc_zero(&acc);
+    if (h != 0)
+        u52_dot_acc_step(&acc, 3, _mm512_maskz_loadu_epi64(_NV_ZMASK(h), vec1),
+                         _mm512_maskz_loadu_epi64(_NV_ZMASK(h), vec2));
+    len = s.len;
+
+    while (i < full)
+    {
+        cstop = FLINT_MIN(full, i + U52_DOT_CHUNK * U52_DOT_UNROLL);
+        for ( ; i < cstop; i += U52_DOT_UNROLL)
+            for (j = 0; j < U52_DOT_NACC; j++)
+                u52_dot_acc_step(&acc, j, _nv_zsrc_v1(&s, i + 8 * j, 2),
+                                 _nv_zsrc_v2(&s, i + 8 * j, 2));
+        if (i < full)
+        {
+            u52_dot_acc_dump(&t1, &t0, &acc);
+            u52_dot_acc_zero(&acc);
+        }
+    }
+    /* at most three vectors remain, by constant indices as above */
+#define U52_DOT_REM_ALIGNED(J)                                              \
+    if (i + 8 <= stop)                                                      \
+    {                                                                       \
+        u52_dot_acc_step(&acc, J, _nv_zsrc_v1(&s, i, 2),                    \
+                         _nv_zsrc_v2(&s, i, 2));                            \
+        i += 8;                                                             \
+    }
+    U52_DOT_REM_ALIGNED(0)
+    U52_DOT_REM_ALIGNED(1)
+    U52_DOT_REM_ALIGNED(2)
+#undef U52_DOT_REM_ALIGNED
+    while (i < len)
+    {
+        const slong t = FLINT_MIN(8, len - i);
+        _nv_zsrc_tail(&s, i, t, 2, &x, &y);
+        u52_dot_acc_step(&acc, 0, x, y);
+        if (s.d != 0 && t == 8)
+            _nv_zsrc_advance(&s, i);
+        i += t;
+    }
+
+    u52_dot_acc_dump(&t1, &t0, &acc);
+    NMOD2_RED2(res, t1, t0, mod);
+    return res;
+}
+#endif
+
+ulong
+_nv_dot_u52(nn_srcptr vec1, nn_srcptr vec2, slong len, nmod_t mod)
+{
+#if NMOD_VEC_SIMD_ZMM
+    if (_NV_ZSRC_ALIGN(vec1, vec2, len))
+        return _u52_dot_aligned(vec1, vec2, len, mod);
+#endif
 
 #define LOAD2(k) _mm512_loadu_si512((const void *) (vec2 + (k)))
 #define LOAD2_MASKED(k, m) _mm512_maskz_loadu_epi64(m, (const void *) (vec2 + (k)))
@@ -144,11 +229,8 @@ _nmod_vec_dot_u52(nn_srcptr vec1, nn_srcptr vec2, slong len, nmod_t mod)
 }
 
 ulong
-_nmod_vec_dot_u52_rev(nn_srcptr vec1, nn_srcptr vec2, slong len, nmod_t mod)
+_nv_dot_u52_rev(nn_srcptr vec1, nn_srcptr vec2, slong len, nmod_t mod)
 {
-    if (len < NMOD_VEC_DOT_U52_MIN_LEN)
-        return _nmod_vec_dot2_rev(vec1, vec2, len, mod);
-
     /* lane j of LOAD2(k) is vec2[len - 1 - k - j]; for the masked tail of
        c = len - k terms, lane j < c is vec2[c - 1 - j] (the lanes j >= c
        meet zeros of vec1) */
@@ -164,13 +246,24 @@ _nmod_vec_dot_u52_rev(nn_srcptr vec1, nn_srcptr vec2, slong len, nmod_t mod)
 #undef LOAD2_MASKED
 }
 
+/* exported, for t-dot_simd and callers outside FLINT; the functions of the
+   bands call the hidden functions above (impl_simd.h) */
+ulong
+_nmod_vec_dot_u52(nn_srcptr vec1, nn_srcptr vec2, slong len, nmod_t mod)
+{
+    return _nv_dot_u52(vec1, vec2, len, mod);
+}
+
+ulong
+_nmod_vec_dot_u52_rev(nn_srcptr vec1, nn_srcptr vec2, slong len, nmod_t mod)
+{
+    return _nv_dot_u52_rev(vec1, vec2, len, mod);
+}
+
 ulong
 _nmod_vec_dot_u52_ptr(nn_srcptr vec1, const nn_ptr * vec2, slong offset,
                       slong len, nmod_t mod)
 {
-    if (len < NMOD_VEC_DOT_U52_MIN_LEN)
-        return _nmod_vec_dot2_ptr(vec1, vec2, offset, len, mod);
-
     /* vec2[k][offset]: the 8 row pointers, each plus 8*offset bytes */
     const void * base = (const void *) (offset * (slong) sizeof(ulong));
 #define LOAD2(k) _mm512_i64gather_epi64( \
@@ -185,7 +278,7 @@ _nmod_vec_dot_u52_ptr(nn_srcptr vec1, const nn_ptr * vec2, slong offset,
 
 #else
 
-/* never selected by _nmod_vec_dot_params without AVX512-IFMA */
+/* never chosen by _nmod_vec_dot2 without AVX512-IFMA */
 ulong
 _nmod_vec_dot_u52(nn_srcptr vec1, nn_srcptr vec2, slong len, nmod_t mod)
 {

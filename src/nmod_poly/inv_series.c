@@ -97,10 +97,24 @@ _nmod_poly_inv_series_basecase_preinv1(nn_ptr Qinv, nn_srcptr Q, slong Qlen, slo
         else
             Q1 = Q + 1;
 
+        /*
+            The dot products form a chain: each one uses the coefficient
+            Qinv[i - 1] just computed. Placing it last lets the other
+            products start before it is known. Without AVX-512, the inline
+            loop is faster than _nmod_vec_dot_rev for 12 to 64 terms (Dec 2026).
+        */
         for (i = 1; i < n; i++)
         {
             l = FLINT_MIN(i, Qlen - 1);
-            s = _nmod_vec_dot_rev(Q1, Qinv + i - l, l, mod, params);
+#if !defined(__AVX512F__)
+            if (l >= 12 && l <= 64)
+            {
+                slong j;
+                NMOD_VEC_DOT(s, j, l, Q1[l - 1 - j], Qinv[i - l + j], mod, params);
+            }
+            else
+#endif
+                s = _nmod_vec_dot_rev(Qinv + i - l, Q1, l, mod, params);
             Qinv[i] = nmod_neg(s, mod);
         }
         TMP_END;

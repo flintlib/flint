@@ -116,6 +116,77 @@
 # define NMOD_VEC_NO_VECTORIZE
 #endif
 
+/*
+    The scalar loops of 63-64 bits (_nmod_vec_mul, scalar_mul, the generic
+    scalar_addmul) reduce as NMOD_MUL_PRENORM, NMOD_MUL_FULLWORD and
+    nmod_addmul of nmod.h, but with __builtin_unpredictable on the two
+    corrections. For some x86 targets (Ice Lake, Cascade Lake, x86-64-v3,
+    none), clang's cmov converter turns these corrections into branches,
+    which mispredict on most moduli. With the hint, at 64-1024 entries, three
+    of five moduli of 62-64 bits ran 2.2-3.5x faster, within 12% of gcc's
+    code, and the two just below 2^63 and 2^64, where the corrections are
+    rare, 12-23% slower (clang 19, Ice Lake and Cascade Lake, Dec 2026); no
+    change on Zen 4, Sapphire Rapids and Apple M4. nmod.h keeps its macros,
+    where the hint lost on Zen 4 in the callers (Nov 2026). Without the
+    hint, the generic scalar_addmul keeps nmod_addmul (see _NV_ADDMUL).
+*/
+#if defined(__clang__) && defined(__has_builtin)
+# if __has_builtin(__builtin_unpredictable)
+#  define _NV_UNPREDICTABLE(x) __builtin_unpredictable(x)
+#  define _NV_HAVE_UNPREDICTABLE 1
+# endif
+#endif
+#ifndef _NV_UNPREDICTABLE
+# define _NV_UNPREDICTABLE(x) (x)
+#endif
+
+/* res = a b mod n, b < n shifted left by norm (mod.norm for
+   NMOD_MUL_PRENORM, 0 for NMOD_MUL_FULLWORD when mod.norm = 0) */
+#define _NV_MUL_PRENORM(res, a, b, mod, norm)                               \
+    do {                                                                    \
+        ulong q0xx, q1xx, rxx, p_hixx, p_loxx;                              \
+        const ulong nxx = (mod).n << (norm);                                \
+        umul_ppmm(p_hixx, p_loxx, (a), (b));                                \
+        umul_ppmm(q1xx, q0xx, (mod).ninv, p_hixx);                          \
+        add_ssaaaa(q1xx, q0xx, q1xx, q0xx, p_hixx, p_loxx);                 \
+        rxx = p_loxx - (q1xx + 1) * nxx;                                    \
+        if (_NV_UNPREDICTABLE(rxx > q0xx))                                  \
+            rxx += nxx;                                                     \
+        (res) = (_NV_UNPREDICTABLE(rxx < nxx) ? rxx : rxx - nxx) >> (norm); \
+    } while (0)
+
+/*
+    res = s + a b mod n for s, a, b < n (nmod_addmul). Without the hint,
+    nmod_addmul itself: gcc compiles the rare last correction of its
+    NMOD_RED2 as a branch (FLINT_UNLIKELY), and that of the macro below as
+    a conditional move, which made the 64-bit scalar_addmul 1.15-1.17x
+    slower at 256-1024 entries (Sapphire Rapids, gcc 13, Dec 2026).
+*/
+#if !defined(_NV_HAVE_UNPREDICTABLE)
+#define _NV_ADDMUL(res, s, a, b, mod)                                       \
+    do {                                                                    \
+        (res) = nmod_addmul((s), (a), (b), (mod));                          \
+    } while (0)
+#else
+#define _NV_ADDMUL(res, s, a, b, mod)                                       \
+    do {                                                                    \
+        ulong hixx, loxx, q0xx, q1xx, rxx, u1xx, u0xx;                      \
+        const ulong nxx = (mod).n << (mod).norm;                            \
+        umul_ppmm(hixx, loxx, (a), (b));                                    \
+        add_ssaaaa(hixx, loxx, hixx, loxx, UWORD(0), (s));                  \
+        u1xx = (hixx << (mod).norm) + (((mod).norm == 0) ? UWORD(0)         \
+                                    : loxx >> (FLINT_BITS - (mod).norm));   \
+        u0xx = loxx << (mod).norm;                                          \
+        umul_ppmm(q1xx, q0xx, (mod).ninv, u1xx);                            \
+        add_ssaaaa(q1xx, q0xx, q1xx, q0xx, u1xx, u0xx);                     \
+        rxx = u0xx - (q1xx + 1) * nxx;                                      \
+        if (_NV_UNPREDICTABLE(rxx > q0xx))                                  \
+            rxx += nxx;                                                     \
+        (res) = (_NV_UNPREDICTABLE(rxx < nxx) ? rxx : rxx - nxx)            \
+                    >> (mod).norm;                                          \
+    } while (0)
+#endif
+
 /* the length from which the loops peel to an aligned output (below) */
 #define NMOD_VEC_SIMD_PEEL_MIN 128
 
@@ -291,6 +362,143 @@ FLINT_FORCE_INLINE __m512i _nv_zmm_mul_full(__m512i x, __m512i y, __m512i * lo)
                             _mm512_srli_epi64(s2, 32));
 }
 
+/*
+    The vector sources of the 512-bit dot kernels (dot.c, dot_u52.c): the
+    vectors of vec1 and vec2 at entry k, in mode 0 vec2[k + j], in mode 1
+    vec2[len - 1 - k - j], and in mode 2 by aligned loads. In mode 2,
+    _nv_zsrc_init returns the number h < 8 of head entries, which the kernel
+    does with masked loads, so that vec1 + h is on a 64-byte boundary; vec2
+    + h is read from the 64-byte boundary b2 at or below it, d words lower,
+    and when d != 0 the vector at k is rebuilt from the blocks at b2 + k and
+    b2 + k + 8 by one vpermt2q, the second block becoming the first of the
+    next vector, so k advances by 8 at each call. The first block, at b2,
+    is loaded with its lanes below d masked: when h < d, they lie before
+    the start of vec2. A kernel in mode 2 with d != 0 stops its full
+    vectors one vector early (_nv_zsrc_stop) and does the last 8 to 15
+    entries as tails (_nv_zsrc_tail, then _nv_zsrc_advance after a tail of
+    8), whose block loads are masked: nothing outside vec1 and vec2 is
+    read. Aligned loads from 256 terms, when vec1 and vec2 are
+    not both on 64-byte boundaries, against plain loads (Dec 2026): 1.18-2.41x
+    on Ice Lake, 1.06-1.72x on Cascade Lake, 0.90-1.60x on Zen 4; 0.53-1.84x
+    at 64-128 terms; level when both are aligned.
+*/
+#define NMOD_VEC_DOT_ALIGN_MIN_LEN 256
+#define _NV_ZSRC_BOTH_ALIGNED(v1, v2) \
+        (((((uintptr_t) (v1)) | ((uintptr_t) (v2))) & 63) == 0)
+#define _NV_ZSRC_ALIGN(v1, v2, len) ((len) >= NMOD_VEC_DOT_ALIGN_MIN_LEN \
+        && !_NV_ZSRC_BOTH_ALIGNED(v1, v2))
+
+typedef struct
+{
+    const ulong * v1;
+    const ulong * v2;
+    const ulong * b2;
+    slong len;   /* entries from v1 (after the head in mode 2) */
+    __m512i idx, prev;
+    int d;
+}
+_nv_zsrc;
+
+#define _NV_ZMASK(t) ((__mmask8) ((1u << (t)) - 1))
+
+FLINT_FORCE_INLINE slong
+_nv_zsrc_init(_nv_zsrc * s, const ulong * v1, const ulong * v2, slong len, int mode)
+{
+    slong h = 0;
+
+    s->idx = s->prev = _mm512_setzero_si512();
+    s->d = 0;
+    if (mode == 2)
+    {
+        h = FLINT_MIN(len, (slong) (((-(uintptr_t) v1) & 63) >> 3));
+        v1 += h;
+        v2 += h;
+        len -= h;
+        s->d = (int) ((((uintptr_t) v2) & 63) >> 3);
+        if (s->d != 0)
+        {
+            s->idx = _mm512_add_epi64(_mm512_set1_epi64(s->d),
+                                      _mm512_set_epi64(7, 6, 5, 4, 3, 2, 1, 0));
+            s->prev = _mm512_maskz_load_epi64((__mmask8) (0xFF << s->d),
+                                              (const void *) (v2 - s->d));
+        }
+    }
+    s->v1 = v1;
+    s->v2 = v2;
+    s->b2 = v2 - s->d;
+    s->len = len;
+    return h;
+}
+
+/* the end of the full vectors of the main loops */
+FLINT_FORCE_INLINE slong
+_nv_zsrc_stop(const _nv_zsrc * s, int mode)
+{
+    const slong n8 = s->len - s->len % 8;
+    return (mode == 2 && s->d != 0) ? FLINT_MAX(0, n8 - 8) : n8;
+}
+
+FLINT_FORCE_INLINE __m512i
+_nv_zsrc_v1(const _nv_zsrc * s, slong k, int mode)
+{
+    return (mode == 2) ? _mm512_load_si512((const void *) (s->v1 + k))
+                       : _mm512_loadu_si512((const void *) (s->v1 + k));
+}
+
+FLINT_FORCE_INLINE __m512i
+_nv_zsrc_v2(_nv_zsrc * s, slong k, int mode)
+{
+    if (mode == 0)
+        return _mm512_loadu_si512((const void *) (s->v2 + k));
+    else if (mode == 1)
+        return _mm512_permutexvar_epi64(_mm512_set_epi64(0, 1, 2, 3, 4, 5, 6, 7),
+                   _mm512_loadu_si512((const void *) (s->v2 + s->len - 8 - k)));
+    else if (s->d == 0)
+        return _mm512_load_si512((const void *) (s->v2 + k));
+    else
+    {
+        __m512i next = _mm512_load_si512((const void *) (s->b2 + k + 8));
+        __m512i y = _mm512_permutex2var_epi64(s->prev, s->idx, next);
+        s->prev = next;
+        return y;
+    }
+}
+
+/* the vectors of the last 0 < t <= 8 entries from k, zeros in vec1 beyond
+   them (so the other lanes of vec2 do not matter) */
+FLINT_FORCE_INLINE void
+_nv_zsrc_tail(const _nv_zsrc * s, slong k, slong t, int mode, __m512i * x, __m512i * y)
+{
+    const __mmask8 m = _NV_ZMASK(t);
+
+    *x = _mm512_maskz_loadu_epi64(m, (const void *) (s->v1 + k));
+    if (mode == 0 || (mode == 2 && s->d == 0))
+        *y = _mm512_maskz_loadu_epi64(m, (const void *) (s->v2 + k));
+    else if (mode == 1)
+        *y = _mm512_permutexvar_epi64(
+                _mm512_sub_epi64(_mm512_set1_epi64(t - 1),
+                                 _mm512_set_epi64(7, 6, 5, 4, 3, 2, 1, 0)),
+                _mm512_maskz_loadu_epi64(m, (const void *) (s->v2 + s->len - k - t)));
+    else
+    {
+        /* the entries needed from the next block */
+        const slong c = s->d + t - 8;
+        __m512i next = (c > 0) ? _mm512_maskz_loadu_epi64(_NV_ZMASK(c),
+                                     (const void *) (s->b2 + k + 8))
+                               : _mm512_setzero_si512();
+        *y = _mm512_permutex2var_epi64(s->prev, s->idx, next);
+    }
+}
+
+/* mode 2, d != 0, after a tail of 8 entries at k: the block at k + 8 becomes
+   the first block, loaded with a mask up to the end of vec2 */
+FLINT_FORCE_INLINE void
+_nv_zsrc_advance(_nv_zsrc * s, slong k)
+{
+    const slong c = FLINT_MIN(8, s->d + (s->len - k - 8));
+    s->prev = _mm512_maskz_loadu_epi64(_NV_ZMASK(c), (const void *) (s->b2 + k + 8));
+}
+
 #endif /* NMOD_VEC_SIMD_ZMM */
 
 /* AVX2 *******************************************************************/
@@ -377,6 +585,29 @@ FLINT_FORCE_INLINE uint64x2_t _nv_neon_csub(uint64x2_t a, uint64x2_t b)
     return vsubq_u64(a, vandq_u64(b, vcgeq_u64(a, b)));
 }
 
+/* four entries of p (below 2^32) on 32-bit lanes, in order or reversed
+   (lane j holds p[3 - j]), and back */
+FLINT_FORCE_INLINE uint32x4_t
+_nv_neon_ld4_u32(const ulong * p)
+{
+    return vuzp1q_u32(vreinterpretq_u32_u64(_nv_neon_ld(p)),
+                      vreinterpretq_u32_u64(_nv_neon_ld(p + 2)));
+}
+
+FLINT_FORCE_INLINE uint32x4_t
+_nv_neon_ld4_u32_rev(const ulong * p)
+{
+    return vrev64q_u32(vuzp1q_u32(vreinterpretq_u32_u64(_nv_neon_ld(p + 2)),
+                                  vreinterpretq_u32_u64(_nv_neon_ld(p))));
+}
+
+FLINT_FORCE_INLINE void
+_nv_neon_st4_u32(ulong * p, uint32x4_t t)
+{
+    _nv_neon_st(p, vmovl_u32(vget_low_u32(t)));
+    _nv_neon_st(p + 2, vmovl_high_u32(t));
+}
+
 /*
     On the M4, interleaving 4 entries in NEON with 4 entries in scalar code
     (the scalar multiplier runs beside the NEON one) nearly doubles the
@@ -417,6 +648,31 @@ _nv_st4_lazy(ulong * r, vec4d z, vec4d vn, vec4d t52n)
 #endif
 }
 
+#endif
+
+/*
+    The kernels of dot_u52.c, dot_u64.c and dot_split_limbs.c as the
+    functions of the bands (dot.c) call them: hidden, so that these calls do
+    not go through the PLT of libflint (one more indirect jump, 1-2 ns at
+    32-64 terms). The exported _nmod_vec_dot_u52, ... jump to them.
+*/
+#if defined(__GNUC__) && (defined(__ELF__) || defined(__APPLE__))
+# define _NV_HIDDEN __attribute__((visibility("hidden")))
+#else
+# define _NV_HIDDEN
+#endif
+
+#if NMOD_VEC_HAVE_DOT_U52
+_NV_HIDDEN ulong _nv_dot_u52(nn_srcptr vec1, nn_srcptr vec2, slong len, nmod_t mod);
+_NV_HIDDEN ulong _nv_dot_u52_rev(nn_srcptr vec1, nn_srcptr vec2, slong len, nmod_t mod);
+#endif
+#if NMOD_VEC_HAVE_DOT_U64
+_NV_HIDDEN ulong _nv_dot_u64(nn_srcptr vec1, nn_srcptr vec2, slong len, nmod_t mod);
+_NV_HIDDEN ulong _nv_dot_u64_rev(nn_srcptr vec1, nn_srcptr vec2, slong len, nmod_t mod);
+#endif
+#if NMOD_VEC_HAVE_DOT_SPLIT_LIMBS
+_NV_HIDDEN ulong _nv_dot_split_limbs(nn_srcptr vec1, nn_srcptr vec2, slong len, nmod_t mod);
+_NV_HIDDEN ulong _nv_dot_split_limbs_rev(nn_srcptr vec1, nn_srcptr vec2, slong len, nmod_t mod);
 #endif
 
 #endif

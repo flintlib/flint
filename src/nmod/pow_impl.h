@@ -201,8 +201,9 @@ _pow_ui_redc_half(ulong a, ulong exp, ulong n, ulong ninv, flint_bitcnt_t norm)
       NMOD_POW_UI_REDC_HALF_CUTOFF, full Montgomery form (other n) from
       NMOD_POW_UI_REDC_HALFLIMB_CUTOFF.
     The crossovers differ between machines (Cascade Lake, Ice Lake, Zen 4,
-    Apple M4); the cutoffs are chosen so that no machine loses against
-    binary exponentiation, at the price of smaller gains on some of them.
+    Apple M4); the cutoffs are chosen so that no machine loses
+    noticeably against binary exponentiation (at worst 0.96x, on Zen 4 at
+    63-64 bits), at the price of smaller gains on some of them.
 */
 #define NMOD_POW_UI_REDC_CUTOFF 8
 #define NMOD_POW_UI_REDC_FULLWORD_CUTOFF 16

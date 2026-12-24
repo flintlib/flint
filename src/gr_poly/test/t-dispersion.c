@@ -16,8 +16,6 @@
 #include "gr_poly.h"
 #include "gr_vec.h"
 
-FLINT_DLL extern gr_static_method_table _ca_methods;
-
 TEST_FUNCTION_START(gr_poly_dispersion, state)
 {
     for (slong i = 0; i < 100 * flint_test_multiplier(); i++)
@@ -78,10 +76,6 @@ TEST_FUNCTION_START(gr_poly_dispersion, state)
                     status |= gr_poly_mul(f, f, u, ctx);
                 if (n_randint(state, 2))
                     status |= gr_poly_mul(g, g, u, ctx);
-
-                if (ctx->methods == _ca_methods
-                    && (f->length > 4 || g->length > 4))  /* slow */
-                    goto cleanup_inner;
 
                 /* overwritten iff nonempty dispersion set */
                 fmpz_set_si(dfu, -1);
@@ -154,8 +148,6 @@ cleanup_inner:
         gr_poly_struct * g1 = aliasing_mode == 1 ? f : g;
 
         if (status != GR_SUCCESS
-            /* slow */
-            || ctx->methods == _ca_methods
             || f->length + g->length > 10)
             goto epilogue;
 

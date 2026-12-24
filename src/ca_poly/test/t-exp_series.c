@@ -93,12 +93,16 @@ TEST_FUNCTION_START(ca_poly_exp_series, state)
             qqbar_randtest(t, state, 8, 10);
             ca_set_qqbar(x, t, ctx);
 
-            ca_poly_randtest_same_nf(A, state, x, 1 + n_randint(state, 20), 2 + n_randint(state, 100), 2 + n_randint(state, 100), ctx);
-            ca_poly_randtest_same_nf(B, state, x, 1 + n_randint(state, 20), 2 + n_randint(state, 100), 2 + n_randint(state, 100), ctx);
+            /* (lengths covering the Newton iteration, which is used for
+               inputs of length >= 8 and outputs of length >= the degree
+               of the number field; the cost grows rapidly with the length
+               and the size of the coefficients) */
+            ca_poly_randtest_same_nf(A, state, x, 1 + n_randint(state, 20), 2 + n_randint(state, 40), 2 + n_randint(state, 40), ctx);
+            ca_poly_randtest_same_nf(B, state, x, 1 + n_randint(state, 20), 2 + n_randint(state, 40), 2 + n_randint(state, 40), ctx);
 
-            n1 = n_randint(state, 50);
-            n2 = n_randint(state, 50);
-            n3 = n_randint(state, 50);
+            n1 = n_randint(state, 25);
+            n2 = n_randint(state, 25);
+            n3 = n_randint(state, 25);
 
             qqbar_clear(t);
             ca_clear(x, ctx);

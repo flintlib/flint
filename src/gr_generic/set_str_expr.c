@@ -923,6 +923,12 @@ static int _gr_parse_parse(gr_parse_t E, void * poly, const char * s, slong slen
                 slong l = E->terminal_strings[k].str_len;
                 if (0 == strncmp(s, E->terminal_strings[k].str, l))
                 {
+                    /* (a name continued by a letter is another word:
+                       im( or sqrt( in a ring with a generator named i
+                       or s; juxtaposition is not multiplication) */
+                    if (l > 0 && isalpha(E->terminal_strings[k].str[l - 1]) && s + l < send && isalpha(s[l]))
+                        continue;
+
                     GR_MUST_SUCCEED(gr_set(E->tmp, GR_ENTRY(E->terminal_values, k, E->R->sizeof_elem), E->R));
                     if (_gr_parse_push_expr(E))
                         goto failed;

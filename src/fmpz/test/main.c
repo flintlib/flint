@@ -45,6 +45,7 @@
 #include "t-cdiv_q_ui.c"
 #include "t-cdiv_r_2exp.c"
 #include "t-cdiv_ui.c"
+#include "t-clear_mpz_reentrant.c"
 #include "t-clog.c"
 #include "t-clog_ui.c"
 #include "t-cmp2abs.c"
@@ -117,6 +118,7 @@
 #include "t-is_even.c"
 #include "t-is_perfect_power.c"
 #include "t-is_prime.c"
+#include "t-is_prime_miller.c"
 #include "t-is_prime_morrison.c"
 #include "t-is_prime_pocklington.c"
 #include "t-is_prime_pseudosquare.c"
@@ -189,6 +191,7 @@
 #include "t-tdiv_ui.c"
 #include "t-perfect_sqrt.c"
 #include "t-tstbit.c"
+#include "t-ui_pow_ui.c"
 #include "t-val2.c"
 #include "t-xgcd.c"
 #include "t-xgcd_canonical_bezout.c"
@@ -219,6 +222,7 @@ test_struct tests[] =
     TEST_FUNCTION(fmpz_cdiv_q_ui),
     TEST_FUNCTION(fmpz_cdiv_r_2exp),
     TEST_FUNCTION(fmpz_cdiv_ui),
+    TEST_FUNCTION(fmpz_clear_mpz_reentrant),
     TEST_FUNCTION(fmpz_clog),
     TEST_FUNCTION(fmpz_clog_ui),
     TEST_FUNCTION(fmpz_cmp2abs),
@@ -291,6 +295,7 @@ test_struct tests[] =
     TEST_FUNCTION(fmpz_is_even),
     TEST_FUNCTION(fmpz_is_perfect_power),
     TEST_FUNCTION(fmpz_is_prime),
+    TEST_FUNCTION(fmpz_is_prime_miller),
     TEST_FUNCTION(fmpz_is_prime_morrison),
     TEST_FUNCTION(fmpz_is_prime_pocklington),
     TEST_FUNCTION(fmpz_is_prime_pseudosquare),
@@ -363,6 +368,7 @@ test_struct tests[] =
     TEST_FUNCTION(fmpz_tdiv_ui),
     TEST_FUNCTION(fmpz_perfect_sqrt),
     TEST_FUNCTION(fmpz_tstbit),
+    TEST_FUNCTION(fmpz_ui_pow_ui),
     TEST_FUNCTION(fmpz_val2),
     TEST_FUNCTION(fmpz_xgcd),
     TEST_FUNCTION(fmpz_xgcd_canonical_bezout),

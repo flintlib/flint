@@ -11,6 +11,7 @@
 
 #include <ulong_extras.h>
 #include <stdlib.h>  // for atoi
+#include <string.h>  // for strcmp
 
 #include "profiler.h"
 #include "nmod.h"
@@ -20,183 +21,156 @@
 #include "gr_poly.h"
 
 /*------------------------------------*/
-/* direct: dot / dot_rev / dot expr   */
+/* input sets and timings             */
 /*------------------------------------*/
+
+/* Each point is the least of NUM_RUNS timings (TIMEIT, wall time) of calls
+   that take NUM_SETS input sets in turn. Each operand of the sets lives in
+   one buffer: one operand per call is shifted by 8 entries from one set to
+   the next, so that the sets pair different entries and the branch
+   predictors do not learn one input (as in p-mul.c), and the operand j of
+   the set k starts OFF(k, j) words past a 64-byte boundary, 0, 2, 4 or 6
+   as from malloc. The SIMD dot products depend on that placement: off a
+   64-byte boundary, loads that cross cache lines slowed the 512-bit
+   kernels 1.4-2.2x at 64-192 terms on Ice Lake, and some of them are only
+   chosen when both operands are aligned (see
+   doc/src/algorithms/linear-algebra/dot-products.md). With -a, all operands
+   are on 64-byte boundaries, the best case. */
+#define NUM_SETS 8
+#define NUM_RUNS 3
+
+static int aligned_only = 0;
+
+#define OFF(k, j) (aligned_only ? 0 : 2 * (((k) + (j)) % 4))
+
+/* the number of entries of size esize from n on, rounded up to a multiple
+   of 64 bytes, as flint_aligned_alloc wants (with 32-bit words too) */
+#define ROUND64(n, esize) ((((n) * (esize) + 63) & ~(slong) 63) / (esize))
+
+/* room for len entries from up to 8 * NUM_SETS + 7 words past the start,
+   random */
+static nn_ptr buf_init(slong len, nmod_t mod, flint_rand_t state)
+{
+    const slong size = ROUND64(len + 8 * NUM_SETS + 8, (slong) sizeof(ulong));
+    nn_ptr buf = flint_aligned_alloc(64, size * sizeof(ulong));
+    _nmod_vec_rand(buf, state, size, mod);
+    return buf;
+}
+
+/* the r x c matrix stored row after row from e */
+static void mat_set_entries(nmod_mat_t mat, nn_ptr e, slong r, slong c, nmod_t mod)
+{
+    mat->entries = e;
+    mat->r = r;
+    mat->c = c;
+    mat->stride = c;
+    mat->mod = mod;
+}
+
+/* least wall time of NUM_RUNS timings of BODY, which uses the set k */
+#define TIME_LEAST(twall, BODY)                                           \
+    do {                                                                  \
+        double tcpu_, twall_;                                             \
+        ulong count_ = 0;                                                 \
+        for (int run_ = 0; run_ < NUM_RUNS; run_++)                       \
+        {                                                                 \
+            TIMEIT_START;                                                 \
+            const ulong k = count_++ % NUM_SETS;                          \
+            BODY;                                                         \
+            TIMEIT_STOP_VALUES(tcpu_, twall_);                            \
+            (twall) = (run_ == 0) ? twall_ : FLINT_MIN((twall), twall_);  \
+        }                                                                 \
+        (void) tcpu_;                                                     \
+    } while (0)
+
+/*------------------------------------*/
+/* direct: dot / dot_rev / dot_ptr    */
+/*------------------------------------*/
+
+#define DOT 0
+#define DOT_REV 1
+#define DOT_PTR 2
+
+static void time_dot_form(ulong len, ulong n, flint_rand_t state, int form, int incparams)
+{
+    nmod_t mod;
+    nmod_init(&mod, n);
+    const dot_params_t params = _nmod_vec_dot_params(len, mod);
+
+    // the ptr form reads vec2[i][offset[k]] = buf2[OFF(k, 2) + i + offset[k]]
+    nn_ptr buf1 = buf_init(len, mod, state);
+    nn_ptr buf2 = buf_init(len, mod, state);
+    nn_ptr * ptrbuf = flint_aligned_alloc(64, ROUND64(len + 8, (slong) sizeof(nn_ptr)) * sizeof(nn_ptr));
+    nn_srcptr v1[NUM_SETS], v2[NUM_SETS];
+    const nn_ptr * ptr[NUM_SETS];
+    slong offset[NUM_SETS];
+
+    for (ulong i = 0; i < len + 6; i++)
+        ptrbuf[i] = buf2 + i;
+    for (slong j = 0; j < NUM_SETS; j++)
+    {
+        v1[j] = buf1 + OFF(j, 0);
+        v2[j] = buf2 + 8 * j + OFF(j, 1);
+        ptr[j] = (const nn_ptr *) ptrbuf + OFF(j, 2);
+        offset[j] = 8 * j + 7;
+    }
+
+    // store results in volatile variable to avoid that they
+    // are "optimized away" (especially for inlined part)
+    volatile ulong FLINT_SET_BUT_UNUSED(res);
+
+    double twall;
+
+    if (form == DOT && !incparams)
+        TIME_LEAST(twall, res = _nmod_vec_dot(v1[k], v2[k], len, mod, params));
+    else if (form == DOT)
+        TIME_LEAST(twall, res = _nmod_vec_dot(v1[k], v2[k], len, mod, _nmod_vec_dot_params(len, mod)));
+    else if (form == DOT_REV && !incparams)
+        TIME_LEAST(twall, res = _nmod_vec_dot_rev(v1[k], v2[k], len, mod, params));
+    else if (form == DOT_REV)
+        TIME_LEAST(twall, res = _nmod_vec_dot_rev(v1[k], v2[k], len, mod, _nmod_vec_dot_params(len, mod)));
+    else if (!incparams)
+        TIME_LEAST(twall, res = _nmod_vec_dot_ptr(v1[k], ptr[k], offset[k], len, mod, params));
+    else
+        TIME_LEAST(twall, res = _nmod_vec_dot_ptr(v1[k], ptr[k], offset[k], len, mod, _nmod_vec_dot_params(len, mod)));
+
+    printf("%.2e", twall);
+
+    flint_aligned_free(buf1);
+    flint_aligned_free(buf2);
+    flint_aligned_free(ptrbuf);
+}
 
 // timings excluding dot_params
 void time_dot(ulong len, ulong n, flint_rand_t state)
 {
-    nmod_t mod;
-    nmod_init(&mod, n);
-    const dot_params_t params = _nmod_vec_dot_params(len, mod);
-
-    nn_ptr v1 = _nmod_vec_init(len);
-    _nmod_vec_rand(v1, state, len, mod);
-    nn_ptr v2 = _nmod_vec_init(len);
-    _nmod_vec_rand(v2, state, len, mod);
-
-    // store results in volatile variable to avoid that they
-    // are "optimized away" (especially for inlined part)
-    volatile ulong FLINT_SET_BUT_UNUSED(res);
-
-    double FLINT_SET_BUT_UNUSED(tcpu), twall;
-
-    TIMEIT_START;
-    res = _nmod_vec_dot(v1, v2, len, mod, params);
-    TIMEIT_STOP_VALUES(tcpu, twall);
-
-    printf("%.2e", twall);
-
-    _nmod_vec_clear(v1);
-    _nmod_vec_clear(v2);
+    time_dot_form(len, n, state, DOT, 0);
 }
 
 void time_dot_rev(ulong len, ulong n, flint_rand_t state)
 {
-    nmod_t mod;
-    nmod_init(&mod, n);
-    const dot_params_t params = _nmod_vec_dot_params(len, mod);
-
-    nn_ptr v1 = _nmod_vec_init(len);
-    _nmod_vec_rand(v1, state, len, mod);
-    nn_ptr v2 = _nmod_vec_init(len);
-    _nmod_vec_rand(v2, state, len, mod);
-
-    // store results in volatile variable to avoid that they
-    // are "optimized away" (especially for inlined part)
-    volatile ulong FLINT_SET_BUT_UNUSED(res);
-
-    double FLINT_SET_BUT_UNUSED(tcpu), twall;
-
-    TIMEIT_START;
-    res = _nmod_vec_dot_rev(v1, v2, len, mod, params);
-    TIMEIT_STOP_VALUES(tcpu, twall);
-
-    printf("%.2e", twall);
-
-    _nmod_vec_clear(v1);
-    _nmod_vec_clear(v2);
+    time_dot_form(len, n, state, DOT_REV, 0);
 }
 
 void time_dot_ptr(ulong len, ulong n, flint_rand_t state)
 {
-    nmod_t mod;
-    nmod_init(&mod, n);
-    const dot_params_t params = _nmod_vec_dot_params(len, mod);
-
-    const ulong offset = UWORD(7);
-
-    nn_ptr v1 = _nmod_vec_init(len);
-    _nmod_vec_rand(v1, state, len, mod);
-    nn_ptr v2tmp = _nmod_vec_init(len);
-    _nmod_vec_rand(v2tmp, state, len, mod);
-    nn_ptr * v2 = flint_malloc(sizeof(nn_ptr) * len);
-    for (ulong i = 0; i < len; i++)
-        v2[i] = &v2tmp[i] + offset;
-
-    // store results in volatile variable to avoid that they
-    // are "optimized away" (especially for inlined part)
-    volatile ulong FLINT_SET_BUT_UNUSED(res);
-
-    double FLINT_SET_BUT_UNUSED(tcpu), twall;
-
-    TIMEIT_START;
-    res = _nmod_vec_dot_ptr(v1, v2, offset, len, mod, params);
-    TIMEIT_STOP_VALUES(tcpu, twall);
-
-    printf("%.2e", twall);
-
-    _nmod_vec_clear(v1);
-    _nmod_vec_clear(v2tmp);
-    flint_free(v2);
+    time_dot_form(len, n, state, DOT_PTR, 0);
 }
 
 // timings including dot_params
 void time_dot_incparams(ulong len, ulong n, flint_rand_t state)
 {
-    nmod_t mod;
-    nmod_init(&mod, n);
-
-    nn_ptr v1 = _nmod_vec_init(len);
-    _nmod_vec_rand(v1, state, len, mod);
-    nn_ptr v2 = _nmod_vec_init(len);
-    _nmod_vec_rand(v2, state, len, mod);
-
-    // store results in volatile variable to avoid that they
-    // are "optimized away" (especially for inlined part)
-    volatile ulong FLINT_SET_BUT_UNUSED(res);
-
-    double FLINT_SET_BUT_UNUSED(tcpu), twall;
-
-    TIMEIT_START;
-    const dot_params_t params = _nmod_vec_dot_params(len, mod);
-    res = _nmod_vec_dot(v1, v2, len, mod, params);
-    TIMEIT_STOP_VALUES(tcpu, twall);
-
-    printf("%.2e", twall);
-
-    _nmod_vec_clear(v1);
-    _nmod_vec_clear(v2);
+    time_dot_form(len, n, state, DOT, 1);
 }
 
 void time_dot_rev_incparams(ulong len, ulong n, flint_rand_t state)
 {
-    nmod_t mod;
-    nmod_init(&mod, n);
-
-    nn_ptr v1 = _nmod_vec_init(len);
-    _nmod_vec_rand(v1, state, len, mod);
-    nn_ptr v2 = _nmod_vec_init(len);
-    _nmod_vec_rand(v2, state, len, mod);
-
-    // store results in volatile variable to avoid that they
-    // are "optimized away" (especially for inlined part)
-    volatile ulong FLINT_SET_BUT_UNUSED(res);
-
-    double FLINT_SET_BUT_UNUSED(tcpu), twall;
-
-    TIMEIT_START;
-    const dot_params_t params = _nmod_vec_dot_params(len, mod);
-    res = _nmod_vec_dot_rev(v1, v2, len, mod, params);
-    TIMEIT_STOP_VALUES(tcpu, twall);
-
-    printf("%.2e", twall);
-
-    _nmod_vec_clear(v1);
-    _nmod_vec_clear(v2);
+    time_dot_form(len, n, state, DOT_REV, 1);
 }
 
 void time_dot_ptr_incparams(ulong len, ulong n, flint_rand_t state)
 {
-    nmod_t mod;
-    nmod_init(&mod, n);
-
-    const ulong offset = UWORD(7);
-
-    nn_ptr v1 = _nmod_vec_init(len);
-    _nmod_vec_rand(v1, state, len, mod);
-    nn_ptr v2tmp = _nmod_vec_init(len);
-    _nmod_vec_rand(v2tmp, state, len, mod);
-    nn_ptr * v2 = flint_malloc(sizeof(nn_ptr) * len);
-    for (ulong i = 0; i < len; i++)
-        v2[i] = &v2tmp[i] + offset;
-
-    // store results in volatile variable to avoid that they
-    // are "optimized away" (especially for inlined part)
-    volatile ulong FLINT_SET_BUT_UNUSED(res);
-
-    double FLINT_SET_BUT_UNUSED(tcpu), twall;
-
-    TIMEIT_START;
-    const dot_params_t params = _nmod_vec_dot_params(len, mod);
-    res = _nmod_vec_dot_ptr(v1, v2, offset, len, mod, params);
-    TIMEIT_STOP_VALUES(tcpu, twall);
-
-    printf("%.2e", twall);
-
-    _nmod_vec_clear(v1);
-    _nmod_vec_clear(v2tmp);
-    flint_free(v2);
+    time_dot_form(len, n, state, DOT_PTR, 1);
 }
 
 /*-------------------------*/
@@ -214,23 +188,26 @@ void time_dot_poly_mul(ulong len, ulong n, flint_rand_t state)
     nmod_t mod;
     nmod_init(&mod, n);
 
-    nn_ptr p1 = _nmod_vec_init(len);
-    _nmod_vec_rand(p1, state, len, mod);
-    nn_ptr p2 = _nmod_vec_init(len);
-    _nmod_vec_rand(p2, state, len, mod);
-    nn_ptr res = _nmod_vec_init(2*len);
+    nn_ptr buf1 = buf_init(len, mod, state);
+    nn_ptr buf2 = buf_init(len, mod, state);
+    nn_ptr bufr = buf_init(2*len, mod, state);
+    nn_ptr p1[NUM_SETS], p2[NUM_SETS], res[NUM_SETS];
+    for (slong j = 0; j < NUM_SETS; j++)
+    {
+        p1[j] = buf1 + OFF(j, 0);
+        p2[j] = buf2 + 8 * j + OFF(j, 1);
+        res[j] = bufr + OFF(j, 2);
+    }
 
-    double FLINT_SET_BUT_UNUSED(tcpu), twall;
+    double twall;
 
-    TIMEIT_START;
-    _nmod_poly_mul_classical(res, p1, len, p2, len, mod);
-    TIMEIT_STOP_VALUES(tcpu, twall);
+    TIME_LEAST(twall, _nmod_poly_mul_classical(res[k], p1[k], len, p2[k], len, mod));
 
     printf("%.2e", twall);
 
-    _nmod_vec_clear(p1);
-    _nmod_vec_clear(p2);
-    _nmod_vec_clear(res);
+    flint_aligned_free(buf1);
+    flint_aligned_free(buf2);
+    flint_aligned_free(bufr);
 }
 
 void time_dot_poly_inv_series(ulong len, ulong n, flint_rand_t state)
@@ -244,20 +221,25 @@ void time_dot_poly_inv_series(ulong len, ulong n, flint_rand_t state)
     nmod_t mod;
     nmod_init(&mod, n);
 
-    nn_ptr p = _nmod_vec_init(len);
-    _nmod_vec_rand(p, state, len, mod);
-    nn_ptr res = _nmod_vec_init(len);
+    nn_ptr buf = buf_init(len, mod, state);
+    nn_ptr bufr = buf_init(len, mod, state);
+    nn_ptr p[NUM_SETS], res[NUM_SETS];
+    for (slong j = 0; j < NUM_SETS; j++)
+    {
+        p[j] = buf + 8 * j + OFF(j, 0);
+        res[j] = bufr + OFF(j, 1);
+        if (p[j][0] == 0)
+            p[j][0] = 1;
+    }
 
-    double FLINT_SET_BUT_UNUSED(tcpu), twall;
+    double twall;
 
-    TIMEIT_START;
-    _nmod_poly_inv_series_basecase(res, p, len, len, mod);
-    TIMEIT_STOP_VALUES(tcpu, twall);
+    TIME_LEAST(twall, _nmod_poly_inv_series_basecase(res[k], p[k], len, len, mod));
 
     printf("%.2e", twall);
 
-    _nmod_vec_clear(p);
-    _nmod_vec_clear(res);
+    flint_aligned_free(buf);
+    flint_aligned_free(bufr);
 }
 
 void time_dot_poly_exp_series(ulong len, ulong n, flint_rand_t state)
@@ -268,27 +250,31 @@ void time_dot_poly_exp_series(ulong len, ulong n, flint_rand_t state)
         return;
     }
 
+    nmod_t mod;
+    nmod_init(&mod, n);
     gr_ctx_t ctx;
     gr_ctx_init_nmod(ctx, n);
-    int FLINT_SET_BUT_UNUSED(status);
+    int FLINT_SET_BUT_UNUSED(status) = GR_SUCCESS;
 
-    gr_poly_t p;
-    gr_poly_init(p, ctx);
-    gr_poly_randtest(p, state, len, ctx);
-    status = gr_poly_set_coeff_si(p, 0, WORD(0), ctx);
-    gr_poly_t res;
-    gr_poly_init(res, ctx);
+    nn_ptr buf = buf_init(len, mod, state);
+    nn_ptr bufr = buf_init(len, mod, state);
+    nn_ptr p[NUM_SETS], res[NUM_SETS];
+    for (slong j = 0; j < NUM_SETS; j++)
+    {
+        p[j] = buf + 8 * j + OFF(j, 0);
+        res[j] = bufr + OFF(j, 1);
+        p[j][0] = 0;
+    }
 
-    double FLINT_SET_BUT_UNUSED(tcpu), twall;
+    double twall;
 
-    TIMEIT_START;
-    status |= gr_poly_exp_series_basecase(res, p, len, ctx);
-    TIMEIT_STOP_VALUES(tcpu, twall);
+    TIME_LEAST(twall, status |= _gr_poly_exp_series_basecase(res[k], p[k], len, len, ctx));
 
     printf("%.2e", twall);
 
-    gr_poly_clear(p, ctx);
-    gr_poly_clear(res, ctx);
+    flint_aligned_free(buf);
+    flint_aligned_free(bufr);
+    gr_ctx_clear(ctx);
 }
 
 /*-------------------------*/
@@ -303,21 +289,29 @@ void time_dot_mat_mul(ulong len, ulong n, flint_rand_t state)
         return;
     }
 
-    nmod_mat_t mat1; nmod_mat_init(mat1, len, len, n); nmod_mat_rand(mat1, state);
-    nmod_mat_t mat2; nmod_mat_init(mat2, len, len, n); nmod_mat_rand(mat2, state);
-    nmod_mat_t mat; nmod_mat_init(mat, len, len, n);
+    nmod_t mod;
+    nmod_init(&mod, n);
 
-    double FLINT_SET_BUT_UNUSED(tcpu), twall;
+    nn_ptr buf1 = buf_init(len*len, mod, state);
+    nn_ptr buf2 = buf_init(len*len, mod, state);
+    nn_ptr bufr = buf_init(len*len, mod, state);
+    nmod_mat_t mat1[NUM_SETS], mat2[NUM_SETS], mat[NUM_SETS];
+    for (slong j = 0; j < NUM_SETS; j++)
+    {
+        mat_set_entries(mat1[j], buf1 + OFF(j, 0), len, len, mod);
+        mat_set_entries(mat2[j], buf2 + 8 * j + OFF(j, 1), len, len, mod);
+        mat_set_entries(mat[j], bufr + OFF(j, 2), len, len, mod);
+    }
 
-    TIMEIT_START;
-    _nmod_mat_mul_classical_op(mat, mat, mat1, mat2, 1);
-    TIMEIT_STOP_VALUES(tcpu, twall);
+    double twall;
+
+    TIME_LEAST(twall, _nmod_mat_mul_classical_op(mat[k], mat[k], mat1[k], mat2[k], 1));
 
     printf("%.2e", twall);
 
-    nmod_mat_clear(mat);
-    nmod_mat_clear(mat2);
-    nmod_mat_clear(mat1);
+    flint_aligned_free(buf1);
+    flint_aligned_free(buf2);
+    flint_aligned_free(bufr);
 }
 
 void time_dot_mat_mul_vec(ulong len, ulong n, flint_rand_t state)
@@ -331,21 +325,63 @@ void time_dot_mat_mul_vec(ulong len, ulong n, flint_rand_t state)
     nmod_t mod;
     nmod_init(&mod, n);
 
-    nmod_mat_t mat; nmod_mat_init(mat, len, len, n); nmod_mat_rand(mat, state);
-    nn_ptr v; v = _nmod_vec_init(len); _nmod_vec_rand(v, state, len, mod);
-    nn_ptr u; u = _nmod_vec_init(len);
+    nn_ptr bufm = buf_init(len*len, mod, state);
+    nn_ptr bufv = buf_init(len, mod, state);
+    nn_ptr bufu = buf_init(len, mod, state);
+    nmod_mat_t mat[NUM_SETS];
+    nn_ptr v[NUM_SETS], u[NUM_SETS];
+    for (slong j = 0; j < NUM_SETS; j++)
+    {
+        mat_set_entries(mat[j], bufm + OFF(j, 0), len, len, mod);
+        v[j] = bufv + 8 * j + OFF(j, 1);
+        u[j] = bufu + OFF(j, 2);
+    }
 
-    double FLINT_SET_BUT_UNUSED(tcpu), twall;
+    double twall;
 
-    TIMEIT_START;
-    nmod_mat_mul_nmod_vec(u, mat, v, len);
-    TIMEIT_STOP_VALUES(tcpu, twall);
+    TIME_LEAST(twall, nmod_mat_mul_nmod_vec(u[k], mat[k], v[k], len));
 
     printf("%.2e", twall);
 
-    nmod_mat_clear(mat);
-    _nmod_vec_clear(u);
-    _nmod_vec_clear(v);
+    flint_aligned_free(bufm);
+    flint_aligned_free(bufv);
+    flint_aligned_free(bufu);
+}
+
+/* X = T^(-1) B for T lower or upper triangular of size len x len and B of
+   size len x ncols; only the triangle of T is read, and its diagonal entries
+   must be invertible */
+static void time_dot_mat_solve(ulong len, ulong n, flint_rand_t state, int upper, slong ncols)
+{
+    nmod_t mod;
+    nmod_init(&mod, n);
+
+    nn_ptr buft = buf_init(len*len, mod, state);
+    nn_ptr bufb = buf_init(len*ncols, mod, state);
+    nn_ptr bufx = buf_init(len*ncols, mod, state);
+    nmod_mat_t tri[NUM_SETS], rhs[NUM_SETS], sol[NUM_SETS];
+    for (slong j = 0; j < NUM_SETS; j++)
+    {
+        mat_set_entries(tri[j], buft + OFF(j, 0), len, len, mod);
+        mat_set_entries(rhs[j], bufb + 8 * j + OFF(j, 1), len, ncols, mod);
+        mat_set_entries(sol[j], bufx + OFF(j, 2), len, ncols, mod);
+        for (ulong i = 0; i < len; i++)
+            if (nmod_mat_entry(tri[j], i, i) == 0)
+                nmod_mat_entry(tri[j], i, i) = 1;
+    }
+
+    double twall;
+
+    if (upper)
+        TIME_LEAST(twall, nmod_mat_solve_triu_classical(sol[k], tri[k], rhs[k], 0));
+    else
+        TIME_LEAST(twall, nmod_mat_solve_tril_classical(sol[k], tri[k], rhs[k], 0));
+
+    printf("%.2e", twall);
+
+    flint_aligned_free(buft);
+    flint_aligned_free(bufb);
+    flint_aligned_free(bufx);
 }
 
 void time_dot_mat_solve_tril(ulong len, ulong n, flint_rand_t state)
@@ -356,21 +392,7 @@ void time_dot_mat_solve_tril(ulong len, ulong n, flint_rand_t state)
         return;
     }
 
-    nmod_mat_t mat1; nmod_mat_init(mat1, len, len, n); nmod_mat_randtril(mat1, state, 0);
-    nmod_mat_t mat2; nmod_mat_init(mat2, len, len, n); nmod_mat_rand(mat2, state);
-    nmod_mat_t mat; nmod_mat_init(mat, len, len, n);
-
-    double FLINT_SET_BUT_UNUSED(tcpu), twall;
-
-    TIMEIT_START;
-    nmod_mat_solve_tril_classical(mat, mat1, mat2, 0);
-    TIMEIT_STOP_VALUES(tcpu, twall);
-
-    printf("%.2e", twall);
-
-    nmod_mat_clear(mat);
-    nmod_mat_clear(mat2);
-    nmod_mat_clear(mat1);
+    time_dot_mat_solve(len, n, state, 0, len);
 }
 
 void time_dot_mat_solve_tril_vec(ulong len, ulong n, flint_rand_t state)
@@ -381,21 +403,7 @@ void time_dot_mat_solve_tril_vec(ulong len, ulong n, flint_rand_t state)
         return;
     }
 
-    nmod_mat_t mat1; nmod_mat_init(mat1, len, len, n); nmod_mat_randtril(mat1, state, 0);
-    nmod_mat_t mat2; nmod_mat_init(mat2, len, 1, n); nmod_mat_rand(mat2, state);
-    nmod_mat_t mat; nmod_mat_init(mat, len, len, n);
-
-    double FLINT_SET_BUT_UNUSED(tcpu), twall;
-
-    TIMEIT_START;
-    nmod_mat_solve_tril_classical(mat, mat1, mat2, 0);
-    TIMEIT_STOP_VALUES(tcpu, twall);
-
-    printf("%.2e", twall);
-
-    nmod_mat_clear(mat);
-    nmod_mat_clear(mat2);
-    nmod_mat_clear(mat1);
+    time_dot_mat_solve(len, n, state, 0, 1);
 }
 
 void time_dot_mat_solve_triu(ulong len, ulong n, flint_rand_t state)
@@ -406,21 +414,7 @@ void time_dot_mat_solve_triu(ulong len, ulong n, flint_rand_t state)
         return;
     }
 
-    nmod_mat_t mat1; nmod_mat_init(mat1, len, len, n); nmod_mat_randtriu(mat1, state, 0);
-    nmod_mat_t mat2; nmod_mat_init(mat2, len, len, n); nmod_mat_rand(mat2, state);
-    nmod_mat_t mat; nmod_mat_init(mat, len, len, n);
-
-    double FLINT_SET_BUT_UNUSED(tcpu), twall;
-
-    TIMEIT_START;
-    nmod_mat_solve_triu_classical(mat, mat1, mat2, 0);
-    TIMEIT_STOP_VALUES(tcpu, twall);
-
-    printf("%.2e", twall);
-
-    nmod_mat_clear(mat);
-    nmod_mat_clear(mat2);
-    nmod_mat_clear(mat1);
+    time_dot_mat_solve(len, n, state, 1, len);
 }
 
 void time_dot_mat_solve_triu_vec(ulong len, ulong n, flint_rand_t state)
@@ -431,21 +425,7 @@ void time_dot_mat_solve_triu_vec(ulong len, ulong n, flint_rand_t state)
         return;
     }
 
-    nmod_mat_t mat1; nmod_mat_init(mat1, len, len, n); nmod_mat_randtriu(mat1, state, 0);
-    nmod_mat_t mat2; nmod_mat_init(mat2, len, 1, n); nmod_mat_rand(mat2, state);
-    nmod_mat_t mat; nmod_mat_init(mat, len, len, n);
-
-    double FLINT_SET_BUT_UNUSED(tcpu), twall;
-
-    TIMEIT_START;
-    nmod_mat_solve_triu_classical(mat, mat1, mat2, 0);
-    TIMEIT_STOP_VALUES(tcpu, twall);
-
-    printf("%.2e", twall);
-
-    nmod_mat_clear(mat);
-    nmod_mat_clear(mat2);
-    nmod_mat_clear(mat1);
+    time_dot_mat_solve(len, n, state, 1, 1);
 }
 
 
@@ -458,6 +438,13 @@ int main(int argc, char ** argv)
     flint_rand_t state;
     flint_rand_init(state);
     flint_rand_set_seed(state, time(NULL), time(NULL)+129384125L);
+
+    if (argc > 1 && strcmp(argv[1], "-a") == 0)
+    {
+        aligned_only = 1;
+        argv++;
+        argc--;
+    }
 
     // modulus bitsize
     const slong nbits = 14;
@@ -508,13 +495,17 @@ int main(int argc, char ** argv)
 
     if (argc == 1)  // show usage
     {
-        printf("Usage: `%s [fun] [nbits] [len]`\n", argv[0]);
+        printf("Usage: `%s [-a] [fun] [nbits] [len]`\n", argv[0]);
         printf("   Each argument is optional; no argument shows this help.\n");
+        printf("   - -a: all operands on 64-byte boundaries (default: 0, 2, 4 or 6\n");
+        printf("          words past one, in turn)\n");
         printf("   - fun: id number of the timed function (see below),\n");
         printf("          exception: fun == -1 times all available functions successively\n");
         printf("   - nbits: number of bits for the modulus, chosen as nextprime(2**(nbits-1))\n");
         printf("          exception: nbits == 232 and 263 (moduli 2**32, 2**63)\n");
         printf("   - len: length for the vector, row and column dimension for the matrices\n");
+        printf("   Each time (seconds) is the least of %d timings over %d input sets.\n",
+               NUM_RUNS, NUM_SETS);
         printf("\nAvailable functions:\n");
         for (slong j = 0; j < nfuns; j++)
             printf("   %s\n", description[j]);
@@ -529,6 +520,11 @@ int main(int argc, char ** argv)
         printf(" ");
     }
     printf("\n");
+
+    printf("#operands %s; least of %d timings over %d input sets\n",
+           aligned_only ? "on 64-byte boundaries"
+                        : "0, 2, 4 or 6 words past 64-byte boundaries",
+           NUM_RUNS, NUM_SETS);
 
     if (argc == 2 && atoi(argv[1]) == -1)  // launching full suite
     {

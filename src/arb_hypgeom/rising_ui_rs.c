@@ -1,5 +1,7 @@
 /*
     Copyright (C) 2021 Fredrik Johansson
+    Copyright (C) 2026 Fredrik Johansson
+    Developed using Claude Opus 5.5 (cancellation estimate)
 
     This file is part of FLINT.
 
@@ -13,6 +15,7 @@
 #include "ulong_extras.h"
 #include "arb.h"
 #include "arb_hypgeom.h"
+#include "arb_hypgeom/impl.h"
 
 void
 _arb_hypgeom_rising_coeffs_1(ulong * c, ulong k, slong l)
@@ -102,6 +105,56 @@ _arb_hypgeom_rising_coeffs_fmpz(fmpz * c, ulong k, slong l)
     }
 }
 
+/* Bits lost by rectangular splitting when the block polynomials
+   prod_(j<l) (y + k + j) = sum_i c_i y^i (c_i >= 0) are evaluated at
+   y = x = a + b i: the rounding errors are relative to
+   sum_i c_i |x|^i = prod_j (|x| + k + j), the value is prod_j |x + k + j|.
+   This cancels for negative real parts and large imaginary parts; the
+   relative errors of the blocks add up, so the loss is that of the worst
+   block, which is the first one or the one containing -a. */
+slong
+_arb_hypgeom_rising_rs_loss(double a, double b, ulong n, slong m)
+{
+    double ax, best, s, v;
+    slong k, kk, j, l, it;
+
+    if (a >= 0 && fabs(b) <= 1)
+        return 0;
+
+    if (!(fabs(a) < 1e15 && fabs(b) < 1e15))
+        return 0;
+
+    ax = sqrt(a * a + b * b);
+    best = 0.0;
+
+    for (it = 0; it < 2; it++)
+    {
+        if (it == 0)
+            k = 0;
+        else
+        {
+            if (a >= 0 || -a >= (double) n)
+                break;
+            k = (slong) (-a / m) * m;
+            if (k == 0)
+                break;
+        }
+
+        l = FLINT_MIN(m, (slong) n - k);
+        s = 0.0;
+        for (j = 0; j < l; j++)
+        {
+            kk = k + j;
+            v = sqrt((a + kk) * (a + kk) + b * b);
+            v = FLINT_MAX(v, 1e-300);
+            s += log2((ax + kk) / v);
+        }
+        best = FLINT_MAX(best, s);
+    }
+
+    return (slong) best + 1;
+}
+
 void
 arb_hypgeom_rising_ui_rs(arb_t res, const arb_t x, ulong n, ulong m, slong prec)
 {
@@ -140,6 +193,10 @@ arb_hypgeom_rising_ui_rs(arb_t res, const arb_t x, ulong n, ulong m, slong prec)
     }
 
     wp = ARF_PREC_ADD(prec, FLINT_BIT_COUNT(n));
+
+    /* cancellation in the block polynomials for negative x */
+    if (arf_sgn(arb_midref(x)) < 0 && n > 2)
+        wp += FLINT_MIN(prec, _arb_hypgeom_rising_rs_loss(arf_get_d(arb_midref(x), ARF_RND_NEAR), 0.0, n, m));
 
     climbs_max = FLINT_BIT_COUNT(n - 1) * m;
     c = TMP_ALLOC(sizeof(ulong) * climbs_max * m);

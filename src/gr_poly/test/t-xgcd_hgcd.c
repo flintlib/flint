@@ -16,8 +16,6 @@
 #include "ulong_extras.h"
 #include "gr_poly.h"
 
-FLINT_DLL extern gr_static_method_table _ca_methods;
-
 TEST_FUNCTION_START(gr_poly_xgcd_hgcd, state)
 {
     int i;
@@ -42,8 +40,6 @@ TEST_FUNCTION_START(gr_poly_xgcd_hgcd, state)
             cutoff1 = n_randint(state, 100);
             cutoff2 = n_randint(state, 100);
         }
-        else if (ctx->methods == _ca_methods)
-            n = 4;
         else
             n = 6;
 

@@ -106,12 +106,28 @@ are zero. The entries need not be reduced.
 ::: macro
 NMOD_VEC_SIMD_MIN_LEN
 
-The length from which `_nmod_vec_reduce`, `_nmod_vec_mul`,
-`_nmod_vec_scalar_mul_nmod`, `_nmod_vec_scalar_addmul_nmod` and their lazy
-variants run their vector kernels ([](nmod_vec/simd)): 8, or with AVX-512
-`FLINT_NMOD_VEC_AVX512_MIN_LEN` of `flint-mparam.h`, which is 16 on Intel
-processors. A caller with short vectors can keep an inline loop below this
-length.
+The length below which a caller with short vectors can keep an inline loop
+rather than call the vector functions ([](nmod_vec/simd)): 8, or with
+AVX-512 `FLINT_NMOD_VEC_AVX512_MIN_LEN` of `flint-mparam.h`, which is 16
+on Intel processors.
+:::
+
+::: macro
+NMOD_VEC_SIMD_REDUCE_MUL_MIN_LEN
+
+The length from which `_nmod_vec_reduce`, `_nmod_vec_mul` and their lazy
+variants run their vector kernels: `NMOD_VEC_SIMD_MIN_LEN`.
+:::
+
+::: macro
+NMOD_VEC_SIMD_SCALAR_MIN_LEN(add, lazy)
+
+The same for `_nmod_vec_scalar_mul_nmod` (`add` = 0, `lazy` = 0),
+`_nmod_vec_scalar_addmul_nmod` (`add` = 1, `lazy` = 0) and their lazy
+variants (`lazy` = 1): with AVX-512, half of
+`FLINT_NMOD_VEC_AVX512_MIN_LEN` (8 on Intel processors, 4 on Zen 4); else
+4, except 8 for `_nmod_vec_scalar_addmul_nmod` with AVX2 and for both
+`scalar_addmul` on NEON.
 :::
 
 ::: macro
@@ -121,7 +137,8 @@ The largest number of bits of $n$ for which `_nmod_vec_scalar_mul_nmod`
 (`add` = 0), `_nmod_vec_scalar_addmul_nmod` (`add` = 1) and their lazy
 variants run a vector kernel ([](nmod_vec/simd#scalar)): 63 with AVX-512, 50
 with AVX2, 50 and 32 with NEON, and 0 without vector kernels. Above it,
-and below `NMOD_VEC_SIMD_MIN_LEN` entries, they run their scalar code.
+and below `NMOD_VEC_SIMD_SCALAR_MIN_LEN(add, lazy)` entries, they run their
+scalar code.
 :::
 
 ::: function
@@ -221,9 +238,13 @@ chooses among the others. `_shoup` requires $n < 2^{\bits - 1}$ and
 `_redc` requires $n$ odd.
 
 ::: details
-`_nmod_vec_scalar_mul_nmod` requires reduced entries, since it copies or
-negates `vec` when $c = 1$ or $c = n - 1$. The `_generic`, `_shoup` and
-`_redc` variants also accept entries of `vec` that are not reduced.
+`_nmod_vec_scalar_mul_nmod` requires reduced entries: it copies or negates
+`vec` when $c = 1$ or $c = n - 1$, its vector kernels need entries below
+$2^{32}$ (shoup32, and below $2^{31}$ for the sqdmulh kernel of NEON) or
+$2^{52}$ (shoup52, fp50) ([](nmod_vec/simd#scalar)), and its loop for
+$n \le 2^{32}$ needs the product of an entry by $c$ to fit one word. The
+`_generic`, `_shoup` and `_redc` variants also accept entries of `vec`
+that are not reduced.
 :::
 :::
 
@@ -238,7 +259,9 @@ chooses among the others. `_shoup` requires $n < 2^{\bits - 1}$.
 ::: details
 The entries of `res` must always be reduced. `_nmod_vec_scalar_addmul_nmod`
 and `_nmod_vec_scalar_addmul_nmod_generic` also need reduced entries of
-`vec`; the former adds or subtracts `vec` when $c = 1$ or $c = n - 1$.
+`vec`; the former adds or subtracts `vec` when $c = 1$ or $c = n - 1$, and
+its vector kernels and one-word loops need entries below $n$ for the same
+reasons as `_nmod_vec_scalar_mul_nmod`.
 `_nmod_vec_scalar_addmul_nmod_shoup` accepts entries of `vec` that are not
 reduced.
 :::
@@ -325,14 +348,23 @@ reads the answer off `params`, which must have been computed for this
 
 ## Dot product kernels {#dot-kernels}
 
-These are the methods behind `_nmod_vec_dot`, `_nmod_vec_dot_rev` and
-`_nmod_vec_dot_ptr`. Each kernel comes in the same three forms and returns
-the same value. It takes the same arguments, except that `params` is
-omitted or, for some kernels, replaced by `pow2_precomp`. The kernels are
-normally reached through those functions, which handle lengths up to 11
-themselves. A direct caller must respect the conditions given for each
-kernel, where the unreduced sum $\sum_i a_i b_i$ is at most
-$\mathit{len} \, (n - 1)^2$.
+These are the functions behind `_nmod_vec_dot`, `_nmod_vec_dot_rev` and
+`_nmod_vec_dot_ptr`: one per band of `dot_params_t` (`_nmod_vec_dot1`,
+`_nmod_vec_dot2_split`, `_nmod_vec_dot2_half`, `_nmod_vec_dot2`,
+`_nmod_vec_dot3_acc`, `_nmod_vec_dot3`, `_nmod_vec_dot_pow2`), each of
+which chooses its vector kernel from $n$ and the length, and the SIMD
+kernels for $n > 2^{32}$ that the functions of `_DOT2`, `_DOT3_ACC` and
+`_DOT3` choose. Each comes in the same three forms and returns the same
+value. It takes the same arguments, except that `params` is omitted or,
+for some functions, replaced by `pow2_precomp`. They are normally reached
+through those functions, which handle lengths up to 11 themselves. A direct caller must give reduced entries, in $[0, n)$, and
+respect the conditions given for each kernel, where the unreduced sum
+$\sum_i a_i b_i$ is then at most $\mathit{len} \, (n - 1)^2$. Unreduced
+entries are not allowed even when that sum would fit: the final reduction
+of the two-limb kernels is chosen from the length and the size of $n$
+assuming entries below $n$ (`_NMOD_VEC_DOT2_RED` in `nmod_vec.h`), and
+the vector kernels for $n \le 2^{32}$ multiply the low 32 bits of the
+entries ([](algorithms/linear-algebra/dot-products#simd32)).
 
 ::: function
 ulong _nmod_vec_dot1(nn_srcptr vec1, nn_srcptr vec2, slong len, nmod_t mod)
@@ -341,7 +373,7 @@ ulong _nmod_vec_dot1_ptr(nn_srcptr vec1, const nn_ptr * vec2, slong offset, slon
 
 Dot product kernel that sums in one limb. Requires the unreduced sum
 $\sum_i a_i b_i$ to be less than $2^{\bits}$, and on 64-bit machines with
-AVX2 also $n \le 2^{32}$.
+AVX2 or NEON also $n \le 2^{32}$.
 :::
 
 ::: function
@@ -371,10 +403,14 @@ ulong _nmod_vec_dot2_half_rev(nn_srcptr vec1, nn_srcptr vec2, slong len, nmod_t 
 ulong _nmod_vec_dot2_half_ptr(nn_srcptr vec1, const nn_ptr * vec2, slong offset, slong len, nmod_t mod)
 
 Dot product kernel for $n \le 2^{\bits/2}$ that adds one-limb products
-into a two-limb sum. On
-64-bit machines with AVX2, `_nmod_vec_dot2_half` instead splits each
-product at bit 56 and needs `pow2_precomp` $= 2^{56} \bmod n$; see
-[splitting each product](algorithms/linear-algebra/dot-products#half).
+into a two-limb sum. On 64-bit machines with AVX2, `_nmod_vec_dot2_half`
+instead splits each product at bit 56 below the length of its vector
+kernel and needs `pow2_precomp` $= 2^{56} \bmod n$ (see
+[splitting each product](algorithms/linear-algebra/dot-products#half)).
+It runs the vector kernels of
+[](algorithms/linear-algebra/dot-products#simd32) from 96 terms with
+AVX-512, from 256 terms with AVX2 alone and from 16 terms with NEON; its
+`_rev` form from 32 terms with AVX2 or AVX-512 and from 16 with NEON.
 :::
 
 ::: function
@@ -383,7 +419,12 @@ ulong _nmod_vec_dot2_rev(nn_srcptr vec1, nn_srcptr vec2, slong len, nmod_t mod)
 ulong _nmod_vec_dot2_ptr(nn_srcptr vec1, const nn_ptr * vec2, slong offset, slong len, nmod_t mod)
 
 Dot product kernel that adds two-limb products into a two-limb sum.
-Requires the unreduced sum $\sum_i a_i b_i$ to be less than $2^{2 \bits}$.
+Requires the unreduced sum $\sum_i a_i b_i$ to be less than $2^{2 \bits}$,
+with reduced entries (see above): the bound $\mathit{len} \, (n - 1)^2$
+decides the final reduction. For $n > 2^{32}$, `_nmod_vec_dot2` and
+`_nmod_vec_dot2_rev` run the u52, split-limbs or u64 kernel below when it
+is available and the length reaches its threshold
+([](algorithms/linear-algebra/dot-products#simd-use)).
 :::
 
 ::: function
@@ -393,7 +434,9 @@ ulong _nmod_vec_dot3_acc_ptr(nn_srcptr vec1, const nn_ptr * vec2, slong offset, 
 
 Dot product kernel that adds blocks of 8 products in two limbs and the block sums in three limbs.
 Requires $8 (n - 1)^2 < 2^{2 \bits}$, that is
-$n \le 6521908912666391107 \approx 2^{62.5}$ on 64-bit machines.
+$n \le 6521908912666391107 \approx 2^{62.5}$ on 64-bit machines. The
+plain and `_rev` forms run the split-limbs or u64 kernel below when it is
+available and the length reaches its threshold.
 :::
 
 ::: function
@@ -402,7 +445,8 @@ ulong _nmod_vec_dot3_rev(nn_srcptr vec1, nn_srcptr vec2, slong len, nmod_t mod)
 ulong _nmod_vec_dot3_ptr(nn_srcptr vec1, const nn_ptr * vec2, slong offset, slong len, nmod_t mod)
 
 Dot product kernel that adds each product into a three-limb sum. No
-conditions.
+conditions. The plain and `_rev` forms run the split-limbs or u64 kernel
+below when it is available and the length reaches its threshold.
 :::
 
 ::: function
@@ -410,10 +454,10 @@ ulong _nmod_vec_dot_u52(nn_srcptr vec1, nn_srcptr vec2, slong len, nmod_t mod)
 ulong _nmod_vec_dot_u52_rev(nn_srcptr vec1, nn_srcptr vec2, slong len, nmod_t mod)
 ulong _nmod_vec_dot_u52_ptr(nn_srcptr vec1, const nn_ptr * vec2, slong offset, slong len, nmod_t mod)
 
-AVX512-IFMA dot product kernel for $n \le 2^{52}$. Requires the unreduced
-sum $\sum_i a_i b_i$ to be less than $2^{2 \bits}$. Calls
-the corresponding `_nmod_vec_dot2` function when IFMA is not available or
-the length is below `FLINT_NMOD_VEC_DOT_U52_MIN_LEN`.
+AVX512-IFMA dot product kernel for $n \le 2^{52}$ and any length.
+Requires the unreduced sum $\sum_i a_i b_i$ to be less than
+$2^{2 \bits}$. Calls the corresponding `_nmod_vec_dot2` function when
+IFMA is not available.
 :::
 
 ::: function

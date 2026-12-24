@@ -95,7 +95,7 @@ TEST_FUNCTION_START(ecpp_curve, state)
 
         do {
             fmpz_randtest_unsigned(N, state, 2 + n_randint(state, 300));
-        } while (fmpz_cmp_ui(N, 1000) <= 0 || !fmpz_is_prime(N));
+        } while (fmpz_cmp_ui(N, 1000) <= 0 || !fmpz_is_probabprime(N));
 
         /* random curve through a random point (b is implicit) */
         fmpz_randm(a, state, N);

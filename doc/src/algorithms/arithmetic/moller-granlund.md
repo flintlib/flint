@@ -8,8 +8,10 @@ order: 10
 To divide a two-word number by a fixed single word without a hardware
 division, FLINT uses the algorithm of Möller and Granlund [@GraMol2010]
 (Algorithm 4 in their paper), which multiplies by a precomputed
-reciprocal of the divisor. Every `_preinv` function in `ulong_extras`
-that reduces or divides by a single word uses it.
+reciprocal of the divisor. The `_preinv` functions of `ulong_extras` that
+reduce or divide a number of two or more words use it; those for a
+one-word dividend use a cheaper step with the same reciprocal
+([](#use)).
 
 ## The reciprocal {#reciprocal}
 
@@ -195,3 +197,12 @@ Some options to avoid the slowdown are: compile with GCC; or compile with clang
 and the flag `-mllvm -x86-cmov-converter=false`. The loops above then take the
 same time for every $n$: 2 to 4 times less than with the branch for most $n$,
 about 20% more when $n$ is just below a power of two.
+
+The scalar loops of 63 and 64 bits in `nmod_vec` (`_nmod_vec_mul`,
+`_nmod_vec_scalar_mul_nmod`, the generic loop of
+`_nmod_vec_scalar_addmul_nmod`) mark the two corrections with
+`__builtin_unpredictable` when built with clang, which then keeps the
+conditional moves: with clang 19 on Ice Lake and Cascade Lake, 2.2 to 3.5
+times faster than with the branches for most $n$ and within 12% of GCC's
+code, 12-23% slower for $n$ just below $2^{63}$ or $2^{64}$ (Dec 2026). The
+macros of `nmod.h` do not, since the hint made some callers slower on Zen 4.

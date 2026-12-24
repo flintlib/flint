@@ -15,8 +15,6 @@
 PUSH_OPTIONS
 OPTIMIZE_OSIZE
 
-FLINT_DLL extern gr_static_method_table _ca_methods;
-
 void _gr_poly_test_gcd_field(gr_method_poly_gcd_op gcd_impl,
     flint_rand_t state, slong iters, slong maxn, gr_ctx_t ctx)
 {
@@ -51,10 +49,6 @@ void _gr_poly_test_gcd_field(gr_method_poly_gcd_op gcd_impl,
             gr_poly_init(G, ctx);
 
             n = 1 + n_randint(state, maxn);
-
-            /* Hack: slow */
-            if (ctx->methods == _ca_methods)
-                n = 3;
 
             status = gr_poly_randtest(A, state, n, ctx);
             status |= gr_poly_randtest(B, state, n, ctx);
@@ -200,8 +194,6 @@ void _gr_poly_test_gcd_ufd(gr_method_poly_gcd_op gcd_impl,
             gr_poly_init(R, ctx);
 
             n = 1 + n_randint(state, maxn);
-            if (ctx->methods == _ca_methods)
-                n = 3;
 
             status = gr_poly_randtest(A, state, n, ctx);
             status |= gr_poly_randtest(B, state, n, ctx);

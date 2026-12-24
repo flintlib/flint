@@ -11,6 +11,7 @@
 
 #include "test_helpers.h"
 #include "fmpz.h"
+#include "fmpz_vec.h"
 #include "fmpz_mat.h"
 #include "fmpq.h"
 #include "fmpq_mat.h"
@@ -151,8 +152,8 @@ TEST_FUNCTION_START(mp_real_linrec, state)
         _rec_ctx c;
         _mp_real_linrec_struct rec;
         slong a, b, l, i, j, k, W, n, r;
-        fmpq * x, * y, * v, * S;
-        fmpq_t f, t, acc;
+        fmpq * x, * v, * S;
+        fmpq_t f;
         mp_real_struct * xr, * vr, * sr;
         mp_real_t fr;
         fmpz_mat_t T;
@@ -194,12 +195,9 @@ TEST_FUNCTION_START(mp_real_linrec, state)
         n = mp_real_prec_bits(W) + 4;
 
         x = _fmpq_vec_init(c.d * r);
-        y = _fmpq_vec_init(c.d);
         v = _fmpq_vec_init(c.g);
         S = _fmpq_vec_init(c.s * r);
         fmpq_init(f);
-        fmpq_init(t);
-        fmpq_init(acc);
         xr = flint_malloc(sizeof(mp_real_struct) * c.d * r);
         vr = flint_malloc(sizeof(mp_real_struct) * FLINT_MAX(c.g, 1));
         sr = flint_malloc(sizeof(mp_real_struct) * FLINT_MAX(c.s * r, 1));
@@ -232,45 +230,90 @@ TEST_FUNCTION_START(mp_real_linrec, state)
         fmpz_randtest(fmpq_numref(f), state, 30);
         mp_real_set_fmpz(fr, fmpq_numref(f));
 
-        /* the exact iteration, column by column */
+        /* the exact iteration, column by column, with the numerators over
+           a common denominator D (the inputs are dyadic with denominators
+           below 2^20, and every step divides by q): no gcds until the end,
+           which with leaves of thousands of bits would cost far more than
+           the evaluation being tested */
         fmpz_mat_init(T, c.d + c.s, c.d + c.g);
         fmpz_init(phi);
         fmpz_init(q);
-        for (l = a; l < b; l++)
         {
-            fmpz_mat_zero(T);
-            fmpz_zero(phi);
-            _leaf(T, phi, q, l, &c);
-            for (k = 0; k < r; k++)
+            fmpz * X, * SN, * Y;
+            fmpz_t D, F, s1, s2;
+
+            X = _fmpz_vec_init(c.d * r);
+            SN = _fmpz_vec_init(c.s * r);
+            Y = _fmpz_vec_init(c.d);
+            fmpz_init(D);
+            fmpz_init(F);
+            fmpz_init(s1);
+            fmpz_init(s2);
+
+            fmpz_one(D);
+            fmpz_mul_2exp(D, D, 20);
+            for (i = 0; i < c.d * r; i++)
             {
-                for (i = 0; i < c.d + c.s; i++)
+                fmpz_mul_2exp(X + i, fmpq_numref(x + i), 20);
+                fmpz_divexact(X + i, X + i, fmpq_denref(x + i));
+            }
+            for (i = 0; i < c.s * r; i++)
+            {
+                fmpz_mul_2exp(SN + i, fmpq_numref(S + i), 20);
+                fmpz_divexact(SN + i, SN + i, fmpq_denref(S + i));
+            }
+            /* f and v are integers */
+            fmpz_mul_2exp(F, fmpq_numref(f), 20);
+
+            for (l = a; l < b; l++)
+            {
+                fmpz_mat_zero(T);
+                fmpz_zero(phi);
+                _leaf(T, phi, q, l, &c);
+                for (k = 0; k < r; k++)
                 {
-                    fmpq_zero(acc);
-                    for (j = 0; j < c.d; j++)
+                    for (i = 0; i < c.d + c.s; i++)
                     {
-                        fmpq_mul_fmpz(t, x + j * r + k, fmpz_mat_entry(T, i, j));
-                        fmpq_add(acc, acc, t);
+                        fmpz_zero(s1);
+                        for (j = 0; j < c.d; j++)
+                            fmpz_addmul(s1, X + j * r + k, fmpz_mat_entry(T, i, j));
+                        for (j = 0; j < c.g; j++)
+                        {
+                            fmpz_mul(s2, fmpq_numref(v + j), fmpz_mat_entry(T, i, c.d + j));
+                            fmpz_addmul(s1, s2, F);
+                        }
+                        if (i < c.d)
+                        {
+                            fmpz_swap(Y + i, s1);
+                        }
+                        else
+                        {
+                            fmpz * e = SN + (i - c.d) * r + k;
+                            fmpz_mul(e, e, q);
+                            fmpz_add(e, e, s1);
+                        }
                     }
-                    for (j = 0; j < c.g; j++)
-                    {
-                        fmpq_mul_fmpz(t, v + j, fmpz_mat_entry(T, i, c.d + j));
-                        fmpq_mul(t, t, f);
-                        fmpq_add(acc, acc, t);
-                    }
-                    fmpq_div_fmpz(acc, acc, q);
-                    if (i < c.d)
-                        fmpq_set(y + i, acc);
-                    else
-                        fmpq_add(S + (i - c.d) * r + k, S + (i - c.d) * r + k, acc);
+                    for (i = 0; i < c.d; i++)
+                        fmpz_swap(X + i * r + k, Y + i);
                 }
-                for (i = 0; i < c.d; i++)
-                    fmpq_swap(x + i * r + k, y + i);
+                fmpz_mul(F, F, (c.g > 0) ? phi : q);
+                fmpz_mul(D, D, q);
             }
+
+            for (i = 0; i < c.d * r; i++)
+                fmpq_set_fmpz_frac(x + i, X + i, D);
+            for (i = 0; i < c.s * r; i++)
+                fmpq_set_fmpz_frac(S + i, SN + i, D);
             if (c.g > 0)
-            {
-                fmpq_mul_fmpz(f, f, phi);
-                fmpq_div_fmpz(f, f, q);
-            }
+                fmpq_set_fmpz_frac(f, F, D);
+
+            _fmpz_vec_clear(X, c.d * r);
+            _fmpz_vec_clear(SN, c.s * r);
+            _fmpz_vec_clear(Y, c.d);
+            fmpz_clear(D);
+            fmpz_clear(F);
+            fmpz_clear(s1);
+            fmpz_clear(s2);
         }
 
         _mp_real_linrec_eval(xr, sr, (c.g > 0) ? fr : NULL, &rec, a, b,
@@ -310,12 +353,9 @@ TEST_FUNCTION_START(mp_real_linrec, state)
         fmpz_clear(phi);
         fmpz_clear(q);
         _fmpq_vec_clear(x, c.d * r);
-        _fmpq_vec_clear(y, c.d);
         _fmpq_vec_clear(v, c.g);
         _fmpq_vec_clear(S, c.s * r);
         fmpq_clear(f);
-        fmpq_clear(t);
-        fmpq_clear(acc);
         for (i = 0; i < c.d * r; i++)
             mp_real_clear(xr + i);
         for (i = 0; i < c.g; i++)

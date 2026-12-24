@@ -190,11 +190,12 @@ yes|no) ;;
 esac],
 enable_assert="no")
 
-AC_ARG_ENABLE(coverage, [AS_HELP_STRING([--enable-coverage],
-              [Enable test coverage [default=no]])],
+AC_ARG_ENABLE(coverage, [AS_HELP_STRING([--enable-coverage@<:@=single@:>@],
+              [Enable test coverage; with single, the counters are not updated atomically, which is faster but can lose counts in threaded code [default=no]])],
 [case $enableval in
-yes|no) ;;
-*) AC_MSG_ERROR([Bad value $enableval for --enable-coverage. Need yes or no.])
+yes|no) coverage_update="atomic" ;;
+single) enable_coverage="yes"; coverage_update="single" ;;
+*) AC_MSG_ERROR([Bad value $enableval for --enable-coverage. Need yes, single or no.])
 esac],
 enable_coverage="no")
 
@@ -941,7 +942,12 @@ then
     AX_CHECK_COMPILE_FLAG([--coverage],[save_CFLAGS="--coverage $save_CFLAGS"],
                           [AC_MSG_ERROR([$CC does not to support --coverage])])
     LDFLAGS="--coverage $LDFLAGS"
-    if test "$enable_pthread" = "yes";
+    if test "$coverage_update" = "single";
+    then
+        AX_CHECK_COMPILE_FLAG([-fprofile-update=single],
+            [save_CFLAGS="-fprofile-update=single $save_CFLAGS"],
+            [AC_MSG_ERROR([$CC does not to support -fprofile-update=single])])
+    elif test "$enable_pthread" = "yes";
     then
         AX_CHECK_COMPILE_FLAG([-fprofile-update=atomic],
             [save_CFLAGS="-fprofile-update=atomic $save_CFLAGS"],

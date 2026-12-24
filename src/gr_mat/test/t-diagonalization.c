@@ -29,8 +29,19 @@ TEST_FUNCTION_START(gr_mat_diagonalization, state)
         int status = GR_SUCCESS;
         int haveL, haveR;
 
-        gr_ctx_init_random_commutative_ring(ctx, state);
-        n = n_randint(state, 5);
+        /* every tenth iteration also draws the Calcium fields (where
+           matrices are diagonalizable over an algebraically closed field),
+           with small matrices since these can be very slow */
+        if (iter % 10 == 0)
+        {
+            gr_ctx_init_random_flags(ctx, state, GR_RANDOM_COMMUTATIVE_RING | GR_RANDOM_CA);
+            n = n_randint(state, 4);
+        }
+        else
+        {
+            gr_ctx_init_random_commutative_ring(ctx, state);
+            n = n_randint(state, 5);
+        }
         haveL = n_randint(state, 2);
         haveR = n_randint(state, 2);
 

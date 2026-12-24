@@ -167,9 +167,15 @@
 /*
     nmod_vec_dot: the split-limbs SIMD dot product (AVX2 / AVX-512, moduli
     above 2^32) is used from this length on (0: never); see src/nmod_vec.h
-    (unused unless the target has AVX2; not measured)
+    (unused unless the target has AVX2; not measured; with AVX512-IFMA,
+    where it only serves 53 to 60 bits against u64, the length of Zen 4, at
+    which it is level with u64 on Ice Lake)
 */
-#define FLINT_NMOD_VEC_DOT_SPLIT_LIMBS_MIN_LEN 96
+#if defined(__AVX512IFMA__)
+# define FLINT_NMOD_VEC_DOT_SPLIT_LIMBS_MIN_LEN 192
+#else
+# define FLINT_NMOD_VEC_DOT_SPLIT_LIMBS_MIN_LEN 96
+#endif
 
 /*
     nmod_vec_dot: split limbs are used for moduli up to 2^this; see
@@ -190,9 +196,11 @@
 #define FLINT_NMOD_VEC_DOT_U52_MIN_LEN 40
 
 /*
-    nmod_vec: the 512-bit kernels of _nmod_vec_reduce, _mul,
-    _scalar_mul_nmod and _scalar_addmul_nmod run from this length on
-    (NMOD_VEC_SIMD_MIN_LEN in src/nmod_vec.h)
+    nmod_vec: with the 512-bit kernels, FLINT's callers of _nmod_vec_reduce
+    and _nmod_vec_mul keep inline loops below this length
+    (NMOD_VEC_SIMD_MIN_LEN in src/nmod_vec.h); these functions run their
+    kernels from this length (NMOD_VEC_SIMD_REDUCE_MUL_MIN_LEN), and the
+    products by a scalar from half of it (NMOD_VEC_SIMD_SCALAR_MIN_LEN)
 */
 #define FLINT_NMOD_VEC_AVX512_MIN_LEN 8
 

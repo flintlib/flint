@@ -23,7 +23,7 @@ _vec_mul_modulus(flint_rand_t state)
 {
     ulong n;
 
-    switch (n_randint(state, 20))
+    switch (n_randint(state, 22))
     {
         case 0: n = UWORD(1) << 26; break;
         case 1: n = (UWORD(1) << 26) + 1; break;
@@ -43,6 +43,9 @@ _vec_mul_modulus(flint_rand_t state)
         case 14: n = UWORD_MAX - 58; break;  /* 2^64 - 59 */
         case 15: n = UWORD_MAX; break;
         case 16: n = n_randbits(state, 50 + n_randint(state, 15)); break;
+        /* the largest modulus of the fold path, and the next one */
+        case 17: n = UWORD(1) << 31; break;
+        case 18: n = (UWORD(1) << 31) + 1; break;
 #endif
         default:
             n = n_randbits(state, 2 + n_randint(state, FLINT_BITS - 1));
@@ -50,6 +53,14 @@ _vec_mul_modulus(flint_rand_t state)
     }
 
     return FLINT_MAX(n, UWORD(2));
+}
+
+static nmod_t
+_vec_mul_nmod_init(ulong n)
+{
+    nmod_t mod;
+    nmod_init(&mod, n);
+    return mod;
 }
 
 TEST_FUNCTION_START(nmod_mat_nmod_vec_mul, state)
@@ -173,9 +184,12 @@ TEST_FUNCTION_START(nmod_mat_nmod_vec_mul, state)
 
     /* _nmod_mat_mul_rows_simd, for 1 to NMOD_MAT_MUL_ROWS_MAX rows, on a
        window of a wider matrix, against one modular multiplication per
-       entry: lengths around multiples of the folds of the u64 path (every
-       2^(63-b) rows for b-bit moduli up to 61 bits) and of its chunks of
-       16 rows (B larger than L2), entries n - 1 (largest products) */
+       entry, with the paths for large B and the others forced on small
+       matrices (_nmod_mat_mul_rows_simd_large): lengths around multiples
+       of the folds of the u64 path (every 2^(63-b) rows for b-bit moduli
+       up to 61 bits), of the chunks of 16 rows (large B, fold path, u64
+       beyond L2) and of the reductions of the u52 path for large B (every
+       496 rows), entries n - 1 (largest products) */
     for (i = 0; i < 100 * flint_test_multiplier(); i++)
     {
         nmod_mat_t PB, B;
@@ -183,12 +197,13 @@ TEST_FUNCTION_START(nmod_mat_nmod_vec_mul, state)
         ulong * d;
         ulong n;
         slong j, t, k, m, r, extra, off;
-        int mode;
+        int mode, large, done;
 
         n = _vec_mul_modulus(state);
         r = 1 + n_randint(state, NMOD_MAT_MUL_ROWS_MAX);
+        large = n_randint(state, 3);
 
-        switch (n_randint(state, 4))
+        switch (n_randint(state, 5))
         {
             case 0:
                 k = (WORD(1) << n_randint(state, 7)) * (1 + n_randint(state, 4))
@@ -206,6 +221,10 @@ TEST_FUNCTION_START(nmod_mat_nmod_vec_mul, state)
             case 2:
                 k = 250 + n_randint(state, 150);
                 m = 600 + n_randint(state, 1500);
+                break;
+            case 3:
+                k = 496 * (1 + n_randint(state, 3)) + n_randint(state, 33) - 16;
+                m = 1 + n_randint(state, 80);
                 break;
             default:
                 k = 1 + n_randint(state, 100);
@@ -234,7 +253,13 @@ TEST_FUNCTION_START(nmod_mat_nmod_vec_mul, state)
             c[t][m] = 12345;
         }
 
-        if (_nmod_mat_mul_rows_simd(c, (const ulong * const *) a, r, k, B))
+        if (large == 2)
+            done = _nmod_mat_mul_rows_simd(c, (const ulong * const *) a, r, k, B);
+        else
+            done = _nmod_mat_mul_rows_simd_large(c, (const ulong * const *) a,
+                                                 r, k, B, large);
+
+        if (done)
         {
             for (t = 0; t < r; t++)
             {
@@ -246,8 +271,8 @@ TEST_FUNCTION_START(nmod_mat_nmod_vec_mul, state)
 
                 if (!_nmod_vec_equal(c[t], d, m) || c[t][m] != 12345)
                     TEST_FUNCTION_FAIL("rows: r: %wd, row: %wd, k: %wd, m: %wd, "
-                                       "extra: %wd, n: %wu, mode: %d\n",
-                                       r, t, k, m, extra, n, mode);
+                                       "extra: %wd, n: %wu, mode: %d, large: %d\n",
+                                       r, t, k, m, extra, n, mode, large);
             }
         }
         else if (NMOD_MAT_NMOD_VEC_MUL_IS_SIMD(n))
@@ -274,7 +299,136 @@ TEST_FUNCTION_START(nmod_mat_nmod_vec_mul, state)
         nmod_mat_clear(PB);
     }
 
+    /* _nmod_mat_mul_rows_uint32 against one modular multiplication per
+       entry: windows (stride above ncols), any width (partial vectors of
+       uint32 entries), lengths around multiples of the folds and of the
+       chunks of 16 rows, both paths, entries n - 1 half of the time */
+    for (i = 0; i < 100 * flint_test_multiplier(); i++)
+    {
+        ulong n, x;
+        slong r, k, m, stride, j, t, l;
+        uint32_t * B, * a[12], * c[12];
+        int large, top;
+
+        switch (n_randint(state, 4))
+        {
+            case 0: n = UWORD(1) << 31; break;
+            case 1: n = 2 + n_randint(state, 1000); break;
+            default: n = 2 + n_randint(state, UWORD(1) << 31); break;
+        }
+        r = 1 + n_randint(state, 12);
+        k = n_randint(state, 2) ? 1 + n_randint(state, 100)
+                                : 15 * (1 + n_randint(state, 30)) + n_randint(state, 3);
+        m = 1 + n_randint(state, n_randint(state, 2) ? 40 : 300);
+        stride = m + (n_randint(state, 2) ? n_randint(state, 20) : 0);
+        large = n_randint(state, 3) - 1;
+        top = n_randint(state, 2);
+
+        B = flint_malloc((k * stride + 1) * sizeof(uint32_t));
+        for (j = 0; j < k * stride + 1; j++)
+            B[j] = top ? (uint32_t) (n - 1) : (uint32_t) n_randint(state, n);
+        for (t = 0; t < r; t++)
+        {
+            a[t] = flint_malloc(k * sizeof(uint32_t));
+            c[t] = flint_malloc((m + 1) * sizeof(uint32_t));
+            for (j = 0; j < k; j++)
+                a[t][j] = top ? (uint32_t) (n - 1) : (uint32_t) n_randint(state, n);
+            c[t][m] = 12345;
+        }
+
+        if (_nmod_mat_mul_rows_uint32(c, (const uint32_t * const *) a, r, k,
+                                      B, stride, m, _vec_mul_nmod_init(n), large))
+        {
+            nmod_t mod;
+            nmod_init(&mod, n);
+            for (t = 0; t < r; t++)
+                for (j = 0; j < m; j++)
+                {
+                    x = 0;
+                    for (l = 0; l < k; l++)
+                        x = nmod_add(x, nmod_mul(a[t][l], B[l * stride + j], mod), mod);
+                    if (c[t][j] != x || c[t][m] != 12345)
+                        TEST_FUNCTION_FAIL("uint32: n: %wu, r: %wd, k: %wd, m: %wd, "
+                                           "stride: %wd, large: %d, top: %d\n",
+                                           n, r, k, m, stride, large, top);
+                }
+        }
+#if FLINT_BITS == 64 && NMOD_MAT_HAVE_VECMAT_U64
+        else
+            TEST_FUNCTION_FAIL("uint32: declined, n: %wu\n", n);
+#endif
+
+        for (t = 0; t < r; t++)
+        {
+            flint_free(a[t]);
+            flint_free(c[t]);
+        }
+        flint_free(B);
+    }
+
 #if FLINT_BITS == 64
+    /* the folds of the fold path (n <= 2^31) every F = floor((2^64 - 1 -
+       2^32) / (n - 1)^2) rows are tight: all entries n - 1, lengths around
+       multiples of F, of F + 1 and of the chunks of 16 rows; since
+       (n - 1)^2 = 1 mod n, every entry of the product is k mod n */
+    for (i = 0; i < 20 * flint_test_multiplier(); i++)
+    {
+        ulong n, p1, p0;
+        slong F, k, m, j, t, r;
+        ulong * a[NMOD_MAT_MUL_ROWS_MAX], * c[NMOD_MAT_MUL_ROWS_MAX];
+        nmod_mat_t B;
+        int large;
+
+        switch (n_randint(state, 4))
+        {
+            case 0: n = UWORD(1) << 31; break;
+            case 1: n = (UWORD(1) << 31) - n_randint(state, 1000); break;
+            case 2: n = (UWORD(1) << 30) + n_randint(state, UWORD(1) << 30); break;
+            default: n = 2 + n_randint(state, UWORD(1) << 30); break;
+        }
+
+        umul_ppmm(p1, p0, n - 1, n - 1);
+        F = (p1 == 0) ? (slong) FLINT_MIN((UWORD_MAX - (UWORD(1) << 32))
+                                          / FLINT_MAX(p0, 1), UWORD(1000)) : 4;
+        switch (n_randint(state, 3))
+        {
+            case 0: k = F * (1 + n_randint(state, 20)); break;
+            case 1: k = (F + 1) * (1 + n_randint(state, 20)); break;
+            default: k = 16 * (1 + n_randint(state, 20)); break;
+        }
+        k = FLINT_MAX(1, k + (slong) n_randint(state, 3) - 1);
+        m = 1 + n_randint(state, 70);
+        r = 1 + n_randint(state, NMOD_MAT_MUL_ROWS_MAX);
+        large = n_randint(state, 2);
+
+        nmod_mat_init(B, k, m, n);
+        for (j = 0; j < k * m; j++)
+            B->entries[j] = n - 1;
+        for (t = 0; t < r; t++)
+        {
+            a[t] = _nmod_vec_init(k);
+            c[t] = _nmod_vec_init(m);
+            for (j = 0; j < k; j++)
+                a[t][j] = n - 1;
+        }
+
+        if (_nmod_mat_mul_rows_simd_large(c, (const ulong * const *) a, r, k,
+                                          B, large))
+            for (t = 0; t < r; t++)
+                for (j = 0; j < m; j++)
+                    if (c[t][j] != (ulong) k % n)
+                        TEST_FUNCTION_FAIL("fold: n: %wu, k: %wd, m: %wd, "
+                                           "r: %wd, large: %d\n",
+                                           n, k, m, r, large);
+
+        for (t = 0; t < r; t++)
+        {
+            _nmod_vec_clear(a[t]);
+            _nmod_vec_clear(c[t]);
+        }
+        nmod_mat_clear(B);
+    }
+
     /* the folds of the u64 path every 2^(63-b) rows for b-bit moduli are
        tight: moduli 2^b - 1, whose entries n - 1 have nearly full limbs,
        with all entries n - 1 and one row more than the interval; since

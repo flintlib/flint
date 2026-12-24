@@ -676,6 +676,23 @@ TEST_FUNCTION_START(acb_hypgeom_2f1, state)
                 flint_printf("FAIL: size of the function from an end point: %g, %g\n\n", f1, g1);
                 flint_abort();
             }
+
+            /* 2F1(-178 - 701i, (19 - 27i) / 48; 1/2 + 90624i; 5/64 + i/2)
+               = 0.99729 - 0.00057i: a saddle point with real part between
+               0 and 1 but far from the interval, at 0.31 - 1.94i, would
+               give e^-111873 */
+            A.re = -178.0; A.im = -701.0;
+            B.re = 19.0 / 48.0; B.im = -27.0 / 48.0;
+            C.re = 0.5; C.im = 90624.0;
+            Z.re = 0.078125; Z.im = 0.5;
+
+            _acb_hypgeom_est_2f1_logabs(&f1, &f2, A, B, C, Z, 1e300);
+
+            if (!(fabs(f1 - (-0.002716)) < 0.5))
+            {
+                flint_printf("FAIL: size of the function from an end point (2): %g\n\n", f1);
+                flint_abort();
+            }
         }
 
         acb_clear(a);
@@ -684,6 +701,41 @@ TEST_FUNCTION_START(acb_hypgeom_2f1, state)
         acb_clear(z);
         acb_clear(w);
         arb_clear(x);
+    }
+
+    /* The case of the estimate above: nearly the full accuracy (with
+       the size of the function estimated as e^-111873, no method was
+       affordable, and the series at z / (z - 1) lost everything) */
+    {
+        acb_t a, b, c, z, w, r;
+        slong prec;
+
+        acb_init(a); acb_init(b); acb_init(c); acb_init(z); acb_init(w); acb_init(r);
+
+        acb_set_si_si(a, -178, -701);
+        acb_set_si_si(b, 19, -27);
+        acb_mul_2exp_si(b, b, -4);
+        acb_div_ui(b, b, 3, 1000);
+        acb_get_mid(b, b);
+        acb_set_d_d(c, 0.5, 90624.0);
+        acb_set_d_d(z, 0.078125, 0.5);
+
+        for (prec = 64; prec <= 600; prec += 113)
+        {
+            acb_hypgeom_2f1(w, a, b, c, z, 0, prec);
+            acb_hypgeom_2f1_direct(r, a, b, c, z, 0, prec + 20);
+
+            if (!acb_overlaps(w, r) || acb_rel_accuracy_bits(w) < prec - 16)
+            {
+                flint_printf("FAIL: a large lower parameter with a saddle point far from [0, 1]\n\n");
+                flint_printf("prec = %wd\n\n", prec);
+                flint_printf("w = "); acb_printd(w, 30); flint_printf("\n\n");
+                flint_printf("r = "); acb_printd(r, 30); flint_printf("\n\n");
+                flint_abort();
+            }
+        }
+
+        acb_clear(a); acb_clear(b); acb_clear(c); acb_clear(z); acb_clear(w); acb_clear(r);
     }
 
     /* A ball z close to 1, where the function depends on 1 - z (the
@@ -822,6 +874,105 @@ TEST_FUNCTION_START(acb_hypgeom_2f1, state)
         acb_clear(w);
         acb_clear(r);
         arf_clear(x);
+    }
+
+    /* Polynomials of a degree beyond the range of an slong whose terms
+       decrease from the start: |2F1(-n, 1/2; 1; 1/n) - 1F1(1/2; 1; -1)|
+       is less than 1/n. */
+    {
+        acb_t a, b, c, z, v, w;
+        slong e;
+
+        acb_init(a);
+        acb_init(b);
+        acb_init(c);
+        acb_init(z);
+        acb_init(v);
+        acb_init(w);
+
+        for (e = FLINT_BITS - 4; e < FLINT_BITS + 4; e++)
+        {
+            acb_set_si(a, -1);
+            acb_mul_2exp_si(a, a, e);
+            acb_set_d(b, 0.5);
+            acb_one(c);
+
+            acb_set_si(z, -1);
+            acb_hypgeom_m(v, b, c, z, 0, 64);
+            arb_add_error_2exp_si(acb_realref(v), -e);
+
+            acb_one(z);
+            acb_mul_2exp_si(z, z, -e);
+            acb_hypgeom_2f1(w, a, b, c, z, 0, 64);
+
+            if (!acb_overlaps(w, v) || acb_rel_accuracy_bits(w) < 50)
+            {
+                flint_printf("FAIL: polynomial of degree 2^%wd\n\n", e);
+                flint_printf("w = "); acb_printd(w, 30); flint_printf("\n\n");
+                flint_printf("v = "); acb_printd(v, 30); flint_printf("\n\n");
+                flint_abort();
+            }
+        }
+
+        acb_clear(a);
+        acb_clear(b);
+        acb_clear(c);
+        acb_clear(z);
+        acb_clear(v);
+        acb_clear(w);
+    }
+
+    /* Polynomials with parameters beyond the range of a double: close to
+       1 for tiny z; for other z no precision helps, and the function
+       must return all the same. */
+    {
+        acb_t a, b, c, z, v, w;
+        slong i, e;
+
+        acb_init(a);
+        acb_init(b);
+        acb_init(c);
+        acb_init(z);
+        acb_init(v);
+        acb_init(w);
+
+        /* 2F1(-2^1100, 2^1100 + 1; 1; -2^-2260) = 1 + 2^-60 + ... */
+        acb_one(v);
+        acb_mul_2exp_si(v, v, -60);
+        acb_add_ui(v, v, 1, 128);
+        arb_add_error_2exp_si(acb_realref(v), -100);
+
+        for (i = 0; i < 3; i++)
+        {
+            e = (i < 2) ? 1100 : WORD_MAX / 8;
+
+            acb_one(a);
+            acb_mul_2exp_si(a, a, e);
+            if (i < 2)
+                acb_add_ui(b, a, 1, ARF_PREC_EXACT);
+            else
+                acb_set_d(b, 0.5);
+            acb_neg(a, a);
+            acb_one(c);
+            acb_set_si(z, -1);
+            acb_mul_2exp_si(z, z, (i == 0) ? -2260 : -2);
+
+            acb_hypgeom_2f1(w, a, b, c, z, 0, 64);
+
+            if (i == 0 && (!acb_overlaps(w, v) || acb_rel_accuracy_bits(w) < 50))
+            {
+                flint_printf("FAIL: polynomial with large parameters\n\n");
+                flint_printf("w = "); acb_printd(w, 30); flint_printf("\n\n");
+                flint_abort();
+            }
+        }
+
+        acb_clear(a);
+        acb_clear(b);
+        acb_clear(c);
+        acb_clear(z);
+        acb_clear(v);
+        acb_clear(w);
     }
 
     TEST_FUNCTION_END(state);

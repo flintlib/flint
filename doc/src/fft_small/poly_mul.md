@@ -99,11 +99,13 @@ transform is longer. For the balanced middle product, $a_n = z_n$, that
 is a transform of length about $3 a_n$ against $2 a_n$.
 `_nmod_poly_mulmid_fft_small`, and through it `nmod_poly_mulmid`,
 compares the transform lengths of both plans and uses the transposed
-product when it is strictly shorter. In timings of the window
-$[n - 1, 2n - 1)$ of lengths $2n - 1$ and $n$ modulo 30- and 60-bit primes
-($n$ from 300 to $10^5$), the transposed product was 1.2 to 1.9 times
-faster than the window product, except where the latter wraps around at
-the same transform length and the dispatcher keeps it.
+product when it is strictly shorter. In the timings made when it was
+added (Zen 4, Ice Lake and Apple M4, moduli of 12 to 64 bits), the gain
+followed the ratio of the transform lengths: about 1.06 for ratios from
+1.06 to 1.12, 1.23 to 1.25 for ratios from 1.20 to 1.35, and 1.36 to 1.38
+for ratios from 1.35 to 1.60, the range of the balanced window. Where the
+window product wraps around to the same transform length, the dispatcher
+keeps it.
 
 The integer middle products of `_mpn_ctx_mpn_mul_range` (behind
 `flint_mpn_mulmid`) and of `radix_mulmid_fft_small` choose between the

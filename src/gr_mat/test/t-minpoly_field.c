@@ -16,8 +16,6 @@
 #include "gr_poly.h"
 /* #include "fq.h" */
 
-FLINT_DLL extern gr_static_method_table _ca_methods;
-
 TEST_GR_FUNCTION_START(gr_mat_minpoly_field, state, count_success, count_domain, count_unable)
 {
     slong iter;
@@ -42,16 +40,14 @@ TEST_GR_FUNCTION_START(gr_mat_minpoly_field, state, count_success, count_domain,
 */
         gr_ctx_init_random(ctx, state);
 
-        if (ctx->methods == _ca_methods)
-        {
-            m = n_randint(state, 4);
-            n = m;
-        }
-        else
-        {
+        /* (smaller matrices where the entries can grow, since the
+           characteristic polynomial is very slow for example over
+           rational function fields) */
+        if (gr_ctx_is_finite(ctx) == T_TRUE || gr_ctx_has_real_prec(ctx) == T_TRUE)
             m = n_randint(state, 10);
-            n = m;
-        }
+        else
+            m = n_randint(state, 6);
+        n = m;
 
         gr_poly_init(p1, ctx);
         gr_poly_init(p2, ctx);
@@ -108,16 +104,14 @@ TEST_GR_FUNCTION_START(gr_mat_minpoly_field, state, count_success, count_domain,
 
         gr_ctx_init_random(ctx, state);
 
-        if (ctx->methods == _ca_methods)
-        {
-            m = n_randint(state, 4);
-            n = m;
-        }
-        else
-        {
+        /* (smaller matrices where the entries can grow, since the
+           characteristic polynomial is very slow for example over
+           rational function fields) */
+        if (gr_ctx_is_finite(ctx) == T_TRUE || gr_ctx_has_real_prec(ctx) == T_TRUE)
             m = n_randint(state, 10);
-            n = m;
-        }
+        else
+            m = n_randint(state, 6);
+        n = m;
 
         t = gr_heap_init(ctx);
         gr_poly_init(p1, ctx);

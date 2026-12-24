@@ -14,8 +14,6 @@
 #include "gr_vec.h"
 #include "gr_poly.h"
 
-FLINT_DLL extern gr_static_method_table _ca_methods;
-
 TEST_FUNCTION_START(gr_poly_interpolate_newton, state)
 {
     slong iter;
@@ -29,7 +27,7 @@ TEST_FUNCTION_START(gr_poly_interpolate_newton, state)
         slong n;
 
         gr_ctx_init_random(ctx, state);
-        while (gr_ctx_is_integral_domain(ctx) != T_TRUE || ctx->methods == _ca_methods)
+        while (gr_ctx_is_integral_domain(ctx) != T_TRUE)
         {
             gr_ctx_clear(ctx);
             gr_ctx_init_random(ctx, state);

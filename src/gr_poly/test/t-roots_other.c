@@ -29,12 +29,12 @@ TEST_FUNCTION_START(gr_poly_roots_other, state)
         fmpz_vec_t mult;
         slong i, j;
 
-        gr_ctx_init_random(ctx, state);
+        gr_ctx_init_random_flags(ctx, state, GR_RANDOM_CA);
 
         if (n_randint(state, 2))
             gr_ctx_init_fmpz(ctx_other);
         else
-            gr_ctx_init_random(ctx_other, state);
+            gr_ctx_init_random_flags(ctx_other, state, GR_RANDOM_CA);
 
         gr_poly_init(f, ctx);
         gr_poly_init(f_other, ctx_other);

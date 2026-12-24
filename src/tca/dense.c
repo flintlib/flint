@@ -552,7 +552,9 @@ _tca_dense_extract(fmpq_poly_t P, const _gr_tower_dense_field_struct ** D, tca_t
     if (x->structure_version == F->T->structure_version && x->elem.flat.mctx == F->mctx && x->level != 1)
         return 0;
 
-    _tca_update(x);
+    /* (x may be an operand: read through its view, not brought up to
+       date in place) */
+    x = _tca_flat_view(x);
     if (x->level != 1 || x->reduced_version != F->ideal_version)
         return 0;
     M = _dense_generator(&g, F);
@@ -570,10 +572,8 @@ _tca_dense_extract(fmpq_poly_t P, const _gr_tower_dense_field_struct ** D, tca_t
     return 1;
 }
 
-/* x takes the dense form P (consumed); x may be an operand read
-   concurrently by other threads: its flat data is not read by them --
-   they take the lock for a flat operand -- and the dense data is
-   written before the representation is published */
+/* x, the result of the operation in progress, takes the dense form P
+   (consumed) */
 static void
 _tca_dense_commit(tca_t x, fmpq_poly_t P, const _gr_tower_dense_field_struct * D)
 {
@@ -599,11 +599,12 @@ _tca_try_dense(tca_t x, gr_ctx_t ctx)
 }
 
 /* After a successful locked operation res = op(x, y) at the outermost
-   level (x, y may be NULL or alias res): the operands and the result
-   take dense forms when every flat operand can; if one stays flat,
-   nothing is converted (a running sum of sparse terms would otherwise
-   be converted to the dense form, and read back through a flat view,
-   at every step). */
+   level (x, y may be NULL or alias res): the result takes the dense
+   form when every flat operand could take it; if one could not, the
+   result stays flat (a running sum of sparse terms would otherwise be
+   converted to the dense form, and read back through a flat view, at
+   every step). The operands themselves are not converted: an operand is
+   never written to. */
 void
 _tca_dense_after(tca_t res, const tca_t x, const tca_t y, gr_ctx_t ctx)
 {
@@ -638,10 +639,7 @@ _tca_dense_after(tca_t res, const tca_t x, const tca_t y, gr_ctx_t ctx)
 
     for (i = 0; i < n; i++)
     {
-        if (ok && CA_IS_FLAT(op[i]))
-            _tca_dense_commit(op[i], P[i], D[i]);
-        else
-            fmpq_poly_clear(P[i]);
+        fmpq_poly_clear(P[i]);
     }
 
     if (ok && _tca_dense_candidate(res))
@@ -1070,13 +1068,16 @@ _tca_get_fmpq_poly_impl(fmpq_poly_t res, fmpz_poly_t modulus, tca_t x, gr_ctx_t 
         return GR_SUCCESS;
     }
 
-    _tca_update(x);
+    x = _tca_flat_view(x);
     F = x->F;
     if (x->reduced_version != F->ideal_version)
     {
-        GR_MUST_SUCCEED(gr_tower_flat_reduce(&x->elem.flat.data, F));
-        x->reduced_version = F->ideal_version;
-        _tca_shrink(x);
+        /* (a reduced copy: x is not written to) */
+        tca_struct * v = _tca_flat_view_copy(x);
+        GR_MUST_SUCCEED(gr_tower_flat_reduce(&v->elem.flat.data, F));
+        v->reduced_version = F->ideal_version;
+        _tca_shrink(v);
+        x = v;
     }
 
     if (x->level == 0)
@@ -1114,4 +1115,13 @@ _tca_get_fmpq_poly_impl(fmpq_poly_t res, fmpz_poly_t modulus, tca_t x, gr_ctx_t 
     if (modulus != NULL)
         fmpz_poly_set(modulus, M);
     return GR_SUCCESS;
+}
+
+/* the dense form of the result of an outermost operation (under the
+   lock), when it applies */
+void
+_tca_dense_result(void * res, gr_ctx_t ctx)
+{
+    if (_tca_tls_depth == 1)
+        _tca_dense_after((tca_struct *) res, NULL, NULL, ctx);
 }

@@ -439,6 +439,18 @@ int gr_generic_cmpabs_other(int * res, gr_srcptr x, gr_srcptr y, gr_ctx_t y_ctx,
 `gr_generic_cmp` returns `GR_UNABLE`. The others compare absolute values computed with `gr_abs` with `gr_cmp`, or convert `y` with `gr_set_other` and call `gr_cmp` or `gr_cmpabs`.
 :::
 
+::: function
+int gr_generic_sgn_re(int * res, gr_srcptr x, gr_ctx_t ctx)
+int gr_generic_sgn_im(int * res, gr_srcptr x, gr_ctx_t ctx)
+int gr_generic_cmp_re(int * res, gr_srcptr x, gr_srcptr y, gr_ctx_t ctx)
+int gr_generic_cmp_im(int * res, gr_srcptr x, gr_srcptr y, gr_ctx_t ctx)
+int gr_generic_cmpabs_re(int * res, gr_srcptr x, gr_srcptr y, gr_ctx_t ctx)
+int gr_generic_cmpabs_im(int * res, gr_srcptr x, gr_srcptr y, gr_ctx_t ctx)
+truth_t gr_generic_is_real(gr_srcptr x, gr_ctx_t ctx)
+
+Signs and comparisons of real and imaginary parts. In an ordered ring (`gr_ctx_is_ordered_ring`) the elements are their own real parts and the imaginary parts are zero: the functions call `gr_cmp` or `gr_cmpabs` on the elements, or return 0. Otherwise the parts are computed with `gr_re` and `gr_im` and compared with `gr_cmp` or `gr_cmpabs` (with zero for the signs), and `gr_generic_is_real` tests `gr_im` with `gr_is_zero`.
+:::
+
 ## Number sequences {#sequences}
 
 

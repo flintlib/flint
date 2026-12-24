@@ -21,11 +21,11 @@
 /*
     ECPP versus APRCL for the final proof: with one or two threads, ECPP is
     the faster at every size beyond the reach of the certified Miller-Rabin
-    test of n_ll_is_prime (which covers all n < 2^81 and the 82-bit n below
+    test of n_ll_is_prime_sw (which covers all n < 2^81 and the 82-bit n below
     3.3 * 10^24, so that ECPP is used for every 82-bit n it does not
     certify): by 1.6x at 96 bits and 2x at 400 bits with one thread, and
     still by 1.05-1.35x with two (means over random primes). With 32-bit
-    limbs, n_ll_is_prime decides every two-limb n (n < 2^64), and ECPP is
+    limbs, n_ll_is_prime_sw decides every two-limb n (n < 2^64), and ECPP is
     faster than APRCL for all larger n (2-3x at 65 to 81 bits). APRCL parallelises better (its Jacobi sums are independent),
     while in ECPP only the probable prime tests of the down-run and the
     up-run run in parallel, so the crossover moves up with more threads
@@ -97,11 +97,22 @@ static int _fmpz_is_prime(const fmpz_t n, int proved)
 
       if (size == 2)
       {
-         /* n_ll_is_prime does trial division, a base-2 sprp test, and may
-            additionally be able to certify some inputs (all of them with
-            32-bit limbs). Currently the certifications in n_ll_is_prime
-            are faster than a Lucas test, so use it even when !proved. */
-         res = n_ll_is_prime(d[1], d[0]);
+#if FLINT_BITS == 64 && defined(__AVX512F__) && defined(__AVX512IFMA__)
+         /* With AVX-512 IFMA, n_ll_is_prime decides every two-limb n
+            (above the Sorenson-Webster bound by Miller's test with the
+            prime bases up to (ln n)^2, a proof given GRH, the bases spread
+            over the threads from 103 bits), and does so faster than ECPP:
+            on one thread, 20-55 us at 82-102 bits and 115-170 us at
+            110-128 bits on random primes, against 95-400 us. */
+         if (proved)
+            return n_ll_is_prime(d[1], d[0]);
+#endif
+         /* n_ll_is_prime_sw does trial division, a base-2 sprp test, and
+            certifies every n below the Sorenson-Webster bound 3.3 * 10^24
+            (all of them with 32-bit limbs); these certifications are
+            faster than a Lucas test, so use it even when !proved. Without
+            IFMA, Miller's test is slower than ECPP above that bound. */
+         res = n_ll_is_prime_sw(d[1], d[0]);
          if (res != -1)
             return res;
       }
@@ -121,6 +132,18 @@ static int _fmpz_is_prime(const fmpz_t n, int proved)
            fmpz base2 = 2;
            if (!fmpz_is_strong_probabprime(n, &base2))
              return 0;
+
+#if FLINT_BITS == 64 && defined(__AVX512F__) && defined(__AVX512IFMA__)
+           /* With AVX-512 IFMA, Miller's test (a proof given GRH) is faster
+              than ECPP up to 256 bits on random primes: on one thread by
+              2.4x at 129-154 bits, 1.5-1.7x at 155-206 bits and 1.05-1.2x
+              at 207-256 bits. Its bases are spread over all threads, and
+              ECPP gains little from a second thread at these sizes, so with
+              two threads the margin is 2-3.9x. The n +/- 1 tests are
+              skipped: Miller's test costs no more than trial factoring. */
+           if (proved && size <= 4)
+              return fmpz_is_prime_miller(n);
+#endif
       }
    }
 

@@ -40,7 +40,7 @@ TEST_FUNCTION_START(tca_options, state)
     }
     if (gr_tower_option_name(-1) != NULL || gr_tower_option_name(GR_TOWER_OPT_NUM_OPTIONS) != NULL ||
         gr_tower_option_find("no such option") != -1 ||
-        gr_tower_option_valid(GR_TOWER_OPT_TRIG_FORM, 2) || gr_tower_option_valid(GR_TOWER_OPT_PREC_LIMIT, 1) ||
+        gr_tower_option_valid(GR_TOWER_OPT_TRIG_FORM, 3) || gr_tower_option_valid(GR_TOWER_OPT_PREC_LIMIT, 1) ||
         gr_tower_option_valid(GR_TOWER_OPT_NUM_OPTIONS, 0))
     {
         flint_printf("FAIL: invalid names or values accepted\n");

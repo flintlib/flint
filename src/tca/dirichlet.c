@@ -459,6 +459,7 @@ tca_dirichlet_l(tca_t res, const dirichlet_group_t G, const dirichlet_char_t chi
     alg = ALG(ctx);
     status = _tca_view_finish(_dirichlet_l(res, G, chi, s, ctx), res, real, alg, ctx);
     CA_RETRY_END(status == GR_UNABLE)
+    CA_DENSE_RESULT(res);
     _tca_unlock(ctx);
     return status;
 }
@@ -772,6 +773,7 @@ tca_lerch_phi(tca_t res, const tca_t z, const tca_t s,
     GR_TMP_CLEAR3(zz, ss, aa, ctx);
     status = _tca_view_finish(status, res, real, alg, ctx);
     CA_RETRY_END(status == GR_UNABLE)
+    CA_DENSE_RESULT(res);
     _tca_unlock(ctx);
     return status;
 }

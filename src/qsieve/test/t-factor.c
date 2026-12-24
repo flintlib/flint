@@ -249,23 +249,24 @@ TEST_FUNCTION_START(qsieve_factor, state)
 
    /*
       Cover the path that grows the factor base.  A sieve threshold above the
-      tuned value means no sieve entry is ever accepted as a candidate, so the
-      polynomials run out with too few relations and qsieve has to increase the
-      factor base and redo the linear algebra setup.  qsieve_linalg_realloc,
-      and with it the resizing of the large prime hash table, is reached only
-      this way, and nothing else in the suite takes that path.
+      tuned value means that few sieve entries are accepted as candidates, so
+      the polynomials can run out with too few relations, and qsieve has to
+      increase the factor base and redo the linear algebra setup.
+      qsieve_linalg_realloc, and with it the resizing of the large prime hash
+      table, is reached only this way, and nothing else in the suite takes
+      that path.  Only some n reach it with these parameters, and the time
+      varies widely (seconds for some n, which try very many polynomials), so
+      the n are fixed: each of these grows the factor base once, in well
+      under a second.
    */
-   for (i = 0; i < 3 * flint_test_multiplier(); i++)
+   for (i = 0; i < 2; i++)
    {
+      const char * growth_n[2] = { "498997103073129731822434211",
+                                   "545065060141317856949194769" };
       fmpz_t prod, pw;
       slong k;
 
-      randprime(x, state, 45);
-      do {
-         randprime(y, state, 45);
-      } while (fmpz_equal(x, y));
-
-      fmpz_mul(n, x, y);
+      fmpz_set_str(n, growth_n[i], 10);
 
       fmpz_factor_init(factors);
 

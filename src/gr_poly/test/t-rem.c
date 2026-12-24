@@ -23,7 +23,7 @@ TEST_FUNCTION_START(gr_poly_rem, state)
         gr_ctx_t ctx;
         gr_poly_t A, B, Q, R, R2;
 
-        gr_ctx_init_random(ctx, state);
+        gr_ctx_init_random_flags(ctx, state, GR_RANDOM_CA);
 
         gr_poly_init(A, ctx);
         gr_poly_init(B, ctx);

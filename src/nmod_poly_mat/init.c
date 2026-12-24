@@ -10,6 +10,7 @@
 */
 
 #include "long_extras.h"
+#include "nmod.h"
 #include "nmod_poly.h"
 #include "nmod_poly_mat.h"
 
@@ -28,6 +29,7 @@ nmod_poly_mat_init(nmod_poly_mat_t A, slong rows, slong cols, ulong n)
     {
         slong num;
         int of;
+        nmod_t mod;
 
         of = z_mul_checked(&num, rows, cols);
 
@@ -36,7 +38,9 @@ nmod_poly_mat_init(nmod_poly_mat_t A, slong rows, slong cols, ulong n)
 
         A->entries = flint_malloc(num * sizeof(nmod_poly_struct));
 
-        for (i = 0; i < rows * cols; i++)
-            nmod_poly_init(A->entries + i, n);
+        /* one modulus inverse for all entries */
+        nmod_init(&mod, n);
+        for (i = 0; i < num; i++)
+            nmod_poly_init_mod(A->entries + i, mod);
     }
 }

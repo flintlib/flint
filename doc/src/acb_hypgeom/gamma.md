@@ -45,6 +45,24 @@ Computing this branch requires more than a logarithm of $\Gamma(z)$:
   the lines where $\operatorname{Im}\log\Gamma$ crosses $(k +
   \tfrac12)\pi$.
 
+## Inexact input {#inexact}
+
+For an inexact $z$ that is not narrow (radius above $2^{-24}$ of the
+distance to the nearest pole), the functions evaluate the exact
+midpoint $m$ at the accuracy of the input plus 20 bits and add a bound
+for the propagated error computed from bounds for $|\psi|$ on the ball
+(for wide balls, separate bounds for the real and imaginary parts of
+$\log\Gamma(z) - \log\Gamma(m)$), so that the radius of the result is
+close to the smallest one the input allows; for real parts below $-5$
+the reflection formula is evaluated in ball arithmetic with a tightly
+computed value at $1 - z$. Narrow balls go through the Taylor or
+Stirling series in ball arithmetic as usual below 512 bits, and through
+the midpoint evaluation above. For $\log\Gamma$, balls that straddle the
+branch cut $(-\infty, 0]$ are evaluated in ball arithmetic, which gives
+a result containing the values on both sides of the cut (often an
+indeterminate one). The bounds are described in
+[](algorithms/special-functions/gamma#inexact).
+
 ## Example {#example}
 
 At $z = -10.25 + 0.5i$ the principal branch of $\log\Gamma$ and the

@@ -662,6 +662,20 @@ otherwise overlap them.
 :::
 
 ::: function
+int _nmod_mat_mul_rows_u32(uint32_t * C, slong Cstride, const uint32_t * A, slong Astride, const uint32_t * B, slong Bstride, slong m, slong k, slong n, nmod_t mod)
+
+Sets $C = AB$ on arrays of 32-bit entries laid out as for
+`_nmod_mat_mul_u32`, for a modulus `mod.n` $\le 2^{31}$, and returns 1.
+This is meant for few rows: $B$ is read as stored, once per group of 4
+rows of $A$, without packing. At 30 bits it was faster than
+`_nmod_mat_mul_u32` up to 16 rows for $k = n = 1024$ (1.4 to 10 times),
+and up to about 10 rows for $k = n = 256$. Returns 0 without doing
+anything if `mod.n` $> 2^{31}$, or if FLINT was not compiled for x86 with
+AVX2 or for AArch64 with NEON (or on 32-bit machines). $C$ must not
+overlap $A$ or $B$. Uses one thread.
+:::
+
+::: function
 int nmod_mat_mul_u52(nmod_mat_t C, const nmod_mat_t A, const nmod_mat_t B)
 
 Sets $C = AB$ for a modulus $n \le 2^{52}$ with the AVX512-IFMA
@@ -803,9 +817,9 @@ void nmod_mat_solve_tril(nmod_mat_t X, const nmod_mat_t L, const nmod_mat_t B, i
 void nmod_mat_solve_triu(nmod_mat_t X, const nmod_mat_t U, const nmod_mat_t B, int unit)
 
 Sets $X = L^{-1} B$ for lower triangular $L$, respectively
-$X = U^{-1} B$ for upper triangular $U$. Uses substitution if $B$ has
-fewer than 64 rows or fewer than 64 columns, and the recursive algorithm
-otherwise.
+$X = U^{-1} B$ for upper triangular $U$. Uses substitution if $B$ has few
+rows or few columns, with bounds that depend on the modulus and the
+processor, and the recursive algorithm otherwise.
 :::
 
 ::: function
@@ -861,8 +875,8 @@ void nmod_mat_solve_tril_right(nmod_mat_t X, const nmod_mat_t L, const nmod_mat_
 void nmod_mat_solve_triu_right(nmod_mat_t X, const nmod_mat_t U, const nmod_mat_t B, int unit)
 
 Sets $X = B L^{-1}$ for lower triangular $L$, respectively $X = B U^{-1}$
-for upper triangular $U$. Uses substitution if $B$ has fewer than 64 rows
-or fewer than 64 columns, and the recursive algorithm otherwise.
+for upper triangular $U$. Chooses between substitution and the recursive
+algorithm as `nmod_mat_solve_tril` does.
 :::
 
 ::: function
@@ -1281,10 +1295,9 @@ multiplication runs serially.
 NMOD_MAT_SOLVE_TRI_ROWS_CUTOFF
 NMOD_MAT_SOLVE_TRI_COLS_CUTOFF
 
-The triangular solving functions use substitution when the right-hand
-side has fewer than `NMOD_MAT_SOLVE_TRI_ROWS_CUTOFF` (64) rows or fewer
-than `NMOD_MAT_SOLVE_TRI_COLS_CUTOFF` (64) columns, and the recursive
-algorithm otherwise.
+No longer used: the triangular solving functions choose between
+substitution and the recursive algorithm from bounds that depend on the
+modulus and the processor.
 :::
 
 ::: macro

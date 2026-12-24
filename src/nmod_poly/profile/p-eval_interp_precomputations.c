@@ -313,7 +313,7 @@ int main(int argc, char * argv[])
     info_t info;
     flint_bitcnt_t i;
 
-    flint_printf("unit: measurements in ms\n");
+    flint_printf("unit: microseconds per call\n");
 
     for (i = 63; i <= FLINT_BITS; i++)
     {
@@ -330,7 +330,7 @@ int main(int argc, char * argv[])
 
         for (int len = 0; len < nb_lens; ++len)
         {
-            /* time in microsec */
+            /* time in microseconds per call */
             const double fac = 1. * __NB_ITER;
             info.npoints_precomp = lengths[len];
             info.length = lengths[len];

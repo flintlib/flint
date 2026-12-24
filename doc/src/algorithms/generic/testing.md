@@ -108,9 +108,13 @@ Generic algorithms are tested the same way, over rings drawn by
 `gr_mat` check, for example, that products computed by different
 algorithms agree, that $q b + r = a$ after division, and that a GCD
 divides both inputs, over integers, residue rings, finite fields, number
-fields, balls, exact real numbers and composite rings. The same test
-then exercises both the algorithm and the specialised methods of every
-ring it runs on.
+fields, balls and composite rings. The same test then exercises both the
+algorithm and the specialised methods of every ring it runs on. The
+Calcium fields of exact real and complex numbers, over which many
+algorithms are very slow, are drawn only by the tests that opt in with
+the flag `GR_RANDOM_CA` of `gr_ctx_init_random_flags` (usually with
+smaller inputs), mainly those of algorithms which must cope with
+undecidable equality.
 
 Two further tools target error handling. The debug wrapper
 `gr_ctx_init_debug` can make the wrapped methods randomly return

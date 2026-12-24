@@ -26,7 +26,7 @@ TEST_FUNCTION_START(gr_mpoly_add_sub, state)
         flint_bitcnt_t exp_bits, exp_bits1, exp_bits2;
         int status;
 
-        gr_ctx_init_random(cctx, state);
+        gr_ctx_init_random_flags(cctx, state, GR_RANDOM_CA);
         gr_mpoly_ctx_init_rand(ctx, state, cctx, 10);
 
         gr_mpoly_init(f, ctx);

@@ -16,6 +16,8 @@ FLINT_TLS_PREFIX slong bernoulli_cache_num = 0;
 
 FLINT_TLS_PREFIX fmpq * bernoulli_cache = NULL;
 
+static FLINT_TLS_PREFIX int bernoulli_cleanup_registered = 0;
+
 static void
 bernoulli_cleanup(void)
 {
@@ -29,6 +31,14 @@ bernoulli_cleanup(void)
     bernoulli_cache_num = 0;
 }
 
+/* registered with flint_cleanup, which also forgets the registration */
+static void
+bernoulli_cleanup_registered_fn(void)
+{
+    bernoulli_cleanup();
+    bernoulli_cleanup_registered = 0;
+}
+
 void
 bernoulli_cache_compute(slong n)
 {
@@ -38,9 +48,10 @@ bernoulli_cache_compute(slong n)
     {
         slong i, new_num;
 
-        if (old_num == 0)
+        if (!bernoulli_cleanup_registered)
         {
-            flint_register_cleanup_function(bernoulli_cleanup);
+            flint_register_cleanup_function(bernoulli_cleanup_registered_fn);
+            bernoulli_cleanup_registered = 1;
         }
 
         if (n <= 128)
@@ -64,4 +75,10 @@ bernoulli_cache_compute(slong n)
 
         bernoulli_cache_num = new_num;
     }
+}
+
+void
+bernoulli_cache_clear(void)
+{
+    bernoulli_cleanup();
 }

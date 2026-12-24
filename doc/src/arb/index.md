@@ -1457,6 +1457,21 @@ $\Gamma$. Alias of `arb_hypgeom_rgamma`.
 void arb_digamma(arb_t y, const arb_t x, slong prec)
 
 Sets `y` to the digamma function $\psi(x) = \Gamma'(x)/\Gamma(x)$.
+
+::: details
+Exact integers use harmonic numbers and exact dyadic numbers with
+denominator at most 32 use Gauss's digamma theorem
+(`arb_hypgeom_digamma_fmpq`) where it applies. Otherwise the Stirling
+series is used, with argument reduction by the harmonic sum $\sum_{k<r}
+1/(x+k)$ and the reflection formula below $-5$; above 300 bits the
+series is summed as in `arb_hypgeom_gamma_stirling_sum_improved` and
+the harmonic sum is taken from `arb_hypgeom_rising_ui_jet` (by the
+baby-step giant-step algorithm at high precision); see
+`arb_hypgeom_lgamma_jet`. Inexact $x$ whose radius is not small compared to both the distance
+to the nearest pole and $2^{-\mathit{prec}}$ times it is evaluated at the
+midpoint with a bound for the propagated error, or by monotonicity for
+wide balls (see [](algorithms/special-functions/gamma#inexact)).
+:::
 :::
 
 ::: function

@@ -58,12 +58,330 @@ _adjoin_const(gr_tower_t T, int kind, slong p, ulong q)
     return status;
 }
 
+/*
+    In a real field, a root of an integer adjoined in front by a merge
+    (root_4(2), when sqrt(2) is present) sits behind the tangent
+    generators tan(pi/M), which are kept first: the old root must be
+    expressed through the new generator, not through the first one.
+    With tan(pi/5) present, sqrt(2) was made equal to tan(pi/5)^2, and
+    sqrt((tan(pi/5) + 2) sqrt(30)) - sqrt(tan(pi/5) + 2) sqrt(sqrt(30)),
+    which is zero, was claimed nonzero.
+*/
+static void
+check_root_behind_tangent(gr_ctx_t QQ)
+{
+    gr_ctx_t K;
+    gr_ptr a, b, x, y, t;
+    acb_t z;
+    truth_t r;
+
+    gr_ctx_init_tca(K, QQ, GR_TOWER_MERGE_EXPRESS | TCA_REAL);
+    GR_TMP_INIT5(a, b, x, y, t, K);
+    acb_init(z);
+
+    GR_MUST_SUCCEED(gr_pi(a, K));
+    GR_MUST_SUCCEED(gr_div_ui(a, a, 5, K));
+    GR_MUST_SUCCEED(gr_tan(a, a, K));
+    GR_MUST_SUCCEED(gr_add_ui(a, a, 2, K));        /* tan(pi/5) + 2 */
+    GR_MUST_SUCCEED(gr_set_ui(b, 30, K));
+    GR_MUST_SUCCEED(gr_sqrt(b, b, K));             /* sqrt(30) */
+
+    GR_MUST_SUCCEED(gr_mul(x, a, b, K));
+    GR_MUST_SUCCEED(gr_sqrt(x, x, K));             /* sqrt(a b) */
+    GR_MUST_SUCCEED(gr_sqrt(y, a, K));
+    GR_MUST_SUCCEED(gr_sqrt(t, b, K));
+    GR_MUST_SUCCEED(gr_mul(y, y, t, K));           /* sqrt(a) sqrt(b) */
+    GR_MUST_SUCCEED(gr_sub(x, x, y, K));
+
+    /* the value must not have been changed by the merge */
+    GR_MUST_SUCCEED(tca_get_acb(z, x, 128, K));
+    if (!acb_contains_zero(z))
+    {
+        flint_printf("FAIL: root behind a tangent generator (value)\n");
+        gr_println(x, K);
+        acb_printd(z, 20); flint_printf("\n");
+        flint_abort();
+    }
+
+    r = gr_is_zero(x, K);
+    if (r == T_FALSE)
+    {
+        flint_printf("FAIL: root behind a tangent generator (claimed nonzero)\n");
+        gr_println(x, K);
+        flint_abort();
+    }
+
+    /* sqrt(2) is not tan(pi/5)^2 */
+    GR_MUST_SUCCEED(gr_set_ui(x, 2, K));
+    GR_MUST_SUCCEED(gr_sqrt(x, x, K));
+    GR_MUST_SUCCEED(gr_set_ui(y, 2, K));
+    GR_MUST_SUCCEED(gr_sqrt(y, y, K));
+    GR_MUST_SUCCEED(gr_sqrt(y, y, K));
+    GR_MUST_SUCCEED(gr_sqr(y, y, K));
+    CHECK_TRUTH(gr_equal(x, y, K), T_TRUE, "sqrt(2) = root_4(2)^2 behind a tangent generator");
+
+    acb_clear(z);
+    GR_TMP_CLEAR5(a, b, x, y, t, K);
+    gr_ctx_clear(K);
+}
+
+/*
+    tan(3/2) and tan(100), related by 3 * 100 = 200 * 3/2: the tangent
+    basis step (rational functions of tan(1/4)) rather than a cubic
+    modulus with coefficients of degree 400, which did not finish.
+*/
+static void
+check_tan_large_relation(gr_ctx_t QQ)
+{
+    gr_ctx_t K;
+    gr_ptr x, y, a, b, c, t;
+
+    gr_ctx_init_tca(K, QQ, GR_TOWER_MERGE_EXPRESS | TCA_REAL);
+    GR_TMP_INIT5(x, y, a, b, c, K);
+    GR_TMP_INIT(t, K);
+
+    GR_MUST_SUCCEED(gr_set_ui(x, 3, K));
+    GR_MUST_SUCCEED(gr_div_ui(x, x, 2, K));
+    GR_MUST_SUCCEED(gr_set_ui(y, 100, K));
+    GR_MUST_SUCCEED(gr_add(a, x, y, K));
+    GR_MUST_SUCCEED(gr_tan(a, a, K));
+    GR_MUST_SUCCEED(gr_tan(b, x, K));
+    GR_MUST_SUCCEED(gr_tan(c, y, K));
+    GR_MUST_SUCCEED(gr_mul(t, b, c, K));
+    GR_MUST_SUCCEED(gr_sub_ui(t, t, 1, K));
+    GR_MUST_SUCCEED(gr_neg(t, t, K));
+    GR_MUST_SUCCEED(gr_add(b, b, c, K));
+    GR_MUST_SUCCEED(gr_div(b, b, t, K));
+    CHECK_TRUTH(gr_equal(a, b, K), T_TRUE, "tan(3/2 + 100) addition formula");
+
+    GR_TMP_CLEAR5(x, y, a, b, c, K);
+    GR_TMP_CLEAR(t, K);
+    gr_ctx_clear(K);
+}
+
+/* large multiples of relevant generators: the verification powers
+   exp(i)^521030 as a monomial; pi may appear with any coefficient in an
+   angular relation (real field); the norm of a denominator of degree 16 */
+static void
+check_large_multiples(gr_ctx_t QQ)
+{
+    gr_ctx_t K;
+    gr_ptr x, y, z, t;
+
+    gr_ctx_init_tca(K, QQ, GR_TOWER_MERGE_EXPRESS);
+    GR_TMP_INIT4(x, y, z, t, K);
+    GR_MUST_SUCCEED(gr_i(z, K));
+    GR_MUST_SUCCEED(gr_exp(z, z, K));
+    GR_MUST_SUCCEED(gr_add_ui(z, z, 1, K));
+    GR_MUST_SUCCEED(gr_set_ui(x, 260515, K));
+    GR_MUST_SUCCEED(gr_tan(y, x, K));
+    GR_MUST_SUCCEED(gr_atan(y, y, K));
+    GR_MUST_SUCCEED(gr_sub(y, y, x, K));
+    GR_MUST_SUCCEED(gr_pi(t, K));
+    GR_MUST_SUCCEED(gr_mul_ui(t, t, 82924, K));
+    GR_MUST_SUCCEED(gr_add(y, y, t, K));
+    GR_MUST_SUCCEED(gr_mul(y, z, y, K));
+    CHECK_TRUTH(gr_is_zero(y, K), T_TRUE, "(exp(i) + 1)(atan(tan(260515)) - 260515 + 82924 pi)");
+    GR_TMP_CLEAR4(x, y, z, t, K);
+    gr_ctx_clear(K);
+
+    gr_ctx_init_tca(K, QQ, GR_TOWER_MERGE_EXPRESS | TCA_REAL);
+    GR_TMP_INIT4(x, y, z, t, K);
+    GR_MUST_SUCCEED(gr_set_ui(x, 3001, K));
+    GR_MUST_SUCCEED(gr_tan(y, x, K));
+    GR_MUST_SUCCEED(gr_atan(y, y, K));
+    GR_MUST_SUCCEED(gr_sub(y, y, x, K));
+    GR_MUST_SUCCEED(gr_pi(t, K));
+    GR_MUST_SUCCEED(gr_mul_ui(t, t, 955, K));
+    GR_MUST_SUCCEED(gr_add(y, y, t, K));
+    CHECK_TRUTH(gr_is_zero(y, K), T_TRUE, "atan(tan(3001)) - 3001 + 955 pi");
+    GR_MUST_SUCCEED(gr_add_ui(y, y, 1, K));
+    CHECK_TRUTH(gr_is_zero(y, K), T_FALSE, "atan(tan(3001)) - 3001 + 955 pi + 1");
+
+    /* sin(2 atan(c)) = 2 sin(atan(c)) cos(atan(c)), c = cos(17 pi/35) */
+    GR_MUST_SUCCEED(gr_pi(x, K));
+    GR_MUST_SUCCEED(gr_mul_ui(x, x, 17, K));
+    GR_MUST_SUCCEED(gr_div_ui(x, x, 35, K));
+    GR_MUST_SUCCEED(gr_cos(x, x, K));
+    GR_MUST_SUCCEED(gr_atan(x, x, K));
+    GR_MUST_SUCCEED(gr_mul_ui(y, x, 2, K));
+    GR_MUST_SUCCEED(gr_sin(y, y, K));
+    GR_MUST_SUCCEED(gr_sin(z, x, K));
+    GR_MUST_SUCCEED(gr_cos(t, x, K));
+    GR_MUST_SUCCEED(gr_mul(z, z, t, K));
+    GR_MUST_SUCCEED(gr_mul_ui(z, z, 2, K));
+    CHECK_TRUTH(gr_equal(y, z, K), T_TRUE, "sin(2 atan(cos(17 pi/35)))");
+    GR_TMP_CLEAR4(x, y, z, t, K);
+    gr_ctx_clear(K);
+}
+
+/* cases found by random testing that were undecided or stalled */
+static void
+check_random_regressions(gr_ctx_t QQ)
+{
+    gr_ctx_t K;
+    gr_ptr x, y, z, w, t, u;
+    slong k;
+
+    /* real field: tan(5/7 + s) by the addition formula, s = sin(1/8)
+       (the angles of tan(1/16), tan(s), tan(5/7 + s): echelon basis) */
+    gr_ctx_init_tca(K, QQ, GR_TOWER_MERGE_EXPRESS | TCA_REAL);
+    GR_TMP_INIT5(x, y, z, w, t, K);
+    GR_TMP_INIT(u, K);
+    GR_MUST_SUCCEED(gr_set_ui(x, 5, K));
+    GR_MUST_SUCCEED(gr_div_ui(x, x, 7, K));
+    GR_MUST_SUCCEED(gr_set_ui(y, 1, K));
+    GR_MUST_SUCCEED(gr_div_ui(y, y, 8, K));
+    GR_MUST_SUCCEED(gr_sin(y, y, K));
+    GR_MUST_SUCCEED(gr_add(z, x, y, K));
+    GR_MUST_SUCCEED(gr_tan(z, z, K));
+    GR_MUST_SUCCEED(gr_tan(x, x, K));
+    GR_MUST_SUCCEED(gr_tan(y, y, K));
+    GR_MUST_SUCCEED(gr_mul(t, x, y, K));
+    GR_MUST_SUCCEED(gr_sub_ui(t, t, 1, K));
+    GR_MUST_SUCCEED(gr_neg(t, t, K));
+    GR_MUST_SUCCEED(gr_add(w, x, y, K));
+    GR_MUST_SUCCEED(gr_div(w, w, t, K));
+    CHECK_TRUTH(gr_equal(z, w, K), T_TRUE, "tan(5/7 + sin(1/8))");
+
+    /* real field: cos(2^10) by doubling from cos(1) */
+    GR_MUST_SUCCEED(gr_one(x, K));
+    GR_MUST_SUCCEED(gr_cos(x, x, K));
+    for (k = 0; k < 10; k++)
+    {
+        GR_MUST_SUCCEED(gr_sqr(x, x, K));
+        GR_MUST_SUCCEED(gr_mul_ui(x, x, 2, K));
+        GR_MUST_SUCCEED(gr_sub_ui(x, x, 1, K));
+    }
+    GR_MUST_SUCCEED(gr_set_ui(y, 1024, K));
+    GR_MUST_SUCCEED(gr_cos(y, y, K));
+    CHECK_TRUTH(gr_equal(x, y, K), T_TRUE, "cos(2^10) by doubling");
+    GR_TMP_CLEAR5(x, y, z, w, t, K);
+    GR_TMP_CLEAR(u, K);
+    gr_ctx_clear(K);
+
+    gr_ctx_init_tca(K, QQ, GR_TOWER_MERGE_EXPRESS);
+    GR_TMP_INIT5(x, y, z, w, t, K);
+    GR_TMP_INIT(u, K);
+
+    /* atan(x) + atan(y) - atan((x + y)/(1 - x y)) = 3 pi/4 with
+       x = atan(-1/3), y = 1 + sqrt(2): the multiplicative relation with
+       2 pi i * 3/8, tested as P^2 = i rather than P^8 = 1 */
+    GR_MUST_SUCCEED(gr_set_si(x, -1, K));
+    GR_MUST_SUCCEED(gr_div_ui(x, x, 3, K));
+    GR_MUST_SUCCEED(gr_atan(x, x, K));
+    GR_MUST_SUCCEED(gr_set_ui(y, 2, K));
+    GR_MUST_SUCCEED(gr_sqrt(y, y, K));
+    GR_MUST_SUCCEED(gr_add_ui(y, y, 1, K));
+    GR_MUST_SUCCEED(gr_mul(t, x, y, K));
+    GR_MUST_SUCCEED(gr_sub_ui(t, t, 1, K));
+    GR_MUST_SUCCEED(gr_neg(t, t, K));
+    GR_MUST_SUCCEED(gr_add(w, x, y, K));
+    GR_MUST_SUCCEED(gr_div(w, w, t, K));
+    GR_MUST_SUCCEED(gr_atan(w, w, K));
+    GR_MUST_SUCCEED(gr_atan(z, x, K));
+    GR_MUST_SUCCEED(gr_atan(t, y, K));
+    GR_MUST_SUCCEED(gr_add(z, z, t, K));
+    GR_MUST_SUCCEED(gr_sub(z, z, w, K));
+    CHECK_TRUTH(gr_is_zero(z, K), T_TRUE, "atan(atan(-1/3)) + atan(1 + sqrt(2)) - atan(...)");
+
+    /* (asin(sin(v)) - v)(v + 3), v = acos(atan(-4/3) + cos(30 pi/17)) > pi/2:
+       nonzero, decided numerically (the relation search when asin adjoins
+       its logarithm does not run the nested zero test) */
+    GR_MUST_SUCCEED(gr_set_si(x, -4, K));
+    GR_MUST_SUCCEED(gr_div_ui(x, x, 3, K));
+    GR_MUST_SUCCEED(gr_atan(x, x, K));
+    GR_MUST_SUCCEED(gr_pi(y, K));
+    GR_MUST_SUCCEED(gr_mul_ui(y, y, 30, K));
+    GR_MUST_SUCCEED(gr_div_ui(y, y, 17, K));
+    GR_MUST_SUCCEED(gr_cos(y, y, K));
+    GR_MUST_SUCCEED(gr_add(x, x, y, K));
+    GR_MUST_SUCCEED(gr_acos(x, x, K));
+    GR_MUST_SUCCEED(gr_sin(y, x, K));
+    GR_MUST_SUCCEED(gr_asin(y, y, K));
+    GR_MUST_SUCCEED(gr_sub(y, y, x, K));
+    GR_MUST_SUCCEED(gr_add_ui(x, x, 3, K));
+    GR_MUST_SUCCEED(gr_mul(y, y, x, K));
+    CHECK_TRUTH(gr_is_zero(y, K), T_FALSE, "(asin(sin(v)) - v)(v + 3)");
+
+    GR_TMP_CLEAR5(x, y, z, w, t, K);
+    GR_TMP_CLEAR(u, K);
+    gr_ctx_clear(K);
+}
+
+/* GR_TOWER_TRIG_EXPONENTIAL_REAL (experimental): a real field whose
+   trigonometric functions take the forms of the complex field. The
+   elements are real numbers, the domain errors are those of a real
+   field, and multiples of an angle are monomials (cos(2^12) by twelve
+   double angles is undecided with tangent forms). */
+static void
+check_exponential_real(gr_ctx_t QQ)
+{
+    gr_ctx_t K;
+    gr_ptr x, y, z;
+    slong k;
+    int c;
+
+    gr_ctx_init_tca(K, QQ, GR_TOWER_MERGE_EXPRESS | TCA_REAL);
+    GR_MUST_SUCCEED(tca_ctx_set_option(K, GR_TOWER_OPT_TRIG_FORM, GR_TOWER_TRIG_EXPONENTIAL_REAL));
+    GR_TMP_INIT3(x, y, z, K);
+
+    GR_MUST_SUCCEED(gr_set_str(x, "cos(1)^2 + sin(1)^2 - 1", K));
+    if (gr_is_zero(x, K) != T_TRUE)
+        flint_throw(FLINT_TEST_FAIL, "exponential forms in a real field: cos^2 + sin^2\n");
+
+    /* cos(2^12) = T(T(...T(cos 1))) with T(c) = 2 c^2 - 1 */
+    GR_MUST_SUCCEED(gr_set_str(x, "cos(1)", K));
+    for (k = 0; k < 12; k++)
+    {
+        GR_MUST_SUCCEED(gr_sqr(x, x, K));
+        GR_MUST_SUCCEED(gr_mul_2exp_si(x, x, 1, K));
+        GR_MUST_SUCCEED(gr_sub_ui(x, x, 1, K));
+    }
+    GR_MUST_SUCCEED(gr_set_str(y, "cos(4096)", K));
+    if (gr_equal(x, y, K) != T_TRUE)
+        flint_throw(FLINT_TEST_FAIL, "exponential forms in a real field: cos(2^12)\n");
+
+    /* angles in a large ratio */
+    GR_MUST_SUCCEED(gr_set_str(x, "cos(2)", K));
+    GR_MUST_SUCCEED(gr_set_str(y, "cos(2) - (1 - cos(1/1000))", K));
+    if (gr_cmp(&c, x, y, K) != GR_SUCCESS || c != 1)
+        flint_throw(FLINT_TEST_FAIL, "exponential forms in a real field: comparison\n");
+
+    /* rounding and signs of elements with non-real generators */
+    GR_MUST_SUCCEED(gr_set_str(x, "100*cos(2) + sin(atan(-3/2)/2)", K));
+    GR_MUST_SUCCEED(gr_set_si(z, -43, K));
+    if (gr_floor(y, x, K) != GR_SUCCESS || gr_equal(y, z, K) != T_TRUE ||
+        gr_sgn(y, x, K) != GR_SUCCESS || gr_is_neg_one(y, K) != T_TRUE ||
+        gr_abs(y, x, K) != GR_SUCCESS || gr_add(y, y, x, K) != GR_SUCCESS || gr_is_zero(y, K) != T_TRUE)
+        flint_throw(FLINT_TEST_FAIL, "exponential forms in a real field: floor, sgn, abs\n");
+
+    /* inverse functions and their domains */
+    GR_MUST_SUCCEED(gr_set_str(x, "atan(tan(1)) - 1", K));
+    GR_MUST_SUCCEED(gr_set_str(y, "asin(sin(1/2)) - 1/2", K));
+    if (gr_is_zero(x, K) != T_TRUE || gr_is_zero(y, K) != T_TRUE)
+        flint_throw(FLINT_TEST_FAIL, "exponential forms in a real field: inverse functions\n");
+    GR_MUST_SUCCEED(gr_set_si(x, 2, K));
+    GR_MUST_SUCCEED(gr_set_si(z, -1, K));
+    if (gr_acos(y, x, K) != GR_DOMAIN || gr_sqrt(y, z, K) != GR_DOMAIN || gr_log(y, z, K) != GR_DOMAIN || gr_i(y, K) != GR_DOMAIN)
+        flint_throw(FLINT_TEST_FAIL, "exponential forms in a real field: domains\n");
+
+    GR_TMP_CLEAR3(x, y, z, K);
+    gr_ctx_clear(K);
+}
+
 TEST_FUNCTION_START(tca_trig, state)
 {
     gr_ctx_t QQ;
     slong iter;
 
     gr_ctx_init_fmpq(QQ);
+
+    check_root_behind_tangent(QQ);
+    check_tan_large_relation(QQ);
+    check_large_multiples(QQ);
+    check_random_regressions(QQ);
+    check_exponential_real(QQ);
 
     /* tower level: Machin's formula 4 atan(1/5) - atan(1/239) = pi/4, and
        atan(1/2) + atan(1/3) = pi/4 */

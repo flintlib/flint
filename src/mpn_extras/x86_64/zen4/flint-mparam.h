@@ -159,9 +159,11 @@
 /*
     nmod_vec_dot: the split-limbs SIMD dot product (AVX2 / AVX-512, moduli
     above 2^32) is used from this length on (0: never); see src/nmod_vec.h
-    (measured on AMD Ryzen 7 PRO 7840U (Zen 4))
+    (measured on AMD Ryzen 7 PRO 7840U (Zen 4); with IFMA it only serves 53
+    to 60 bits, where u64 was faster at 48-128 terms, 1.02-1.32x, and split
+    limbs from 192-256 terms, up to 1.35x at 4096, Dec 2026)
 */
-#define FLINT_NMOD_VEC_DOT_SPLIT_LIMBS_MIN_LEN 48
+#define FLINT_NMOD_VEC_DOT_SPLIT_LIMBS_MIN_LEN 192
 
 /*
     nmod_vec_dot: with AVX512-IFMA, the u52 SIMD dot product (moduli above
@@ -171,9 +173,11 @@
 #define FLINT_NMOD_VEC_DOT_U52_MIN_LEN 40
 
 /*
-    nmod_vec: the 512-bit kernels of _nmod_vec_reduce, _mul,
-    _scalar_mul_nmod and _scalar_addmul_nmod run from this length on
-    (NMOD_VEC_SIMD_MIN_LEN in src/nmod_vec.h)
+    nmod_vec: with the 512-bit kernels, FLINT's callers of _nmod_vec_reduce
+    and _nmod_vec_mul keep inline loops below this length
+    (NMOD_VEC_SIMD_MIN_LEN in src/nmod_vec.h); these functions run their
+    kernels from this length (NMOD_VEC_SIMD_REDUCE_MUL_MIN_LEN), and the
+    products by a scalar from half of it (NMOD_VEC_SIMD_SCALAR_MIN_LEN)
 */
 #define FLINT_NMOD_VEC_AVX512_MIN_LEN 8
 
