@@ -348,7 +348,7 @@ of length above 128.
 void nmod_poly_mat_pow(nmod_poly_mat_t B, const nmod_poly_mat_t A, ulong exp)
 
 Sets $B = A^{\mathit{exp}}$ for a square matrix $A$ by binary powering.
-$A^0$ is the identity. $B$ may be $A$ but must not be a window.
+$A^0$ is the identity. $B$ may be $A$ and may be a window.
 :::
 
 ## Row reduction {#rref}
