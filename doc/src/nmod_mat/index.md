@@ -1307,12 +1307,19 @@ modulus and the processor.
 ::: macro
 NMOD_MAT_OPTIMAL_MODULUS_BITS
 
-A suggested bit size, `FLINT_BITS - 5`, for the primes of multimodular
-algorithms that rely on matrix multiplication, used for example by
-`fmpz_mat_mul_multi_mod` and the Dixon solver of `fmpz_mat`. It was
-chosen when classical multiplication with two-word dot products was the
-fastest method; with the SIMD kernels, primes of at most 52 bits can be
-cheaper per bit of modulus.
+The size, `FLINT_BITS - 5`, of the primes in the multimodular and
+$p$-adic algorithms that rely on matrix multiplication:
+`fmpz_mat_mul_multi_mod`, the multimodular and Dixon solvers, the modular
+determinant and the Hermite form of `fmpz_mat`, and the multimodular
+product of `mpn_mod`. They take successive primes above $2^{59}$ on
+64-bit machines, $2^{27}$ on 32-bit machines (the products also use one
+power of 2 as first modulus), or, to find a rank for the Hermite form, a
+random prime of exactly 59 (27) bits; `fmpz_mat_solve_dixon_den` starts
+with a prime above $2^{30}$ and, on 64-bit machines, turns to this size for
+long liftings. The value was chosen when classical multiplication with
+two-word dot products was the fastest method; the SIMD kernels for large
+matrices take moduli up to $2^{52}$ only, and primes of at most 52 bits can
+be cheaper per bit of modulus.
 :::
 
 ## Internal functions {#internal}

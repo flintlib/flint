@@ -83,8 +83,9 @@ much of their work they hand to it.
   to $2^{50}$ or $2^{52}$ are handled by successively more expensive
   vectorised kernels, and moduli above $2^{52}$ by a slower
   multimodular floating-point method or by the classical algorithm. The
-  macro `NMOD_MAT_OPTIMAL_MODULUS_BITS` (`FLINT_BITS - 5`) predates the
-  vectorised kernels and is no longer a good choice for them.
+  primes just above $2^{59}$ that the multimodular algorithms of
+  `fmpz_mat` use on 64-bit machines (`NMOD_MAT_OPTIMAL_MODULUS_BITS`) were
+  chosen before the vectorised kernels existed, and are too large for them.
   Very small moduli $n \le 255$, in particular $n = 2$ and $n = 3$, have
   their own byte- and bit-packed kernels.
 - *Use threads.* After `flint_set_num_threads(t)`, `nmod_mat_mul` and the

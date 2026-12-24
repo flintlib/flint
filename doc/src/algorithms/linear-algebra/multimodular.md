@@ -86,9 +86,13 @@ tree of `fmpz_comb_t`: reducing a $kc$-bit integer modulo $k$ primes of
 $c$ bits by a tree of remainders costs $O(M(kc) \log k)$ word operations
 instead of the $O(k^2)$ of reducing modulo each prime separately, and the
 same holds for reconstruction [@GG2003, §10.3]. Both functions distribute
-the entries over threads. FLINT uses primes of 59 to 63 bits, the size
-for which `nmod_mat` has its fastest kernels
-(`NMOD_MAT_OPTIMAL_MODULUS_BITS` = 59).
+the entries over threads. On 64-bit machines, FLINT uses primes just above
+$2^{59}$ (`NMOD_MAT_OPTIMAL_MODULUS_BITS` = 59) for products (which also
+use one power of 2 as first modulus), linear systems, determinants and
+Hermite forms, and just above $2^{63}$ for characteristic and minimal
+polynomials. The former size was chosen for the two-word dot products of
+the classical multiplication; the kernels of `nmod_mat_mul` for large
+matrices take moduli up to $2^{52}$ only.
 
 ::: definition {#def-bad}
 A prime $p$ is *bad* for a computation if the reduction modulo $p$ of a

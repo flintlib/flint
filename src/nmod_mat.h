@@ -427,11 +427,21 @@ void nmod_mat_similarity(nmod_mat_t M, slong r, ulong d);
 #define NMOD_MAT_SOLVE_TRI_COLS_CUTOFF 64
 
 /*
-   Suggested initial modulus size for multimodular algorithms. This should
-   be chosen so that we get the most number of bits per cycle
-   in matrix multiplication. On x86-64 it appears to be optimal to use
-   moduli giving nlimbs = 2. This should hold both in the classical
-   range and in Strassen blocks.
+   Size of the primes of the multimodular and p-adic algorithms that rely on
+   nmod_mat: in fmpz_mat, the multimodular product, the multimodular and
+   Dixon solvers, the modular determinant and the Hermite form; in mpn_mod,
+   the multimodular product. They take successive primes above
+   2^NMOD_MAT_OPTIMAL_MODULUS_BITS (the products also use one power of 2 as
+   first modulus), or, to find a rank for the Hermite form, a random prime of
+   exactly this number of bits. (fmpz_mat_solve_dixon_den starts with a prime
+   above 2^30, and, on 64-bit machines, turns to this size for long liftings.)
+
+   The value dates from before the SIMD kernels of nmod_mat_mul: with it,
+   dot products of length less than 2^10 fit in two words, which gave the
+   most bits of modulus per cycle in nmod_mat_mul_classical. The kernels for
+   large matrices take moduli up to 2^52 only (on 64-bit machines), and
+   smaller primes can now be faster for these algorithms, although more
+   primes are then needed.
  */
 #define NMOD_MAT_OPTIMAL_MODULUS_BITS (FLINT_BITS-5)
 
