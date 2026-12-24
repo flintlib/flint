@@ -101,6 +101,8 @@ slong gr_generic_ctx_ngens_1(slong * ngens, gr_ctx_t ctx);
 
 gr_ptr gr_generic_ctx_base(gr_ctx_t ctx);
 
+WARN_UNUSED_RESULT int gr_generic_ctx_cardinality_fmpz(fmpz_t res, gr_ctx_t ctx);
+
 void gr_generic_set_shallow(gr_ptr res, gr_srcptr x, const gr_ctx_t ctx);
 
 WARN_UNUSED_RESULT int gr_generic_abs2(gr_ptr res, gr_srcptr x, gr_ctx_t ctx);

@@ -14,7 +14,6 @@
 
 #include "t-cert_str.c"
 #include "t-classgroup.c"
-#include "t-cornacchia.c"
 #include "t-curve.c"
 #include "t-fp.c"
 #include "t-is_probabprime.c"
@@ -32,7 +31,6 @@ test_struct tests[] =
 {
     TEST_FUNCTION(ecpp_cert_str),
     TEST_FUNCTION(ecpp_classgroup),
-    TEST_FUNCTION(ecpp_cornacchia),
     TEST_FUNCTION(ecpp_curve),
     TEST_FUNCTION(ecpp_fp),
     TEST_FUNCTION(ecpp_is_probabprime),

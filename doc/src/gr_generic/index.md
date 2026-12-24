@@ -108,6 +108,14 @@ int gr_generic_ctx_fq_order_prime_field(fmpz_t res, gr_ctx_t ctx)
 For rings $\Z/n\Z$, which are finite fields exactly when $n$ is prime: set the degree to 1, respectively the order to $p$ (obtained with `gr_ctx_fq_prime`), if `gr_ctx_is_field` returns `T_TRUE`, and return `GR_UNABLE` otherwise. Installed by the `nmod`, `fmpz_mod` and `mpn_mod` contexts.
 :::
 
+::: function
+int gr_generic_ctx_cardinality_fmpz(fmpz_t res, gr_ctx_t ctx)
+
+The default of `gr_ctx_cardinality_fmpz`: returns `GR_DOMAIN` if
+`gr_ctx_is_finite` is `T_FALSE`, `GR_UNABLE` if it is `T_UNKNOWN`, and
+otherwise the order of the finite field (`gr_ctx_fq_order`).
+:::
+
 ## Elements and output {#elements}
 
 
