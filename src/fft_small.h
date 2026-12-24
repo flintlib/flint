@@ -560,7 +560,7 @@ typedef struct
     ulong offset;
     sd_fft_ctx_struct * ffts;   /* R->ffts, or direct_fft below */
     crt_data_struct * crts;     /* R->crts */
-    sd_fft_ctx_struct direct_fft[1];
+    sd_fft_ctx_struct * direct_fft;     /* owned, if use_direct_fft is set */
     int use_direct_fft;
 
     /* transform geometry */
@@ -695,6 +695,8 @@ int fft_small_plan_init_mpn_np(fft_small_plan_t P, mpn_ctx_t R,
 int fft_small_plan_init_mpn_cyclic(fft_small_plan_t P, mpn_ctx_t R,
                     ulong * nn, ulong len_bound);
 
+/* A context made for a direct transform modulo a prime is kept in the
+   thread for its next plan modulo this prime; flint_cleanup frees it. */
 void fft_small_plan_clear(fft_small_plan_t P);
 
 /*

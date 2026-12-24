@@ -382,8 +382,9 @@ have_choice:
    Direct computation requires n to be prime and n - 1 to have
    sufficiently high 2-valuation.
    This is usually faster when CRT would need multiple primes, but it pays
-   the setup cost of initializing and clearing a temporary `sd_fft_ctx_t`,
-   which is only significant for very short operands.
+   the setup cost of initializing an `sd_fft_ctx_t`, unless the last such
+   plan was modulo the same n. This cost is only significant for very short
+   operands.
    The nmod_poly product rules call it to know which moduli fft_small
    handles with one prime. */
 int
@@ -425,6 +426,35 @@ _nmod_poly_should_directly_fft(ulong bn, ulong depth, ulong n)
     return 0;
 }
 
+/*
+    The context of the last cleared plan of this thread that transformed
+    directly modulo a prime, kept for the next plan modulo the same prime,
+    which then has no tables to compute. A plan owns its context: it takes
+    this one out of here, or makes one, and fft_small_plan_clear puts it here.
+    So several plans modulo one prime have different contexts, and a plan can
+    be used and cleared by other threads than the one that made it.
+*/
+static FLINT_TLS_PREFIX sd_fft_ctx_struct * last_direct_fft = NULL;
+static FLINT_TLS_PREFIX int last_direct_fft_registered = 0;
+
+static void
+_last_direct_fft_clear(void)
+{
+    if (last_direct_fft != NULL)
+    {
+        sd_fft_ctx_clear(last_direct_fft);
+        flint_free(last_direct_fft);
+        last_direct_fft = NULL;
+    }
+}
+
+static void
+_last_direct_fft_cleanup(void)
+{
+    _last_direct_fft_clear();
+    last_direct_fft_registered = 0;
+}
+
 /* np/offset selection shared by the nmod plans. len_bound * 2^prod_bits
    is guaranteed to fit four primes for prod_bits <= 2*modbits and any
    realistic len_bound, and so is len_bound * n^2 for prod_bits = 0; larger
@@ -455,7 +485,19 @@ static int _fft_small_plan_set_bound_nmod(fft_small_plan_t P,
     if (direct_len != 0 &&
         _nmod_poly_should_directly_fft(direct_len, P->depth, mod.n))
     {
-        sd_fft_ctx_init_prime(P->direct_fft, mod.n);
+        if (last_direct_fft != NULL && last_direct_fft->mod.n == mod.n)
+        {
+            P->direct_fft = last_direct_fft;
+            last_direct_fft = NULL;
+        }
+        else
+        {
+            /* before the allocations, which can then reuse this memory */
+            _last_direct_fft_clear();
+            P->direct_fft = flint_malloc(sizeof(sd_fft_ctx_struct));
+            sd_fft_ctx_init_prime(P->direct_fft, mod.n);
+        }
+
         P->np = 1;
         P->offset = 0;
         P->ffts = P->direct_fft;
@@ -722,5 +764,15 @@ int fft_small_plan_init_mpn_cyclic(fft_small_plan_t P, mpn_ctx_t R,
 void fft_small_plan_clear(fft_small_plan_t P)
 {
     if (P->use_direct_fft)
-        sd_fft_ctx_clear(P->direct_fft);
+    {
+        if (!last_direct_fft_registered)
+        {
+            flint_register_cleanup_function(_last_direct_fft_cleanup);
+            last_direct_fft_registered = 1;
+        }
+
+        _last_direct_fft_clear();
+        last_direct_fft = P->direct_fft;
+        P->use_direct_fft = 0;
+    }
 }

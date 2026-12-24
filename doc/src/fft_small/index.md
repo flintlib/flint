@@ -666,8 +666,10 @@ product length this is the ordinary plan.
 ::: function
 void fft_small_plan_clear(fft_small_plan_t P)
 
-Frees the private transform context of a plan that transforms modulo
-$n$ itself, and does nothing otherwise.
+Releases the private transform context of a plan that transforms modulo
+$n$ itself, and does nothing otherwise. The calling thread keeps this
+context for its next plan modulo $n$, in place of the one it kept before;
+`flint_cleanup` frees it.
 :::
 
 ## Transformed operands {#ops}

@@ -232,10 +232,10 @@ polynomials. There are two shortcuts:
   $n$ gives the result directly.
 - If $n$ is a prime of at least 20 bits that `fft_small` can use, that is
   $2^d \mid n - 1$ for the transform length $2^d$ and $n$ passes the
-  arithmetic check, and the second operand has at least 100
+  arithmetic check, and the longer operand has at least 100
   coefficients, the transform is computed modulo $n$ itself, with
-  twiddle tables computed for the call. This replaces two or three
-  primes by one.
+  twiddle tables kept for the next product modulo $n$. This replaces two
+  or three primes by one.
 
 For very small moduli `nmod_poly` reduces the work further by Kronecker
 substitution [](algorithms/polynomials/kronecker): for $n \le 23$ it
