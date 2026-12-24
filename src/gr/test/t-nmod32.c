@@ -10,6 +10,8 @@
 */
 
 #include "test_helpers.h"
+#include "flint-mparam.h"   /* FLINT_NMOD_MAT_MUL_SIMD_STRASSEN_CUTOFF */
+#include "ulong_extras.h"
 #include "gr.h"
 #include "gr_mat.h"
 
@@ -22,7 +24,8 @@ TEST_FUNCTION_START(gr_nmod32, state)
 
     /* matrix products against the classical code, in particular the
        shapes that the SIMD kernel takes (k and n not small, any number of
-       rows), on windows of larger matrices half of the time */
+       rows; up to 16 rows may go to the product for few rows instead),
+       on windows of larger matrices half of the time, and with aliasing */
     for (i = 0; i < 100 * flint_test_multiplier(); i++)
     {
         gr_mat_t A, B, C, D, PA, PB, PC;
@@ -38,10 +41,20 @@ TEST_FUNCTION_START(gr_nmod32, state)
             n = 1;
         gr_ctx_init_nmod32(ZZn, n);
 
-        m = 1 + n_randint(state, 12);
+        m = 1 + n_randint(state, n_randint(state, 2) ? 12 : 60);
         k = 1 + n_randint(state, n_randint(state, 4) ? 80 : 300);
         nc = 1 + n_randint(state, 80);
+        switch (n_randint(state, 4))
+        {
+            case 0: m = k; break;
+            case 1: nc = k; break;
+            /* C = B with few rows, which must not go to the rows product */
+            case 2: m = k = 5 + n_randint(state, 12); break;
+            default: break;
+        }
         o = win ? 1 + n_randint(state, 3) : 0;
+        if (i % 8 == 0)
+            flint_set_num_threads(n_randint(state, 2) ? 1 : 2);
 
         gr_mat_init(PA, m + o, k + o, ZZn);
         gr_mat_init(PB, k + o, nc + o, ZZn);
@@ -62,6 +75,21 @@ TEST_FUNCTION_START(gr_nmod32, state)
             TEST_FUNCTION_FAIL("mat_mul: n = %wu, m = %wd, k = %wd, nc = %wd, "
                                "windows = %d\n", n, m, k, nc, win);
 
+        if (k == nc)
+        {
+            status |= gr_mat_mul(A, A, B, ZZn);
+            if (status != GR_SUCCESS || gr_mat_equal(A, D, ZZn) != T_TRUE)
+                TEST_FUNCTION_FAIL("mat_mul, C = A: n = %wu, m = %wd, k = %wd, "
+                                   "windows = %d\n", n, m, k, win);
+        }
+        else if (k == m)
+        {
+            status |= gr_mat_mul(B, A, B, ZZn);
+            if (status != GR_SUCCESS || gr_mat_equal(B, D, ZZn) != T_TRUE)
+                TEST_FUNCTION_FAIL("mat_mul, C = B: n = %wu, m = %wd, nc = %wd, "
+                                   "windows = %d\n", n, m, nc, win);
+        }
+
         gr_mat_window_clear(A, ZZn);
         gr_mat_window_clear(B, ZZn);
         gr_mat_window_clear(C, ZZn);
@@ -71,6 +99,47 @@ TEST_FUNCTION_START(gr_nmod32, state)
         gr_mat_clear(D, ZZn);
         gr_ctx_clear(ZZn);
     }
+
+    flint_set_num_threads(1);
+
+#if FLINT_BITS == 64
+    /* Strassen on top of the SIMD kernel (one thread; no smaller dimension
+       gets there), with C = A, checked on a random vector modulo a prime */
+    {
+        gr_mat_t A, B, x, Bx, ABx, Cx;
+        slong d = FLINT_NMOD_MAT_MUL_SIMD_STRASSEN_CUTOFF + n_randint(state, 4);
+        int status = GR_SUCCESS;
+
+        n = n_randprime(state, 24 + n_randint(state, 9), 1);
+        gr_ctx_init_nmod32(ZZn, n);
+
+        gr_mat_init(A, d, d, ZZn);
+        gr_mat_init(B, d, d, ZZn);
+        gr_mat_init(x, d, 1, ZZn);
+        gr_mat_init(Bx, d, 1, ZZn);
+        gr_mat_init(ABx, d, 1, ZZn);
+        gr_mat_init(Cx, d, 1, ZZn);
+        status |= gr_mat_randtest(A, state, ZZn);
+        status |= gr_mat_randtest(B, state, ZZn);
+        status |= gr_mat_randtest(x, state, ZZn);
+
+        status |= gr_mat_mul_classical(Bx, B, x, ZZn);
+        status |= gr_mat_mul_classical(ABx, A, Bx, ZZn);
+        status |= gr_mat_mul(A, A, B, ZZn);
+        status |= gr_mat_mul_classical(Cx, A, x, ZZn);
+
+        if (status != GR_SUCCESS || gr_mat_equal(Cx, ABx, ZZn) != T_TRUE)
+            TEST_FUNCTION_FAIL("mat_mul, C = A: n = %wu, d = %wd\n", n, d);
+
+        gr_mat_clear(A, ZZn);
+        gr_mat_clear(B, ZZn);
+        gr_mat_clear(x, ZZn);
+        gr_mat_clear(Bx, ZZn);
+        gr_mat_clear(ABx, ZZn);
+        gr_mat_clear(Cx, ZZn);
+        gr_ctx_clear(ZZn);
+    }
+#endif
 
     for (i = 0; i < 100; i++)
     {
