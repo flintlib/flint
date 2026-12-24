@@ -552,14 +552,18 @@ Please report at <https://github.com/flintlib/flint/issues/>])
     have_avx512="no"
     have_avx2="yes"
 
+    # When several -march flags are given, the first one that the compiler
+    # accepts is used: the others are for compilers that do not know the CPU.
     case $host_cpu in
       zen) gcc_cflags_arch="-march=znver1"; param_path="x86_64/zen3";;
       zen2) gcc_cflags_arch="-march=znver2"; param_path="x86_64/zen3";;
       zen3) gcc_cflags_arch="-march=znver3"; param_path="x86_64/zen3";;
-      zen4) gcc_cflags_arch="-march=znver4"; param_path="x86_64/zen4"
-            have_avx512="yes";;
+      zen4)
+        gcc_cflags_arch="-march=znver4 -march=znver3"; param_path="x86_64/zen4"
+        have_avx512="yes";;
       zen5)
-        gcc_cflags_arch="-march=znver5 -march=znver4"; param_path="x86_64/zen4"
+        gcc_cflags_arch="-march=znver5 -march=znver4 -march=znver3"
+        param_path="x86_64/zen4"
         have_avx512="yes";;
       broadwell)
         gcc_cflags_arch="-march=broadwell"; param_path="x86_64/broadwell" ;;
@@ -1035,7 +1039,8 @@ then
             then
                 AX_CHECK_COMPILE_FLAG([$flag],
                                       [save_CFLAGS="$flag $save_CFLAGS"
-                                       found_single="yes"],
+                                       found_single="yes"
+                                       accepted_arch="$flag"],
                                       [unset flint_cv_have_fft_small_x86_i
                                        unset flint_cv_have_fft_small_arm_i])
             else
@@ -1043,6 +1048,10 @@ then
             fi
         done
     done
+    # The thresholds of the zen4 file were chosen with AVX-512: without it, take
+    # those of Zen 3.
+    if test "$param_path:$accepted_arch" = "x86_64/zen4:-march=znver3";
+    then param_path="x86_64/zen3"; fi
     if test "$enable_fast_build" = no;
     then AX_CHECK_COMPILE_FLAG([-funroll-loops],[unroll_loops="yes"]) fi
     if test "$unroll_loops" = "yes";
