@@ -259,11 +259,11 @@ next:
     split (ordinary, trace of either sign, reached through a random twist)
     and primes that are inert (supersingular).
 */
-static const slong cm_test_j[] = {
-    WORD(0), WORD(1728), WORD(-3375), WORD(8000), WORD(-32768),
-    WORD(54000), WORD(287496), WORD(-884736), WORD(-12288000),
-    WORD(16581375), WORD(-884736000), WORD(-147197952000),
-    WORD(-262537412640768000)
+static const char * const cm_test_j[] = {
+    "0", "1728", "-3375", "8000", "-32768",
+    "54000", "287496", "-884736", "-12288000",
+    "16581375", "-884736000", "-147197952000",
+    "-262537412640768000"
 };
 
 static void
@@ -271,7 +271,7 @@ check_cm_discriminants(flint_rand_t state)
 {
     slong idx, iter;
 
-    for (idx = 0; idx < (slong) (sizeof(cm_test_j) / sizeof(slong)); idx++)
+    for (idx = 0; idx < (slong) (sizeof(cm_test_j) / sizeof(cm_test_j[0])); idx++)
     {
         for (iter = 0; iter < 8 * flint_test_multiplier(); iter++)
         {
@@ -291,7 +291,8 @@ check_cm_discriminants(flint_rand_t state)
 
             {
                 fmpz_t fj, fp;
-                fmpz_init_set_si(fj, cm_test_j[idx]);
+                fmpz_init(fj);
+                fmpz_set_str(fj, cm_test_j[idx], 10);
                 fmpz_init_set_ui(fp, pp);
                 fmpz_mod(fj, fj, fp);
                 jm = fmpz_get_ui(fj);

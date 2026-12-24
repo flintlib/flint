@@ -69,7 +69,7 @@ typedef struct
 {
     const char * name;
     slong D;            /* the CM discriminant; 0 for the generic family */
-    slong j;            /* j_D, when the class number is one */
+    const char * j;     /* j_D, when the class number is one; decimal, as it need not fit a word */
     int split;          /* 1: p splits (ordinary), 0: inert (supersingular) */
     int h;              /* class number: 0 generic, 1 tabulated, 2 quadratic H_D */
     int full;           /* time every algorithm, not only the CM one */
@@ -77,30 +77,30 @@ typedef struct
 family_t;
 
 static const family_t fams[] = {
-    { "generic",   0, WORD(0),                        1, 0, 1 },
+    { "generic",   0, "0",                        1, 0, 1 },
 
-    { "CM -3",    -3, WORD(0),                        1, 1, 1 },
-    { "CM -4",    -4, WORD(1728),                     1, 1, 1 },
-    { "CM -7",    -7, WORD(-3375),                    1, 1, 1 },
-    { "CM -8",    -8, WORD(8000),                     1, 1, 0 },
-    { "CM -11",  -11, WORD(-32768),                   1, 1, 0 },
-    { "CM -12",  -12, WORD(54000),                    1, 1, 0 },
-    { "CM -16",  -16, WORD(287496),                   1, 1, 0 },
-    { "CM -19",  -19, WORD(-884736),                  1, 1, 0 },
-    { "CM -27",  -27, WORD(-12288000),                1, 1, 0 },
-    { "CM -28",  -28, WORD(16581375),                 1, 1, 0 },
-    { "CM -43",  -43, WORD(-884736000),               1, 1, 0 },
-    { "CM -67",  -67, WORD(-147197952000),            1, 1, 0 },
-    { "CM -163",-163, WORD(-262537412640768000),      1, 1, 0 },
+    { "CM -3",    -3, "0",                        1, 1, 1 },
+    { "CM -4",    -4, "1728",                     1, 1, 1 },
+    { "CM -7",    -7, "-3375",                    1, 1, 1 },
+    { "CM -8",    -8, "8000",                     1, 1, 0 },
+    { "CM -11",  -11, "-32768",                   1, 1, 0 },
+    { "CM -12",  -12, "54000",                    1, 1, 0 },
+    { "CM -16",  -16, "287496",                   1, 1, 0 },
+    { "CM -19",  -19, "-884736",                  1, 1, 0 },
+    { "CM -27",  -27, "-12288000",                1, 1, 0 },
+    { "CM -28",  -28, "16581375",                 1, 1, 0 },
+    { "CM -43",  -43, "-884736000",               1, 1, 0 },
+    { "CM -67",  -67, "-147197952000",            1, 1, 0 },
+    { "CM -163",-163, "-262537412640768000",      1, 1, 0 },
 
-    { "CM -15*", -15, WORD(0),                        1, 2, 0 },
+    { "CM -15*", -15, "0",                        1, 2, 0 },
 
-    { "ss -3",    -3, WORD(0),                        0, 1, 1 },
-    { "ss -4",    -4, WORD(1728),                     0, 1, 1 },
-    { "ss -7",    -7, WORD(-3375),                    0, 1, 0 },
-    { "ss -8",    -8, WORD(8000),                     0, 1, 0 },
-    { "ss -11",  -11, WORD(-32768),                   0, 1, 0 },
-    { "ss -163",-163, WORD(-262537412640768000),      0, 1, 0 },
+    { "ss -3",    -3, "0",                        0, 1, 1 },
+    { "ss -4",    -4, "1728",                     0, 1, 1 },
+    { "ss -7",    -7, "-3375",                    0, 1, 0 },
+    { "ss -8",    -8, "8000",                     0, 1, 0 },
+    { "ss -11",  -11, "-32768",                   0, 1, 0 },
+    { "ss -163",-163, "-262537412640768000",      0, 1, 0 },
 };
 
 #define FAM_NUM ((slong) (sizeof(fams) / sizeof(family_t)))
@@ -201,7 +201,7 @@ family_j(fmpz_t j, const fmpz_t p, const family_t * F)
         return ok;
     }
 
-    fmpz_set_si(j, F->j);
+    fmpz_set_str(j, F->j, 10);
     fmpz_mod(j, j, p);
     return 1;
 }

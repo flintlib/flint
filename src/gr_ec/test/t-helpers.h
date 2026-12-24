@@ -61,7 +61,10 @@ gr_ec_test_ring(gr_ctx_t ctx, flint_rand_t state)
         case 5:
         case 6:
             fmpz_init(p);
-            fmpz_set_ui(p, n_randprime(state, 4 + n_randint(state, 40), 1));
+            /* n_randprime has to fit a word: 4 to 43 bits on a 64-bit
+               machine, 4 to 31 on a 32-bit one */
+            fmpz_set_ui(p, n_randprime(state,
+                        4 + n_randint(state, FLINT_MIN(40, FLINT_BITS - 4)), 1));
             gr_ctx_init_fmpz_mod(ctx, p);
             fmpz_clear(p);
 
