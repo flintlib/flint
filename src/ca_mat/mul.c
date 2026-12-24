@@ -121,7 +121,7 @@ ca_mat_mul(ca_mat_t C, const ca_mat_t A, const ca_mat_t B, ca_ctx_t ctx)
         ca_mat_t T;
         ca_mat_init(T, ar, bc, ctx);
         ca_mat_mul(T, A, B, ctx);
-        ca_mat_swap(T, C, ctx);
+        ca_mat_set(C, T, ctx);
         ca_mat_clear(T, ctx);
         return;
     }
