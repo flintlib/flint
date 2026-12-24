@@ -53,7 +53,7 @@ TEST_FUNCTION_START(fft_small_op_nmod, state)
         ulong atrunc = n_round_up(an, BLK_SZ);
         ulong btrunc = n_round_up(bn, BLK_SZ);
         ulong extra_bits = n_randint(state, 300);
-        ulong modbits = 2 + n_randint(state, 49);
+        ulong modbits = 2 + n_randint(state, 63);
         ulong prod_bits;
         ulong i, k;
         int use_sqr, use_sub, use_add;
@@ -220,6 +220,61 @@ TEST_FUNCTION_START(fft_small_op_nmod, state)
         flint_free(ref);
         flint_free(t);
         flint_free(ta);
+    }
+
+    /* (A_0 + A_1) B with all coefficients n - 1: len_bound counts one
+       product per term, and prod_bits has one bit more for the sum. The
+       coefficients can then have three words while len_bound * n^2 has two */
+    for (slong iter = 0; iter < 100 * flint_test_multiplier(); iter++)
+    {
+        nmod_t mod;
+        ulong modbits = (n_randint(state, 4) == 0) ? 2 + n_randint(state, 63)
+                                                   : 58 + n_randint(state, 7);
+        ulong an = 1 + n_randint(state, 300);
+        ulong zn = 2*an - 1;
+        ulong atrunc, i;
+        fft_small_plan_t P;
+        fft_small_op_t A, B, Z, T;
+        ulong *a, *z;
+
+        nmod_init(&mod, n_randbits(state, modbits));
+
+        if (!fft_small_plan_init_nmod(P, R, 0, zn, zn, n_round_up(an, BLK_SZ),
+                                      an, 2*modbits + 1, mod, 0))
+            TEST_FUNCTION_FAIL("plan refused: n = %wu, an = %wu\n", mod.n, an);
+
+        atrunc = _fft_small_op_trunc(an, P);
+        a = FLINT_ARRAY_ALLOC(an, ulong);
+        z = FLINT_ARRAY_ALLOC(zn, ulong);
+        for (i = 0; i < an; i++)
+            a[i] = mod.n - 1;
+
+        fft_small_op_init(A, P);
+        fft_small_op_init(B, P);
+        fft_small_op_init(Z, P);
+        fft_small_op_init(T, P);
+
+        fft_small_fft_nmod(A, a, an, atrunc, mod, P);
+        fft_small_fft_nmod(T, a, an, atrunc, mod, P);
+        fft_small_op_add(A, A, T, P);
+        fft_small_fft_nmod(B, a, an, atrunc, mod, P);
+        fft_small_op_mul(Z, A, B, P);
+        fft_small_ifft(Z, P);
+        fft_small_export_nmod(z, Z, mod, P);
+
+        /* (n - 1)^2 = 1 modulo n */
+        for (i = 0; i < zn; i++)
+            if (z[i] != nmod_set_ui(2*n_min(i + 1, zn - i), mod))
+                TEST_FUNCTION_FAIL("sum of operands: n = %wu, an = %wu, np = %wu, "
+                                   "i = %wu, got %wu\n", mod.n, an, P->np, i, z[i]);
+
+        fft_small_op_clear(A);
+        fft_small_op_clear(B);
+        fft_small_op_clear(Z);
+        fft_small_op_clear(T);
+        fft_small_plan_clear(P);
+        flint_free(a);
+        flint_free(z);
     }
 
     /* the transposed product, as documented with fft_small_ifft_tr_nmod:

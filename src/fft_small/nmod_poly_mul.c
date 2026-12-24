@@ -752,10 +752,16 @@ static void _op_export_worker_func(void* varg)
 {
     _op_export_worker_struct* W = (_op_export_worker_struct*) varg;
     const fft_small_plan_struct* P = W->P;
+    ulong c = P->bound_c, e = P->bound_e, k = 2 * NMOD_BITS(W->mod);
+
+    /* the reductions modulo n are chosen for a sum of c products of at most
+       n^2, and 2^e <= 2^(e - k + 2) n^2 */
+    if (e > k)
+        c = (e - k + 2 < (ulong) flint_clz(c)) ? c << (e - k + 2) : UWORD_MAX;
 
     W->crt_fn((void*) W->z, P->zl, W->start_zi, W->stop_zi,
               P->ffts + P->offset, W->X->data, P->stride,
-              P->crts + P->offset, P->bound_c, NULL, &W->mod);
+              P->crts + P->offset, c, NULL, &W->mod);
 }
 
 void fft_small_export_nmod_range(ulong* z, const fft_small_op_t X,
