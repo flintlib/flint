@@ -96,5 +96,45 @@ TEST_FUNCTION_START(fmpz_poly_mat_pow_trunc, state)
         fmpz_poly_mat_clear(B);
     }
 
+    /* Check with B a window of a larger matrix */
+    for (i = 0; i < 100 * flint_test_multiplier(); i++)
+    {
+        fmpz_poly_mat_t A, B, C, D, W;
+        slong m, exp, r, c, len;
+
+        m = n_randint(state, 6);
+        exp = n_randint(state, 10);
+        len = n_randint(state, 10);
+        r = n_randint(state, 3);
+        c = n_randint(state, 3);
+
+        fmpz_poly_mat_init(A, m, m);
+        fmpz_poly_mat_init(B, m, m);
+        fmpz_poly_mat_init(C, m + 3, m + 3);
+        fmpz_poly_mat_init(D, m + 3, m + 3);
+
+        fmpz_poly_mat_randtest(A, state, 1 + n_randint(state, 6), 1 + n_randint(state, 50));
+        fmpz_poly_mat_randtest(C, state, 1 + n_randint(state, 6), 1 + n_randint(state, 50));
+        fmpz_poly_mat_set(D, C);
+
+        /* D: C with the window replaced by the power, entry by entry */
+        fmpz_poly_mat_pow_trunc(B, A, exp, len);
+        for (slong j = 0; j < m; j++)
+            for (slong k = 0; k < m; k++)
+                fmpz_poly_set(fmpz_poly_mat_entry(D, r + j, c + k), fmpz_poly_mat_entry(B, j, k));
+
+        fmpz_poly_mat_window_init(W, C, r, c, r + m, c + m);
+        fmpz_poly_mat_pow_trunc(W, A, exp, len);
+        fmpz_poly_mat_window_clear(W);
+
+        if (!fmpz_poly_mat_equal(C, D))
+            TEST_FUNCTION_FAIL("window: m = %wd, exp = %wd\n", m, exp);
+
+        fmpz_poly_mat_clear(A);
+        fmpz_poly_mat_clear(B);
+        fmpz_poly_mat_clear(C);
+        fmpz_poly_mat_clear(D);
+    }
+
     TEST_FUNCTION_END(state);
 }
