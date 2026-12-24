@@ -3341,9 +3341,9 @@ u8_mul_recursive(uint8_t * C, slong Cstride,
         (void) b2r; (void) b1c;
         slong c1r = anr, c2r = m - anr, c1c = bnc, c2c = n - bnc;
 
-        u8_add(X1, x1w, A22, Astride, A12, Astride, a2r, a2c, a1r, a1c,
+        u8_add(X1, x1w, A22, Astride, A12, Astride, a2r, a2c, a1r, a2c,
                anr, anc, nn);
-        u8_add(X2, bnc, B22, Bstride, B12, Bstride, b2r, b2c, b1r, b1c,
+        u8_add(X2, bnc, B22, Bstride, B12, Bstride, b2r, b2c, b1r, b2c,
                bnr, bnc, nn);
         u8_mul_recursive(C21, Cstride, X1, x1w, X2, bnc, c2r, anc, c1c,
                          nn, cutoff, child);
@@ -3355,9 +3355,9 @@ u8_mul_recursive(uint8_t * C, slong Cstride,
         u8_mul_recursive(C22, Cstride, X1, x1w, X2, bnc, c2r, anc, c2c,
                          nn, cutoff, child);
 
-        u8_add(X1, x1w, X1, x1w, A12, Astride, anr, anc, a1r, a1c,
+        u8_add(X1, x1w, X1, x1w, A12, Astride, anr, anc, a1r, a2c,
                anr, anc, nn);
-        u8_add(X2, bnc, X2, bnc, B12, Bstride, bnr, bnc, b1r, b1c,
+        u8_add(X2, bnc, X2, bnc, B12, Bstride, bnr, bnc, b1r, b2c,
                bnr, bnc, nn);
         u8_mul_recursive(C11, Cstride, X1, x1w, X2, bnc, c1r, anc, c1c,
                          nn, cutoff, child);
