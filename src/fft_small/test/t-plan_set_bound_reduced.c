@@ -263,6 +263,22 @@ TEST_FUNCTION_START(_fft_small_plan_set_bound_reduced, state)
         }
     }
 
+    /* entries equal to n where the largest coefficient, len n^2, is just above
+       2^128 or n 2^64, but len (n - 1)^2 is not: the conversions out choose
+       their reduction modulo n by comparing it with these */
+    for (i = 0; i < 100 * flint_test_multiplier(); i++)
+    {
+        ulong len = 5 + n_randint(state, 2000);
+
+        fmpz_one(q);
+        fmpz_mul_2exp(q, q, 128);
+        fmpz_cdiv_q_ui(q, q, len);
+        fmpz_sub_ui(q, q, 1);
+        fmpz_sqrt(q, q);
+        check_plan_product(len, len, fmpz_get_ui(q) + 1, 1, R);
+        check_plan_product(len, len, UWORD_MAX / len + 1, 1, R);
+    }
+
     fmpz_clear(q);
     for (k = 0; k <= 4; k++)
         fmpz_clear(prods + k);

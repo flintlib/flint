@@ -342,7 +342,8 @@ static void _crt_2(
        should have <= 63 bits. */
     FLINT_ASSERT(mod.n < (UWORD(1) << (FLINT_BITS - 1)));
 
-    /* The output coefficients are bounded by min(an,bn) * (n-1)^2. If
+    /* The output coefficients are bounded by min(an,bn) * n^2 (n rather
+       than n - 1, as in the choice of the primes, for entries equal to n). If
        the high words are smaller than n (i.e. already reduced mod n), we
        can use NMOD_RED2 (or NMOD_RED2_NONFULLWORD), otherwise NMOD2_RED2.
        We could do something faster than NMOD2_RED2, but in practice the bound
@@ -352,7 +353,7 @@ static void _crt_2(
 
     {
         ulong hi, lo;
-        umul_ppmm(hi, lo, mod.n - 1, mod.n - 1);
+        umul_ppmm(hi, lo, mod.n, mod.n);
         mullo_2x1(&hi, &lo, hi, lo, min_an_bn);
         if (hi < mod.n)
             high_reduced = 1;
@@ -452,8 +453,8 @@ static void _crt_3(
     /* Modulus has MSB set. */
     int mod_fullword = (mod.norm == 0);
 
-    /* Bound coefficients before modular reduction. */
-    umul_ppmm(hi, lo, mod.n - 1, mod.n - 1);
+    /* Bound coefficients before modular reduction, by min_an_bn * n^2. */
+    umul_ppmm(hi, lo, mod.n, mod.n);
     FLINT_MPN_MUL_2X1(u2, u1, u0, hi, lo, min_an_bn);
     (void) u0;
     two_limbs = (u2 == 0);
@@ -477,8 +478,8 @@ static void _crt_3(
            2^64 mod n, alpha2 = 2^128 mod n, and (qhi, qlo) for n < 2^63 */
         n_ll_barrett_precomp_preinv(&qhi, &qlo, &alpha1, &alpha2, mod.n, mod.ninv);
 
-        /* the coefficients are at most (n - 1)^2 min_an_bn, with top word
-           at most u2 */
+        /* the coefficients are at most n^2 min_an_bn, with top word at
+           most u2 */
         if (mod_fullword)
             fold_nosub = _nmod_red3_fold_can_skip_sub(u2, alpha1, alpha2, mod);
     }
