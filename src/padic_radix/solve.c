@@ -271,7 +271,7 @@ padic_radix_mat_nonsingular_solve(gr_mat_t X, const gr_mat_t A, const gr_mat_t B
     else
         status = _solve_gauss_jordan_levels(Y, A, B, ctx);
     if (status == GR_SUCCESS)
-        gr_mat_swap(X, Y, ctx);     /* (X may alias A or B) */
+        status = gr_mat_swap_entrywise(X, Y, ctx);     /* (X may alias A or B) */
     gr_mat_clear(Y, ctx);
     return status;
 }
