@@ -23,7 +23,7 @@ TEST_GR_FUNCTION_START(gr_mat_permute_rows, state, count_success, count_domain, 
     {
         slong m, n, i, j;
         gr_ctx_t ctx;
-        gr_mat_t mat, mat2, mat3;
+        gr_mat_t mat, mat2_big, mat2, mat3;
         slong *perm_act, *perm_act_inv, *perm, *perm_store, *perm_store_copy;
 
         slong status = GR_SUCCESS;
@@ -43,7 +43,10 @@ TEST_GR_FUNCTION_START(gr_mat_permute_rows, state, count_success, count_domain, 
         perm = _perm_init(m); /* copy of perm_store for testing purpose */
         _perm_set(perm, perm_store, m);
 
-        status |= gr_mat_init_set(mat2, mat, ctx);
+        /* mat2 is a window of a matrix with more columns */
+        gr_mat_init(mat2_big, m, n + n_randint(state, 100), ctx);
+        gr_mat_window_init(mat2, mat2_big, 0, 0, m, n, ctx);
+        status |= gr_mat_set(mat2, mat, ctx);
         status |= gr_mat_permute_rows(mat2, perm_store, perm_act, ctx);
 
         for (i = 0; i < m; i++)
@@ -107,7 +110,7 @@ TEST_GR_FUNCTION_START(gr_mat_permute_rows, state, count_success, count_domain, 
             flint_abort();
         }
 
-        if (gr_mat_equal(mat, mat2, ctx) == T_FALSE)
+        if (gr_mat_equal(mat, mat3, ctx) == T_FALSE)
         {
             flint_printf("FAIL (6):\n");
             flint_printf("matrix not correctly row-permuted back by inverse of perm_act\n");
@@ -137,7 +140,8 @@ TEST_GR_FUNCTION_START(gr_mat_permute_rows, state, count_success, count_domain, 
         count_unable += ((status & GR_UNABLE) != 0);
 
         gr_mat_clear(mat, ctx);
-        gr_mat_clear(mat2, ctx);
+        gr_mat_window_clear(mat2, ctx);
+        gr_mat_clear(mat2_big, ctx);
         gr_mat_clear(mat3, ctx);
         gr_ctx_clear(ctx);
         _perm_clear(perm_act);
