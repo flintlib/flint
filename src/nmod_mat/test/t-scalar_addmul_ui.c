@@ -38,7 +38,7 @@ TEST_FUNCTION_START(nmod_mat_scalar_addmul_ui, state)
 
     for (rep = 0; rep < 1000 * flint_test_multiplier(); rep++)
     {
-        nmod_mat_t A, B, D, A0, B0, big, W;
+        nmod_mat_t A, B, D, A0, B0, big, W, W2;
         slong r0, c0;
         int alias;
 
@@ -105,6 +105,14 @@ TEST_FUNCTION_START(nmod_mat_scalar_addmul_ui, state)
         nmod_mat_scalar_addmul_ui(W, W, B0, x);
         if (!_scalar_addmul_check(W, D, B0, x))
             TEST_FUNCTION_FAIL("window, aliasing C = A: x = %wu\n", x);
+
+        /* C and B two windows on the same entries */
+        nmod_mat_window_init(W2, big, r0, c0, r0 + m, c0 + n);
+        nmod_mat_set(W, B0);
+        nmod_mat_scalar_addmul_ui(W2, A0, W, x);
+        if (!_scalar_addmul_check(W2, A0, B0, x))
+            TEST_FUNCTION_FAIL("two windows, aliasing C = B: x = %wu\n", x);
+        nmod_mat_window_clear(W2);
         nmod_mat_window_clear(W);
 
         nmod_mat_clear(A);
