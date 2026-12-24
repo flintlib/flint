@@ -83,6 +83,8 @@ check_one(nmod_mat_t A, nmod_mat_t B, flint_rand_t state,
     Bu = same ? Au : Au + m * As;
     Cu = Bu + k * Bs;
 
+    /* the slack between rows is not part of the operands */
+    memset(Au, 0xff, m * As + (same ? 0 : k * Bs));
     u8_image(Au, A, As);
     if (!same)
         u8_image(Bu, B, Bs);
@@ -249,6 +251,16 @@ TEST_FUNCTION_START(nmod_mat_mul_u8, state)
     }
         nmod_mat_gf2_strassen_cutoff = save2;
         nmod_mat_gf3_strassen_cutoff = save3;
+    }
+
+    /* byte kernel with one and two Strassen levels, ragged sizes */
+    for (i = 0; i < 3 * flint_test_multiplier(); i++)
+    {
+        check_dims(512 + n_randint(state, 20), 512 + n_randint(state, 20),
+                   512 + n_randint(state, 20), 4 + n_randint(state, 13),
+                   state, "byte strassen");
+        check_square(512 + n_randint(state, 20), 4 + n_randint(state, 13),
+                     state, "byte strassen square");
     }
 
     /* threaded packed driver: the grid wants a 2048 side, k stays
