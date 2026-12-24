@@ -1093,7 +1093,10 @@ fi
 # instance _nmod_vec_nored_scalar_addmul_halflimb in nmod_vec.h) must follow
 # the instruction sets FLINT is compiled with, not the compiler flags of the
 # code that includes the header: record them in flint-config.h. This reuses
-# the check for fft_small, which tests __AVX2__ with the final CFLAGS.
+# the check for fft_small: its answer is yes, without a test, when the user
+# gives no CFLAGS, have_avx2 is set above for this CPU and the compiler
+# accepts the first -march flag of its list; otherwise it tests __AVX2__ with
+# the final CFLAGS.
 if test "$flint_cv_have_fft_small_x86_i" = "yes";
 then
     AC_DEFINE(FLINT_HAVE_AVX2,1,[Define if FLINT is compiled with AVX2])
