@@ -92,7 +92,7 @@ static ulong
 qsieve_A_rand(qs_t qs_inf, ulong n)
 {
     /* xorshift64 */
-    ulong x = qs_inf->A_rand;
+    uint64_t x = qs_inf->A_rand;
 
     x ^= x << 13;
     x ^= x >> 7;

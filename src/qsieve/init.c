@@ -67,7 +67,7 @@ void qsieve_init_with_tune(qs_t qs_inf, const fmpz_t n, ulong ks_primes,
     qs_inf->A_used = NULL;
     qs_inf->A_used_num = 0;
     qs_inf->A_used_alloc = 0;
-    qs_inf->A_rand = UWORD(0x9e3779b97f4a7c15);
+    qs_inf->A_rand = UINT64_C(0x9e3779b97f4a7c15);
     qs_inf->A_window = 0;
     qs_inf->use_buckets = 0;
     qs_inf->num_slices = 0;
