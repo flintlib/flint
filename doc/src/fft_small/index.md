@@ -579,13 +579,14 @@ itself; pass 0 to disable this.
 :::
 
 ::: function
-int fft_small_plan_init_nmod_cyclic(fft_small_plan_t P, mpn_ctx_t R, ulong depth, ulong zh, ulong len_bound, ulong prod_bits, nmod_t mod)
+int fft_small_plan_init_nmod_cyclic(fft_small_plan_t P, mpn_ctx_t R, ulong depth, ulong zh, ulong len_bound, ulong prod_bits, nmod_t mod, ulong direct_len)
 
 Initialises `P` for cyclic convolutions modulo $x^N - 1$, $N = 2^d$
 with $d$ = `depth` $\ge 4$, writing the coefficients $[0, z_h)$, where
-$z_h \le N$. `len_bound` and `prod_bits` are as for
-`fft_small_plan_init_nmod`; a full cyclic product accumulates up to $N$
-products. Returns 0 if more than eight primes would be needed.
+$z_h \le N$. `len_bound`, `prod_bits` and `direct_len` are as for
+`fft_small_plan_init_nmod`, of which this is the case $z_l = 0$,
+$z_n = N$; a full cyclic product accumulates up to $N$ products. Returns 0
+if more than eight primes would be needed.
 :::
 
 ::: function

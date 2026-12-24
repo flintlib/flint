@@ -1123,10 +1123,11 @@ static void _nmod_poly_mul_mod_xpnm1(
     FLINT_ASSERT(bn > 0);
     FLINT_ASSERT(ztrunc <= N);
 
-    /* a cyclic convolution accumulates up to N products onto one output
-       coefficient */
-    success = fft_small_plan_init_nmod_cyclic(P, R, depth, ztrunc, N,
-                                              0, mod);
+    /* once the operands are folded to length at most N, at most
+       min(an, bn, N) products accumulate onto one output coefficient */
+    success = fft_small_plan_init_nmod_cyclic(P, R, depth, ztrunc,
+                                              n_min(n_min(an, bn), N),
+                                              0, mod, n_max(an, bn));
     FLINT_ASSERT(success);
     (void) success;
 
@@ -1512,22 +1513,18 @@ void _nmod_poly_divrem_precomp_init(
     _nmod_poly_inv_series(B, t, bn, Bn, mod);
     _nmod_poly_reverse(B, B, Bn, Bn);
 
-
-    /* TODO: both precomputations keep the bound 2^depth on the number of
-       accumulated products and do not allow the direct transform modulo a
-       prime (direct_len = 0), as before _mul_precomp_init had these
-       parameters. Passing a nonzero direct_len (and a tighter bound where
-       the operand lengths allow) would let a prime modulus that fft_small
-       transforms directly use a single prime instead of two or three;
-       to be measured. */
+    /* the other operand of both products has length qn <= Bn (the top
+       coefficients of the dividend, then the quotient), folded to length
+       at most N in the second one: at most Bn and min(Bn, N) products
+       accumulate onto one output coefficient */
     ulong lgQ = n_max(LG_BLK_SZ, n_clog2(2*Bn-1));
     int success = _mul_precomp_init(M->quo_maker, B, Bn, Bn, lgQ,
-                                     n_pow2(lgQ), 0, mod, R);
+                                     Bn, Bn, mod, R);
 
     ulong lgN = n_max(LG_BLK_SZ, n_clog2(bn-1));
     ulong N = n_pow2(lgN);
     success = success && _mul_precomp_init(M->rem_maker, b, bn, N, lgN,
-                                           N, 0, mod, R);
+                                           n_min(Bn, N), bn, mod, R);
     FLINT_ASSERT(success);
     (void) success;
 

@@ -819,7 +819,7 @@ _tpoly_ctx_init(gr_ctx_t ctx, gr_ctx_t base, slong N, slong terms_bound,
 
     if (cyclic)
         ok = fft_small_plan_init_nmod_cyclic(T->P, get_default_mpn_ctx(),
-            n_clog2(N), N, 2 * (ulong) terms_bound, 0, mod);
+            n_clog2(N), N, 2 * (ulong) terms_bound, 0, mod, N);
     else
         ok = fft_small_plan_init_nmod(T->P, get_default_mpn_ctx(),
             0, N, N, _fft_small_len_trunc(N), 2 * (ulong) terms_bound,

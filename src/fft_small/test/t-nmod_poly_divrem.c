@@ -11,6 +11,7 @@
 */
 
 #include "test_helpers.h"
+#include "fmpz.h"
 #include "nmod.h"
 #include "nmod_vec.h"
 #include "nmod_poly.h"
@@ -28,6 +29,11 @@ TEST_FUNCTION_START(_nmod_poly_divrem_mpn_ctx, state)
         ulong * a, * b, * q1, * q2, * q3, * r1, * r2, * r3;
         ulong an, bn, qn, i, reps;
         nmod_poly_divrem_precomp_struct M[1];
+        /* two primes transformed directly (n - 1 divisible by 2^23 and by
+           2^25), the first prime of the context, and a prime with n - 1 not
+           divisible by 4 */
+        const ulong primes[4] = { UWORD(998244353), UWORD(1125898195566593),
+                                  UWORD(1108307720798209), UWORD(1000000007) };
 
         for (reps = 0; reps < 1000 * flint_test_multiplier(); reps++)
         {
@@ -41,6 +47,20 @@ TEST_FUNCTION_START(_nmod_poly_divrem_mpn_ctx, state)
 
             bn = 2 + n_randint(state, 5000);
             qn = 1 + n_randint(state, 5000);
+
+            /* lengths around the shortest direct transforms (100) and the
+               powers of two, where the transform length changes */
+            if (n_randint(state, 4) == 0)
+            {
+                nmod_init(&mod, primes[n_randint(state, 4)]);
+                bn = (n_randint(state, 4) == 0) ? 100
+                                : UWORD(1) << n_randint(state, 12);
+                bn = n_max(2, bn + 3 - n_min(bn, n_randint(state, 6)));
+                qn = (n_randint(state, 4) == 0) ? 100
+                                : UWORD(1) << n_randint(state, 12);
+                qn = n_max(1, qn + 3 - n_min(qn, n_randint(state, 6)));
+            }
+
             an = bn + qn - 1;
 
             a = FLINT_ARRAY_ALLOC(an, ulong);
@@ -60,6 +80,20 @@ TEST_FUNCTION_START(_nmod_poly_divrem_mpn_ctx, state)
 
             while (n_gcd(b[bn-1], mod.n) != 1)
                 b[bn-1] = n_randint(state, mod.n);
+
+            /* the largest coefficients in the product of the quotient and
+               the divisor */
+            if (n_randint(state, 4) == 0)
+            {
+                for (i = 0; i < bn; i++)
+                    b[i] = mod.n - 1;
+                for (i = 0; i < qn; i++)
+                    q1[i] = mod.n - 1;
+                if (bn >= qn)
+                    _nmod_poly_mul(a, b, bn, q1, qn, mod);
+                else
+                    _nmod_poly_mul(a, q1, qn, b, bn, mod);
+            }
 
             _nmod_poly_divrem(q1, r1, a, an, b, bn, mod);
 
@@ -122,6 +156,63 @@ TEST_FUNCTION_START(_nmod_poly_divrem_mpn_ctx, state)
             flint_free(r2);
             flint_free(r3);
         }
+    }
+
+    /* The largest coefficients in the product giving the quotient in the
+       stored division: the inverse of rev(b) = x - 1 has all its coefficients
+       n - 1, and so has a. One or two primes are just enough for the
+       coefficients qn (n - 1)^2, or just not. */
+    for (slong iter = 0; iter < 50 * flint_test_multiplier(); iter++)
+    {
+        nmod_poly_divrem_precomp_struct M[1];
+        ulong * a, * b, * q1, * q2, * r1, * r2;
+        ulong qn = 1 + n_randint(state, 1000);
+        ulong bn = 2 + n_randint(state, 400);
+        ulong an = bn + qn - 1;
+        ulong n, i;
+        fmpz_t t;
+
+        fmpz_init_set_ui(t, R->ffts[0].mod.n);
+        if (n_randint(state, 2))
+            fmpz_mul_ui(t, t, R->ffts[1].mod.n);
+        fmpz_fdiv_q_ui(t, t, qn);
+        fmpz_sqrt(t, t);
+        n = fmpz_get_ui(t);
+        if (n_randint(state, 2))
+            n += 2 + n_randint(state, 1 + (n >> 10));
+        else
+            n -= n_randint(state, 1 + (n >> 14));
+        fmpz_clear(t);
+        nmod_init(&mod, n);
+
+        a = FLINT_ARRAY_ALLOC(an, ulong);
+        b = FLINT_ARRAY_ALLOC(bn, ulong);
+        q1 = FLINT_ARRAY_ALLOC(qn, ulong);
+        q2 = FLINT_ARRAY_ALLOC(qn, ulong);
+        r1 = FLINT_ARRAY_ALLOC(bn, ulong);
+        r2 = FLINT_ARRAY_ALLOC(bn, ulong);
+
+        for (i = 0; i < an; i++)
+            a[i] = n - 1;
+        _nmod_vec_zero(b, bn);
+        b[bn - 1] = n - 1;
+        b[bn - 2] = 1;
+
+        _nmod_poly_divrem(q1, r1, a, an, b, bn, mod);
+        _nmod_poly_divrem_precomp_init(M, b, bn, qn, mod, R);
+        _nmod_poly_divrem_precomp(q2, r2, a, an, M, mod, R);
+        _nmod_poly_divrem_precomp_clear(M);
+
+        if (!_nmod_vec_equal(q1, q2, qn) || !_nmod_vec_equal(r1, r2, bn - 1))
+            TEST_FUNCTION_FAIL("largest coefficients: n = %wu, qn = %wu, bn = %wu\n",
+                               n, qn, bn);
+
+        flint_free(a);
+        flint_free(b);
+        flint_free(q1);
+        flint_free(q2);
+        flint_free(r1);
+        flint_free(r2);
     }
 
     mpn_ctx_clear(R);

@@ -490,26 +490,18 @@ int fft_small_plan_init_nmod(fft_small_plan_t P, mpn_ctx_t R,
 
 int fft_small_plan_init_nmod_cyclic(fft_small_plan_t P, mpn_ctx_t R,
                     ulong depth, ulong zh,
-                    ulong len_bound, ulong prod_bits, nmod_t mod)
+                    ulong len_bound, ulong prod_bits, nmod_t mod,
+                    ulong direct_len)
 {
     ulong N = n_pow2(depth);
 
     FLINT_ASSERT(depth >= 4);
     FLINT_ASSERT(zh <= N);
 
-    P->R = R;
-    P->sign = 0;
-    P->depth = depth;
-    P->zl = 0;
-    P->zh = zh;
-    P->zn = N;
-    P->ztrunc = N;
-
-    if (!_fft_small_plan_set_bound_nmod(P, len_bound, prod_bits, mod, 0))
-        return 0;
-
-    _fft_small_plan_set_normalizers(P);
-    return 1;
+    /* the window [0, zh) of a convolution of length N, a power of two:
+       _fft_small_plan_set_window_nmod takes N as the transform length */
+    return fft_small_plan_init_nmod(P, R, 0, zh, N, N, len_bound, prod_bits,
+                                    mod, direct_len);
 }
 
 int fft_small_plan_init_mpn(fft_small_plan_t P, mpn_ctx_t R,

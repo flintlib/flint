@@ -657,9 +657,14 @@ int fft_small_plan_init_nmod(fft_small_plan_t P, mpn_ctx_t R,
                     ulong direct_len);
 
 /* Plan for cyclic convolutions modulo x^N - 1, N = 2^depth, writing the
-   output coefficients [0, zh). len_bound/prod_bits as above (a full
-   cyclic convolution accumulates up to N products, so an ordinary
-   multiplication passes len_bound = N). */
+   output coefficients [0, zh). len_bound, prod_bits and direct_len as
+   above (a full cyclic convolution accumulates up to N products, so an
+   ordinary multiplication passes len_bound = min(an, bn, N)). */
+int fft_small_plan_init_nmod_cyclic(fft_small_plan_t P, mpn_ctx_t R,
+                    ulong depth, ulong zh,
+                    ulong len_bound, ulong prod_bits, nmod_t mod,
+                    ulong direct_len);
+
 /* Plan for transforms of nonnegative integers of at most an_max and
    bn_max limbs, with prod_of_primes large enough for len_bound
    accumulated products in transform space. Returns 0 if no admissible
@@ -681,10 +686,6 @@ int fft_small_plan_init_mpn(fft_small_plan_t P, mpn_ctx_t R,
 int fft_small_plan_init_mpn_np(fft_small_plan_t P, mpn_ctx_t R,
                     ulong an_max, ulong bn_max, ulong len_bound,
                     int is_signed, ulong np);
-
-int fft_small_plan_init_nmod_cyclic(fft_small_plan_t P, mpn_ctx_t R,
-                    ulong depth, ulong zh,
-                    ulong len_bound, ulong prod_bits, nmod_t mod);
 
 /* Plan for products of nonnegative integers of at most *nn limbs reduced
    mod 2^(FLINT_BITS * *nn) - 1, rounding *nn up to the nearest length
