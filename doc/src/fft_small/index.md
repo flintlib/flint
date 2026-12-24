@@ -535,8 +535,9 @@ fft_small_plan_t
 A plan. The public fields are `np` (number of primes), `depth` ($d$),
 `ztrunc` (the transform truncation, $2^d$ for cyclic plans), the window
 `zl`, `zh` of a convolution of length `zn`, the coefficient bound
-`bound_c` $\cdot 2^{\mathtt{bound\_e}}$, and for integer plans the chunk
-size `bits`.
+`bound_c` $\cdot 2^{\mathtt{bound\_e}}$ (the primes may be chosen with a
+tighter one, see `_fft_small_plan_set_bound_reduced`), and for integer
+plans the chunk size `bits`.
 
 ::: details
 The other fields are the context `R`, the offset of the first prime in
@@ -555,16 +556,19 @@ int fft_small_plan_init_nmod(fft_small_plan_t P, mpn_ctx_t R, ulong zl, ulong zh
 Initialises `P` for computing the coefficients $[z_l, z_h)$ of
 convolutions of length $z_n$ over $\Z/n\Z$ in which at most `len_bound`
 products, each less than $2^{\mathtt{prod\_bits}}$, accumulate in one
-coefficient. Returns 0 if more than eight primes would be needed.
-Requires $z_l < z_h \le z_n$.
+coefficient. For the products of two entries in $[0, n]$, pass
+`prod_bits` = 0: this chooses the primes for the bound
+`len_bound` $\cdot n^2$. Returns 0 if more than eight primes would be
+needed. Requires $z_l < z_h \le z_n$.
 
 ::: details
 `xtrunc_max` bounds the operand lengths, rounded up to a multiple of 256.
 For a product of lengths $a_n$ and $b_n$, take
-`len_bound` $= \min(a_n, b_n)$ and `prod_bits` $= 2 \lceil \log_2 n
-\rceil$; for a sum of $K$ products, `len_bound` $= K \min(a_n, b_n)$.
-Unreduced inputs, such as sums of operands formed in transform space,
-are accounted for by increasing `prod_bits`. If $z_n \le z_l + 2^d$ for a
+`len_bound` $= \min(a_n, b_n)$ and `prod_bits` = 0 (or twice the bit size
+of $n$, which can need one prime more); for a sum of $K$ products,
+`len_bound` $= K \min(a_n, b_n)$. Unreduced inputs, such as sums of
+operands formed in transform space, are accounted for by a `prod_bits`
+larger than twice the bit size of $n$. If $z_n \le z_l + 2^d$ for a
 power of two $2^d$ that is at least $z_h$ and the operand lengths, the
 transform has length $2^d$ and the excess coefficients wrap around below
 $z_l$. If `mod.n` is a context prime, one prime is used without Chinese
@@ -1486,6 +1490,18 @@ int _fft_small_plan_set_bound(fft_small_plan_t P, ulong c, ulong e, ulong np_max
 Chooses the least number of primes $k \le$ `np_max` whose product is at
 least $c 2^e$, starting at the first prime of `P->R`, and records the
 bound. Returns 0 if there is none.
+:::
+
+::: function
+int _fft_small_plan_set_bound_reduced(fft_small_plan_t P, ulong len_bound, nmod_t mod)
+
+Like `_fft_small_plan_set_bound` for sums of at most `len_bound` products
+of two entries in $[0, n]$, $n$ included. The primes are chosen for the
+bound `len_bound` $\cdot n^2$, with $n$ rounded up to 16 significant bits
+(if `len_bound` is at least $2^{32}$, possibly for
+`len_bound` $\cdot 2^{2k}$ with $k$ the bit size of $n$). This can take one
+prime less than the bound $c$ = `len_bound`, $e = 2k$, which is the one
+recorded.
 :::
 
 ::: function

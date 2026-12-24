@@ -544,7 +544,8 @@ void _mpn_ctx_mpn_mul_range_split(mpn_ctx_t R, ulong* z, ulong* zlow, ulong nlow
 
     The output coefficients (including any pointwise accumulation done in
     transform space) must be bounded by bound_c * 2^bound_e; np is selected
-    such that the product of the primes exceeds this bound.
+    such that the product of the primes exceeds this bound, or the tighter
+    one of _fft_small_plan_set_bound_reduced.
 
     Forward transforms are unnormalized; the normalization factors
     m[i] = (cop_i * 2^depth)^-1 mod p_i are folded in exactly once per
@@ -602,6 +603,12 @@ typedef fft_small_plan_struct fft_small_plan_t[1];
    only the primes ffts[i] for i < np_max. Returns 0 on failure. */
 int _fft_small_plan_set_bound(fft_small_plan_t P, ulong c, ulong e, ulong np_max);
 
+/* Same for sums of at most len_bound products of two entries in [0, mod.n]
+   (mod.n included), at most len_bound * mod.n^2: this can take a prime less
+   than c = len_bound, e = 2*NMOD_BITS(mod), which are the bound_c and bound_e
+   stored in P. */
+int _fft_small_plan_set_bound_reduced(fft_small_plan_t P, ulong len_bound, nmod_t mod);
+
 /* Choose depth and ztrunc for the output window [zl, zh) of a length zn
    convolution whose operand truncation lengths are at most xtrunc_max. */
 /* min_depth: LG_BLK_SZ for plans whose conversions are block
@@ -629,19 +636,20 @@ void _fft_small_plan_set_normalizers(fft_small_plan_t P);
     Plan for computing the window [zl, zh) of a convolution of length zn
     over Z/mod.n, where at most len_bound coefficient products, each of
     absolute value less than 2^prod_bits, accumulate onto a single output
-    coefficient before reduction mod mod.n. For an ordinary multiplication
-    of lengths an and bn this means len_bound = min(an, bn) (any upper
-    bound such as bn works) and prod_bits = 2*modbits; a bilinear
-    accumulation of K products computed in transform space (e.g. matrix
-    multiplication with inner dimension K) passes len_bound = K*min(an, bn),
-    and unreduced inputs can be accounted for through prod_bits.
+    coefficient before reduction mod mod.n. prod_bits = 0 is for the products
+    of two entries in [0, mod.n], for which the bound is that of
+    _fft_small_plan_set_bound_reduced, tighter than with 2*modbits. For an
+    ordinary multiplication of lengths an and bn this means
+    len_bound = min(an, bn) (any upper bound such as bn works) and
+    prod_bits = 0; a bilinear accumulation of K products computed in
+    transform space (e.g. matrix multiplication with inner dimension K)
+    passes len_bound = K*min(an, bn), and unreduced inputs can be accounted
+    for through prod_bits.
 
     xtrunc_max is an upper bound for the operand truncation lengths
     (n_round_up(max operand length, BLK_SZ)) and direct_len gates the
     direct FFT branch (pass the length that should be compared against the
-    direct FFT cutoff, or 0 to disable the branch, e.g. when the plan will
-    be reused enough that the caller wants to force it with
-    fft_small_plan_force_direct_fft below).
+    direct FFT cutoff, or 0 to disable the branch).
 */
 int fft_small_plan_init_nmod(fft_small_plan_t P, mpn_ctx_t R,
                     ulong zl, ulong zh, ulong zn, ulong xtrunc_max,

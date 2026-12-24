@@ -24,11 +24,13 @@ operands and for the largest number of products that will be added:
 
 - `fft_small_plan_init_nmod` for polynomials over $\Z/n\Z$. A
   coefficient of a sum of $K$ products of polynomials of lengths $a_n$
-  and $b_n$ is a sum of at most $K \min(a_n, b_n)$ products of residues,
-  each less than $n^2 < 2^{2k}$ for $n$ of $k$ bits; pass these as
-  `len_bound` and `prod_bits`. If operands are added in transform space
+  and $b_n$ is a sum of at most $K \min(a_n, b_n)$ products of residues:
+  pass this number as `len_bound`, and `prod_bits` = 0, which stands for
+  products of at most $n^2$. If operands are added in transform space
   before they are multiplied, their coefficients grow, which is accounted
-  for by a larger `prod_bits` (one more bit for a sum of two operands).
+  for by passing in `prod_bits` the bit size of the products: at most $2k$
+  for two residues modulo $n$ of $k$ bits, and one more for each factor
+  that is a sum of two operands.
 - `fft_small_plan_init_nmod_cyclic` for cyclic convolutions modulo
   $x^{2^d} - 1$.
 - `fft_small_plan_init_mpn` for integers, with `len_bound` the number of
@@ -120,9 +122,9 @@ int main(void)
     }
 
     /* the full product (window [0, zn)) of sums of two products: up to
-       2 len products of (n - 1)^2 < 2^124 accumulate in a coefficient */
+       2 len products of two residues accumulate in a coefficient */
     if (!fft_small_plan_init_nmod(P, R, 0, zn, zn, n_round_up(len, BLK_SZ),
-                                  2 * len, 2 * NMOD_BITS(mod), mod, 0))
+                                  2 * len, 0, mod, 0))
         flint_abort();
     flint_printf("%wu primes, transform length 2^%wu\n", P->np, P->depth);
 
@@ -298,11 +300,11 @@ int main(void)
         v[i] = nmod_pow_ui(i + 5, 13, mod);
 
     /* the plan of the product of lengths an and zn: window [0, zn) of a
-       convolution of length an + zn - 1, at most an products of
-       (n - 1)^2 < 2^124 accumulating in a coefficient */
+       convolution of length an + zn - 1, at most an products of two
+       residues accumulating in a coefficient */
     if (!fft_small_plan_init_nmod(P, R, 0, zn, an + zn - 1,
             n_max(_fft_small_len_trunc(an), _fft_small_len_trunc(zn)),
-            an, 2 * NMOD_BITS(mod), mod, 0))
+            an, 0, mod, 0))
         flint_abort();
     atrunc = n_min(_fft_small_op_trunc(an, P), P->ztrunc);
     ztrunc = n_min(_fft_small_op_trunc(zn, P), P->ztrunc);

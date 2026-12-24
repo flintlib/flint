@@ -45,7 +45,7 @@ The drivers use slightly different bounds, all of this form:
 | Operands | Bound $\ell \, 2^{2\beta}$ used |
 |---|---|
 | integers cut into $\beta$-bit chunks | $\lceil 64 b_n / \beta \rceil 2^{2\beta}$ ($b_n$ limbs of the second operand) |
-| polynomials over $\Z/n\Z$, $n$ of $k$ bits | $b_n 2^{2k}$ |
+| polynomials over $\Z/n\Z$ | $b_n m^2$, $m \ge n$ being $n$ rounded up to 16 significant bits |
 | polynomials over $\Z$ with $\beta_a$- and $\beta_b$-bit coefficients | $b_n 2^{\beta_a + \beta_b + 1}$ (symmetric range) |
 | sums of products in transform space | `len_bound` $\cdot 2^{\mathtt{prod\_bits}}$ |
 
@@ -219,8 +219,8 @@ FLINT.
 
 For polynomials over $\Z/n\Z$ the coefficients are converted to residues
 modulo each prime directly (with one reduction if $n > p_i$). The number
-of primes is the least $k$ with $b_n 2^{2 \lceil \log_2 n \rceil} \le
-P_k$: one up to about 16 bits, two up to about 44 bits and three above,
+of primes is the least $k$ with $b_n n^2 \le P_k$ (with $n$ rounded up to
+16 bits): one up to about 16 bits, two up to about 44 bits and three above,
 depending slowly on the length ([](fft_small/poly_mul#primes)); the
 lengths from which `nmod_poly` uses these products, with the number of
 primes at each cutoff, are tabulated in

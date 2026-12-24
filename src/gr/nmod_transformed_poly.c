@@ -819,11 +819,11 @@ _tpoly_ctx_init(gr_ctx_t ctx, gr_ctx_t base, slong N, slong terms_bound,
 
     if (cyclic)
         ok = fft_small_plan_init_nmod_cyclic(T->P, get_default_mpn_ctx(),
-            n_clog2(N), N, 2 * (ulong) terms_bound, 2 * modbits, mod);
+            n_clog2(N), N, 2 * (ulong) terms_bound, 0, mod);
     else
         ok = fft_small_plan_init_nmod(T->P, get_default_mpn_ctx(),
             0, N, N, _fft_small_len_trunc(N), 2 * (ulong) terms_bound,
-            2 * modbits, mod, N);
+            0, mod, N);
 
     if (!ok)
     {
@@ -876,9 +876,12 @@ _tpoly_ctx_init(gr_ctx_t ctx, gr_ctx_t base, slong N, slong terms_bound,
             }
             else
             {
-                npf = (double) ((2 * modbits + FLINT_BIT_COUNT((ulong) L) + 49)
-                                / 50);
-                npf = FLINT_MAX(npf, 1.0);
+                /* the primes of a fused product with L accumulated products */
+                fft_small_plan_t F;
+
+                F->R = T->P->R;
+                _fft_small_plan_set_bound_reduced(F, (ulong) L, mod);
+                npf = (double) F->np;
                 Lf = L;
             }
             lgf = (double) FLINT_BIT_COUNT((ulong) Lf);

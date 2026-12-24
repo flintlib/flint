@@ -855,7 +855,6 @@ void _nmod_poly_mul_mid_mpn_ctx(
     nmod_t mod,
     mpn_ctx_t R)
 {
-    ulong modbits = FLINT_BITS - mod.norm;
     ulong zn = an + bn - 1;
     ulong mn = n_min(an, bn);
     ulong mx = n_max(an, bn);
@@ -890,12 +889,12 @@ void _nmod_poly_mul_mid_mpn_ctx(
     atrunc = _fft_small_len_trunc(an);
     btrunc = _fft_small_len_trunc(bn);
 
-    /* at most min(an, bn) products, each < 2^(2*modbits), accumulate onto
-       one output coefficient */
+    /* at most min(an, bn) products of two residues accumulate onto one
+       output coefficient */
     /* the direct-fft branch is gated on the longer operand, as in
        _nmod_poly_mul_tr_mpn_ctx; nothing here depends on the operand order */
     success = fft_small_plan_init_nmod(P, R, zl, zh, zn,
-                        n_max(atrunc, btrunc), mn, 2*modbits, mod, mx);
+                        n_max(atrunc, btrunc), mn, 0, mod, mx);
     FLINT_ASSERT(success);
     (void) success;
 
@@ -1020,7 +1019,6 @@ void _nmod_poly_mul_tr_mpn_ctx(
     nmod_t mod,
     mpn_ctx_t R)
 {
-    ulong modbits = FLINT_BITS - mod.norm;
     ulong pn = an + zn - 1;          /* length of the transposed product */
     ulong atrunc, ztrunc;
     int success;
@@ -1036,12 +1034,12 @@ void _nmod_poly_mul_tr_mpn_ctx(
     ztrunc = _fft_small_len_trunc(zn);
 
     /* the plan of the multiplication of lengths an and zn, exported on
-       [0, zn): every output coefficient is a sum of at most an products,
-       each < 2^(2*modbits). The direct-fft branch is gated on the longer
+       [0, zn): every output coefficient is a sum of at most an products
+       of two residues. The direct-fft branch is gated on the longer
        length: its setup cost is paid against the whole transform, and
        one-sided shapes (zn or an < 100) are where it pays most */
     success = fft_small_plan_init_nmod(P, R, 0, zn, pn,
-                        n_max(atrunc, ztrunc), an, 2*modbits, mod,
+                        n_max(atrunc, ztrunc), an, 0, mod,
                         n_max(an, zn));
     FLINT_ASSERT(success);
     (void) success;
@@ -1116,7 +1114,6 @@ static void _nmod_poly_mul_mod_xpnm1(
     mpn_ctx_t R)
 {
     ulong N = n_pow2(depth);
-    ulong modbits = FLINT_BITS - mod.norm;
     fft_small_plan_t P;
     fft_small_conv_arg_struct A;
     int success;
@@ -1128,7 +1125,7 @@ static void _nmod_poly_mul_mod_xpnm1(
     /* a cyclic convolution accumulates up to N products onto one output
        coefficient */
     success = fft_small_plan_init_nmod_cyclic(P, R, depth, ztrunc, N,
-                                              2*modbits, mod);
+                                              0, mod);
     FLINT_ASSERT(success);
     (void) success;
 
@@ -1170,7 +1167,6 @@ int _mul_precomp_init(
     nmod_t mod,
     mpn_ctx_t R)
 {
-    ulong modbits = FLINT_BITS - mod.norm;
     ulong N = n_pow2(depth);
 
     FLINT_ASSERT(depth >= 4);
@@ -1178,7 +1174,7 @@ int _mul_precomp_init(
 
     /* the window [0, N) of a length N convolution: a cyclic plan */
     if (!fft_small_plan_init_nmod(M->P, R, 0, N, N, N, len_bound,
-                                  2*modbits, mod, direct_len))
+                                  0, mod, direct_len))
         return 0;
 
     M->bn = bn;
@@ -1302,12 +1298,10 @@ int _mul_precomp_init_tr(
     nmod_t mod,
     mpn_ctx_t R)
 {
-    ulong modbits = FLINT_BITS - mod.norm;
-
     FLINT_ASSERT(vn > 0);
 
     if (!fft_small_plan_init_nmod(M->P, R, 0, vn, vn, _fft_small_len_trunc(vn),
-                                  len_bound, 2*modbits, mod, direct_len))
+                                  len_bound, 0, mod, direct_len))
         return 0;
 
     M->bn = vn;

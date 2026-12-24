@@ -20,7 +20,7 @@
    against classical multiplications. Inflating prod_bits beyond the
    2*modbits an ordinary multiplication needs also drives the plan onto
    5 to 8 primes, exercising the template-generated nmod chinese
-   remaindering. */
+   remaindering. prod_bits = 0 is the bound of an ordinary multiplication. */
 TEST_FUNCTION_START(fft_small_op_nmod, state)
 {
     mpn_ctx_t R;
@@ -54,6 +54,7 @@ TEST_FUNCTION_START(fft_small_op_nmod, state)
         ulong btrunc = n_round_up(bn, BLK_SZ);
         ulong extra_bits = n_randint(state, 300);
         ulong modbits = 2 + n_randint(state, 49);
+        ulong prod_bits;
         ulong i, k;
         int use_sqr, use_sub, use_add;
         fft_small_plan_t P;
@@ -65,11 +66,16 @@ TEST_FUNCTION_START(fft_small_op_nmod, state)
 
         nmod_init(&mod, n_randbits(state, modbits));
 
+        if (n_randint(state, 4) == 0)
+            extra_bits = prod_bits = 0;
+        else
+            prod_bits = 2*modbits + extra_bits;
+
         /* z = sum_k a_k * b_k needs len_bound = K*min(an, bn); inflate
            prod_bits to force more primes than 2*modbits would need */
         if (!fft_small_plan_init_nmod(P, R, zl, zh, zn,
                         FLINT_MAX(atrunc, btrunc), K*FLINT_MIN(an, bn),
-                        2*modbits + extra_bits, mod, 0))
+                        prod_bits, mod, 0))
         {
             continue;   /* bound needs more than MPN_CTX_NCRTS primes */
         }
@@ -239,7 +245,7 @@ TEST_FUNCTION_START(fft_small_op_nmod, state)
 
         if (!fft_small_plan_init_nmod(P, R, 0, an, pn,
                         FLINT_MAX(_fft_small_len_trunc(an), _fft_small_len_trunc(bn)),
-                        bn, 2 * NMOD_BITS(mod), mod, 0))
+                        bn, 0, mod, 0))
         {
             continue;
         }

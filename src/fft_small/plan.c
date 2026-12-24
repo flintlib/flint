@@ -45,6 +45,42 @@ int _fft_small_plan_set_bound(fft_small_plan_t P, ulong c, ulong e, ulong np_max
     return 1;
 }
 
+/*
+    With b the bit size of n, s = max(b - 16, 0), t = floor((n - 1) / 2^s) + 1:
+    n <= t 2^s, so the sums are at most len_bound n^2 <= (len_bound t^2) 2^(2s).
+    Since n - 1 < 2^b, t <= 2^16 and t^2 fits in a limb. The bound is nearly
+    exact: t 2^s < n + 2^s <= n (1 + 2^-15), so that the length where a prime
+    is added is less than the one for len_bound n^2 by at most a factor 1 - 2^-14.
+
+    The product of the primes has to be larger than the sums, which reach
+    len_bound n^2 for entries equal to n. It is, for n > 1 (modulo 1, all is 0):
+    it is at least c 2^(2s), and these are not equal, since a product of
+    distinct odd primes is odd and squarefree, while c 2^(2s) is even if s > 0
+    and is a multiple of n^2 if s = 0.
+*/
+int _fft_small_plan_set_bound_reduced(fft_small_plan_t P, ulong len_bound,
+                    nmod_t mod)
+{
+    ulong b = NMOD_BITS(mod);
+    ulong s = (b > 16) ? b - 16 : 0;
+    ulong t = ((mod.n - 1) >> s) + 1;
+    ulong hi, c;
+    int success;
+
+    umul_ppmm(hi, c, len_bound, t * t);
+
+    if (hi == 0)
+        success = _fft_small_plan_set_bound(P, c, 2 * s, MPN_CTX_NCRTS);
+    else
+        success = _fft_small_plan_set_bound(P, len_bound, 2 * b, MPN_CTX_NCRTS);
+
+    /* the conversions out read bound_c as a number of products */
+    P->bound_c = len_bound;
+    P->bound_e = 2 * b;
+
+    return success;
+}
+
 /* as _fft_small_plan_set_window, taking the transform length at least
    zn + headroom when there is no wraparound */
 static void _fft_small_plan_set_window_headroom(fft_small_plan_t P,
@@ -391,9 +427,9 @@ _nmod_poly_should_directly_fft(ulong bn, ulong depth, ulong n)
 
 /* np/offset selection shared by the nmod plans. len_bound * 2^prod_bits
    is guaranteed to fit four primes for prod_bits <= 2*modbits and any
-   realistic len_bound; larger accumulation bounds passed in by bilinear
-   applications can use up to MPN_CTX_NCRTS primes, beyond which we
-   return 0. */
+   realistic len_bound, and so is len_bound * n^2 for prod_bits = 0; larger
+   accumulation bounds passed in by bilinear applications can use up to
+   MPN_CTX_NCRTS primes, beyond which we return 0. */
 static int _fft_small_plan_set_bound_nmod(fft_small_plan_t P,
                     ulong len_bound, ulong prod_bits, nmod_t mod,
                     ulong direct_len)
@@ -402,7 +438,7 @@ static int _fft_small_plan_set_bound_nmod(fft_small_plan_t P,
     slong i;
 
     P->bound_c = len_bound;
-    P->bound_e = prod_bits;
+    P->bound_e = (prod_bits != 0) ? prod_bits : 2 * NMOD_BITS(mod);
 
     /* first see if mod.n is one of R->ffts[i].mod.n */
     i = _fft_small_mpn_ctx_prime_index(R, mod.n);
@@ -427,6 +463,9 @@ static int _fft_small_plan_set_bound_nmod(fft_small_plan_t P,
         P->use_direct_fft = 1;
         return 1;
     }
+
+    if (prod_bits == 0)
+        return _fft_small_plan_set_bound_reduced(P, len_bound, mod);
 
     /* need prod_of_primes >= len_bound * 2^prod_bits */
     return _fft_small_plan_set_bound(P, len_bound, prod_bits, MPN_CTX_NCRTS);

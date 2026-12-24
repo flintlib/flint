@@ -120,7 +120,7 @@ int main(void)
 
         nmod_init(&mod, (bits[i] == 64) ? UWORD_MAX : (UWORD(1) << bits[i]) - 1);
         if (fft_small_plan_init_nmod(P, R, 0, 2 * len - 1, 2 * len - 1,
-                n_round_up(len, BLK_SZ), len, 2 * NMOD_BITS(mod), mod, 0))
+                n_round_up(len, BLK_SZ), len, 0, mod, 0))
             flint_printf("%2d-bit modulus: %wu prime%s, length 2^%wu\n",
                          bits[i], P->np, P->np == 1 ? "" : "s", P->depth);
         fft_small_plan_clear(P);
