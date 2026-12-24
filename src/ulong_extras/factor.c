@@ -55,16 +55,18 @@ static int n_is_oddprime_small2(ulong n)
 /* Currently P+1 does not seem to save anything. */
 #define USE_PP1 0
 
+/* With 32-bit limbs this is never reached: trial division by the primes below
+   2^16 leaves no composite cofactor. */
 static
 ulong n_factor_composite_after_trial(ulong n)
 {
     ulong f;
 
+#if FLINT64
     if (n > FLINT_FACTOR_POLLARD_BRENT_MIN)
         if (n_factor_pollard_brent_single(&f, n, 1, 1, FLINT_FACTOR_POLLARD_BRENT_ITERS) == 1)
             return f;
 
-#if FLINT64
     if (n < FLINT_FACTOR_ONE_LINE_MAX)
         if ((f = n_factor_one_line(n, FLINT_FACTOR_ONE_LINE_ITERS)))
             return f;
