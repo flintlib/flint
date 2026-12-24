@@ -9,10 +9,38 @@
     (at your option) any later version.  See <https://www.gnu.org/licenses/>.
 */
 
+#include "gmpcompat.h"
 #include "test_helpers.h"
 #include "ulong_extras.h"
 #include "fft_small.h"
 #include "machine_vectors.h"
+
+/* Whether {d, an + bn} = {a, an} {b, bn}, checked exactly in the low limb
+   and modulo two random primes of 62 bits, in time linear in the size:
+   much cheaper than computing the product with mpn_mul. A wrong product of
+   up to 10^5 limbs passes with probability below 2^-70 (each prime divides
+   the error with probability below 2^-35). */
+static int
+_check_mul_fingerprint(nn_srcptr d, nn_srcptr a, ulong an, nn_srcptr b, ulong bn, flint_rand_t state)
+{
+    int k;
+
+    if (d[0] != a[0] * b[0])
+        return 0;
+
+    for (k = 0; k < 2; k++)
+    {
+        ulong p = n_randprime(state, 62, 0);
+        ulong pinv = n_preinvert_limb(p);
+        ulong x = mpn_mod_1(a, an, p);
+        ulong y = mpn_mod_1(b, bn, p);
+
+        if (n_mulmod2_preinv(x, y, p, pinv) != mpn_mod_1(d, an + bn, p))
+            return 0;
+    }
+
+    return 1;
+}
 
 void test_mul(mpn_ctx_t R, ulong maxsize, ulong nreps, flint_rand_t state)
 {
@@ -51,34 +79,43 @@ void test_mul(mpn_ctx_t R, ulong maxsize, ulong nreps, flint_rand_t state)
             }
             flint_free(zw);
         }
-        mpn_mul(c, a, an, b, bn);
-        for (ulong i = 0; i < an + bn; i++)
+        /* (the full product is only computed for the report of a failure) */
+        if (!_check_mul_fingerprint(d, a, an, b, bn, state))
         {
-            if (c[i] != d[i])
+            mpn_mul(c, a, an, b, bn);
+            for (ulong i = 0; i < an + bn; i++)
             {
-                flint_printf("\nFAILED\n");
-                flint_printf("an = %wu, bn = %wu\n", an, bn);
-                flint_printf("limb[%wu] = 0x%wx should be 0x%wx\n", i, d[i], c[i]);
-                fflush(stdout);
-                flint_abort();
+                if (c[i] != d[i])
+                {
+                    flint_printf("\nFAILED\n");
+                    flint_printf("an = %wu, bn = %wu\n", an, bn);
+                    flint_printf("limb[%wu] = 0x%wx should be 0x%wx\n", i, d[i], c[i]);
+                    fflush(stdout);
+                    flint_abort();
+                }
             }
         }
 
         mpn_ctx_mpn_mul(R, d, b, bn, b, bn);
-        mpn_sqr(c, b, bn);
-        for (ulong i = 0; i < 2 * bn; i++)
+        if (!_check_mul_fingerprint(d, b, bn, b, bn, state))
         {
-            if (c[i] != d[i])
+            mpn_sqr(c, b, bn);
+            for (ulong i = 0; i < 2 * bn; i++)
             {
-                flint_printf("\nFAILED (squaring)\n");
-                flint_printf("bn = %wu\n", bn);
-                flint_printf("limb[%wu] = 0x%wx should be 0x%wx\n", i, d[i], c[i]);
-                fflush(stdout);
-                flint_abort();
+                if (c[i] != d[i])
+                {
+                    flint_printf("\nFAILED (squaring)\n");
+                    flint_printf("bn = %wu\n", bn);
+                    flint_printf("limb[%wu] = 0x%wx should be 0x%wx\n", i, d[i], c[i]);
+                    fflush(stdout);
+                    flint_abort();
+                }
             }
         }
 
-        flint_set_num_threads(1 + n_randint(state, 10));
+        /* (each new thread count recreates the pool's threads) */
+        if (rep % 8 == 7)
+            flint_set_num_threads(1 + n_randint(state, 10));
     }
 
     flint_free(a);

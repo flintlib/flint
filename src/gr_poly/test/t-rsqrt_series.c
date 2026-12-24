@@ -13,8 +13,6 @@
 #include "ulong_extras.h"
 #include "gr_poly.h"
 
-FLINT_DLL extern gr_static_method_table _ca_methods;
-
 int
 test_rsqrt_series(flint_rand_t state, int which)
 {
@@ -29,10 +27,7 @@ test_rsqrt_series(flint_rand_t state, int which)
     gr_poly_init(B, ctx);
     gr_poly_init(C, ctx);
 
-    if (ctx->methods == _ca_methods)
-        n = n_randint(state, 5);
-    else
-        n = n_randint(state, 20);
+    n = n_randint(state, 20);
 
     GR_MUST_SUCCEED(gr_poly_randtest(A, state, 20, ctx));
     GR_MUST_SUCCEED(gr_poly_randtest(B, state, 20, ctx));

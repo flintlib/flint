@@ -15,6 +15,7 @@
 #include "fmpz_poly.h"
 #include "arb.h"
 #include "mp_real.h"
+#include "ref.h"
 #include "mp_real/impl.h"
 
 /* the series in signed-mpn form, pointing into the fmpz coefficients
@@ -188,13 +189,13 @@ TEST_FUNCTION_START(mp_real_hypgeom_series, state)
                 INT64_C(4270934400), piP, 5, piQ, 4, piR, 4, n);
             mp_real_rsqrt_ui(y, 10005, n);
             mp_real_mul(x, x, y, n);
-            arb_const_pi(b, FLINT_BITS * n + 64);
+            ref_const_pi(b, FLINT_BITS * n + 64);
         }
         else
         {
             mp_real_hypgeom_series_int64(x, 1, 1, 1497, 2160, l2P, 4, l2Q, 3,
                 l2R, 3, n);
-            arb_const_log2(b, FLINT_BITS * n + 64);
+            ref_const_log2(b, FLINT_BITS * n + 64);
         }
 
         mp_real_get_arb(a, x);
@@ -216,7 +217,8 @@ TEST_FUNCTION_START(mp_real_hypgeom_series, state)
        coefD = q (content mode for large q) */
     for (iter = 0; iter < 200 * flint_test_multiplier(); iter++)
     {
-        flint_set_num_threads(1 + n_randint(state, 4));
+        if (iter % 8 == 0)
+            flint_set_num_threads(1 + n_randint(state, 4));
         slong n = 1 + n_randint(state, (iter % 10 == 0) ? 300 : 40);
         int hyp = n_randint(state, 2);
         fmpz * P, * Q;
@@ -264,9 +266,9 @@ TEST_FUNCTION_START(mp_real_hypgeom_series, state)
         arb_set_fmpz(b, p);
         arb_div_fmpz(b, b, q, FLINT_BITS * n + 64);
         if (hyp)
-            arb_atanh(b, b, FLINT_BITS * n + 64);
+            ref_atanh(b, b, FLINT_BITS * n + 64);
         else
-            arb_atan(b, b, FLINT_BITS * n + 64);
+            ref_atan(b, b, FLINT_BITS * n + 64);
 
         if (!arb_overlaps(a, b)
             || arb_rel_accuracy_bits(a) < FLINT_BITS * (n - 1) - 32)
@@ -293,7 +295,8 @@ TEST_FUNCTION_START(mp_real_hypgeom_series, state)
        the double range, power -1 */
     for (iter = 0; iter < 300 * flint_test_multiplier(); iter++)
     {
-        flint_set_num_threads(1 + n_randint(state, 4));
+        if (iter % 8 == 0)
+            flint_set_num_threads(1 + n_randint(state, 4));
         slong n = 1 + n_randint(state, (iter % 10 == 0) ? 60 : 12);
         slong d = n_randint(state, 4), Plen, Qlen = d + 1, Rlen, i, M;
         slong bits = (iter % 3 == 0) ? 300 : 60;
@@ -457,7 +460,8 @@ TEST_FUNCTION_START(mp_real_hypgeom_series, state)
        paired factor by factor with |a k + b| <= u k + v for k >= 1 */
     for (iter = 0; iter < 100 * flint_test_multiplier(); iter++)
     {
-        flint_set_num_threads(1 + n_randint(state, 4));
+        if (iter % 8 == 0)
+            flint_set_num_threads(1 + n_randint(state, 4));
         slong n = 1 + n_randint(state, (iter % 10 == 0) ? 40 : 12);
         slong nfac = 1 + n_randint(state, 3), i, j, M;
         int power = n_randint(state, 3) == 0 ? -1 : 1;
@@ -698,14 +702,14 @@ TEST_FUNCTION_START(mp_real_hypgeom_series, state)
         {
             mp_real_rsqrt_ui(y, 10005, n);
             mp_real_mul(x, x, y, n);
-            arb_const_pi(b, prec);
+            ref_const_pi(b, prec);
         }
         else if (which == 1)
-            arb_const_log2(b, prec);
+            ref_const_log2(b, prec);
         else if (which == 2)
-            arb_const_catalan(b, prec);
+            ref_const_catalan(b, prec);
         else
-            arb_const_apery(b, prec);
+            ref_const_apery(b, prec);
 
         mp_real_get_arb(a, x);
         if (!arb_overlaps(a, b)

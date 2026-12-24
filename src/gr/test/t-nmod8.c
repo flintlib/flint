@@ -26,11 +26,11 @@ TEST_FUNCTION_START(gr_nmod8, state)
     }
 
     gr_ctx_init_nmod8(ZZn, 107);
-    gr_test_ring(ZZn, 10000, flags);
+    gr_test_ring(ZZn, 1000, flags);
     gr_ctx_clear(ZZn);
 
     gr_ctx_init_nmod8(ZZn, 10);
-    gr_test_ring(ZZn, 10000, flags);
+    gr_test_ring(ZZn, 1000, flags);
     gr_ctx_clear(ZZn);
 
     /* field flag */

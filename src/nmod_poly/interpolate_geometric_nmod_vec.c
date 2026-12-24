@@ -21,6 +21,9 @@ void _nmod_poly_interpolate_geometric_nmod_vec_fast_precomp(nn_ptr poly,
     FLINT_ASSERT(len <= G->len);
     FLINT_ASSERT((G->function & UWORD(2)) == UWORD(2));
 
+    if (len == 0)
+        return;
+
     if (len == 1)
     {
         poly[0] = v[0];
@@ -65,8 +68,7 @@ void _nmod_poly_interpolate_geometric_nmod_vec_fast_precomp(nn_ptr poly,
 
     /* f = sum_{i=val}^{len-1} v[i] * G->int_s1[i] x**{i-val} */
     /*   == sum_{i=0}^{f_len-1} v[i+val] * G->int_s1[i+val] x**i */
-    for (slong i = 0; i < f_len; i++)
-        f[i] = nmod_mul(v[i+val], G->int_s1[i+val], mod);
+    _nmod_vec_mul(f, v + val, G->int_s1 + val, f_len, mod);
 
     /* h = (x**val * f) * G->int_f  mod x**len                     */
     /*   == x**val (f * G->int_f  mod x**(len-val))                */
@@ -92,7 +94,10 @@ void _nmod_poly_interpolate_geometric_nmod_vec_fast_precomp(nn_ptr poly,
      *  where q_i = q**(i*(i-1)/2) as above,
      *  and uu_i = prod_{1 <= k <= i} q**(k-1) / (1 - q**k)
      *           == (-1)**i * q_i / u_i, for u_i as above
-     *  (in the paper this is prod q**k / (1 - q**k), is this a typo?)
+     *  (the paper uses prod q**k / (1 - q**k) == q**i * uu_i: the factor q**i
+     *  cancels between the two polynomials up to a power of q per output
+     *  coefficient, which the paper's final scaling absorbs; both
+     *  normalisations give the same polynomial)
      *  This gives `len` coefficients that must then be scaled
      *  by (-1)**i * uu_i / q_i == 1 / u_i
      * -> Transposing the truncated product of poly1,poly2 of degree < len,
@@ -119,6 +124,8 @@ void _nmod_poly_interpolate_geometric_nmod_vec_fast_precomp(nn_ptr poly,
             break;
 
     /* compute reversed and scaled f */
+    /* Not written with _nmod_vec_mul: the reversed indices would need an
+       extra pass, for a negligible part of the time (tried Nov 2026) */
     for (slong i = 0; i < h_len-val; i++)
         f[i] = nmod_mul(h[h_len-1-i], G->int_s2[h_len-1-i], mod);
 
@@ -130,6 +137,9 @@ void _nmod_poly_interpolate_geometric_nmod_vec_fast_precomp(nn_ptr poly,
 
     /* final scaling */
     _nmod_vec_zero(poly+h_len, len-h_len);
+    /* Not written with _nmod_vec_mul either: the reversed indices would
+       need an extra pass, for a negligible part of the time (tried
+       Nov 2026) */
     for (slong i = 0; i < h_len; i++)
         poly[i] = nmod_mul(h[len-1-i], G->int_s1[i], mod);
 

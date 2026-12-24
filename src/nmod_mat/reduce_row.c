@@ -16,6 +16,7 @@
 slong nmod_mat_reduce_row(nmod_mat_t M, slong * P, slong * L, slong m)
 {
    slong n = M->c, i, j, r, bits, limbs;
+   int bounded;
    ulong * AA = M->entries;
    ulong h, hi, lo;
    ulong * rowm;
@@ -28,6 +29,13 @@ slong nmod_mat_reduce_row(nmod_mat_t M, slong * P, slong * L, slong m)
 
    bits = FLINT_BIT_COUNT(M->mod.n)*2 + FLINT_BIT_COUNT(m + 1);
    limbs = (bits + FLINT_BITS - 1)/FLINT_BITS;
+
+   /* the entries of rowm (a residue plus at most m products of residues)
+      are below 2^bits: NMOD_RED2_BOUNDED (two limbs) and NMOD_RED3_BOUNDED
+      (three limbs) apply if bits <= nu + (limbs - 1) FLINT_BITS - 2, where
+      nu = bitcount(n) satisfies 3 <= nu < FLINT_BITS */
+   bounded = M->mod.n >= 4 && M->mod.norm != 0
+          && bits <= (slong) FLINT_BIT_COUNT(M->mod.n) + (limbs - 1) * FLINT_BITS - 2;
 
    TMP_START;
 
@@ -47,11 +55,19 @@ slong nmod_mat_reduce_row(nmod_mat_t M, slong * P, slong * L, slong m)
                NMOD_RED(A(m, i), rowm[i], M->mod);
                break;
             case 2:
-               NMOD2_RED2(A(m, i), rowm[2*i + 1], rowm[2*i], M->mod);
+               if (bounded)
+                  NMOD_RED2_BOUNDED(A(m, i), rowm[2*i + 1], rowm[2*i], M->mod);
+               else
+                  NMOD2_RED2(A(m, i), rowm[2*i + 1], rowm[2*i], M->mod);
                break;
             case 3:
-               NMOD_RED(rowm[3*i + 2], rowm[3*i + 2], M->mod);                                      \
-               NMOD_RED3(A(m, i), rowm[3*i + 2], rowm[3*i + 1], rowm[3*i], M->mod);
+               if (bounded)
+                  NMOD_RED3_BOUNDED(A(m, i), rowm[3*i + 2], rowm[3*i + 1], rowm[3*i], M->mod);
+               else
+               {
+                  NMOD_RED(rowm[3*i + 2], rowm[3*i + 2], M->mod);
+                  NMOD_RED3(A(m, i), rowm[3*i + 2], rowm[3*i + 1], rowm[3*i], M->mod);
+               }
                break;
          }
       }
@@ -97,22 +113,44 @@ slong nmod_mat_reduce_row(nmod_mat_t M, slong * P, slong * L, slong m)
                for (j = i + 1; j < L[m]; j++)
                {
                   NMOD_RED(A(m, j), rowm[j], M->mod);
-                  A(m, j) = n_mulmod2_preinv(A(m, j), h, M->mod.n, M->mod.ninv);
+                  A(m, j) = nmod_mul(A(m, j), h, M->mod);
                }
                break;
             case 2:
-               for (j = i + 1; j < L[m]; j++)
+               if (bounded)
                {
-                  NMOD2_RED2(A(m, j), rowm[2*j + 1], rowm[2*j], M->mod);
-                  A(m, j) = n_mulmod2_preinv(A(m, j), h, M->mod.n, M->mod.ninv);
+                  for (j = i + 1; j < L[m]; j++)
+                  {
+                     NMOD_RED2_BOUNDED(A(m, j), rowm[2*j + 1], rowm[2*j], M->mod);
+                     A(m, j) = nmod_mul(A(m, j), h, M->mod);
+                  }
+               }
+               else
+               {
+                  for (j = i + 1; j < L[m]; j++)
+                  {
+                     NMOD2_RED2(A(m, j), rowm[2*j + 1], rowm[2*j], M->mod);
+                     A(m, j) = nmod_mul(A(m, j), h, M->mod);
+                  }
                }
                break;
             case 3:
-               for (j = i + 1; j < L[m]; j++)
+               if (bounded)
                {
-                  NMOD_RED(rowm[3*j + 2], rowm[3*j + 2], M->mod);                                      \
-                  NMOD_RED3(A(m, j), rowm[3*j + 2], rowm[3*j + 1], rowm[3*j], M->mod);
-                  A(m, j) = n_mulmod2_preinv(A(m, j), h, M->mod.n, M->mod.ninv);
+                  for (j = i + 1; j < L[m]; j++)
+                  {
+                     NMOD_RED3_BOUNDED(A(m, j), rowm[3*j + 2], rowm[3*j + 1], rowm[3*j], M->mod);
+                     A(m, j) = nmod_mul(A(m, j), h, M->mod);
+                  }
+               }
+               else
+               {
+                  for (j = i + 1; j < L[m]; j++)
+                  {
+                     NMOD_RED(rowm[3*j + 2], rowm[3*j + 2], M->mod);
+                     NMOD_RED3(A(m, j), rowm[3*j + 2], rowm[3*j + 1], rowm[3*j], M->mod);
+                     A(m, j) = nmod_mul(A(m, j), h, M->mod);
+                  }
                }
                break;
             }

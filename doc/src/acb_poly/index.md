@@ -410,12 +410,11 @@ version uses Gauss's three-multiplication formula $ad + bc = (a+b)(c+d)
 imaginary parts differ greatly in magnitude, and it is not used by
 default.
 
-The default `_acb_poly_mullow` first asks `_acb_poly_mulmid_use_fmpzi`
-whether a single Gaussian integer product is worthwhile and, if so,
-tries `_acb_poly_mulmid_fmpzi`, which succeeds for well-scaled input.
-Otherwise it uses the classical version for short operands and the
-transposed version for long ones, with the cutoffs of
-`_arb_poly_mullow`.
+The default `_acb_poly_mullow` calls `_acb_poly_mulmid` with
+$\mathit{nlo} = 0$, which chooses with `_acb_poly_mulmid_method`
+between a single Gaussian integer product (`_acb_poly_mulmid_fmpzi`,
+which succeeds for well-scaled input), the transposed version and the
+classical version.
 :::
 :::
 
@@ -485,13 +484,19 @@ polynomials (four for a square) by `_arb_poly_addmulmid_mag`.
 :::
 
 ::: function
-int _acb_poly_mulmid_use_fmpzi(slong len1, slong len2, slong nlo, slong nhi, slong prec, int squaring)
+int _acb_poly_mulmid_method(int * fallback, acb_srcptr poly1, slong len1, acb_srcptr poly2, slong len2, slong nlo, slong nhi, slong prec)
 
-Returns whether `_acb_poly_mulmid` and `_acb_poly_mullow` should try
-`_acb_poly_mulmid_fmpzi` first: this is the case when the number $q$ of
-coefficient products in the window per input coefficient satisfies $q
-\ge 1$ and $q \cdot \mathit{prec}^{0.57} \ge 240$ (330 for squares).
-Both lengths must be at least 2.
+Returns the algorithm that `_acb_poly_mulmid` uses for the coefficients
+$\mathit{nlo}, \ldots, \mathit{nhi} - 1$ of the product:
+`ACB_POLY_MULMID_FMPZI`, `ACB_POLY_MULMID_TRANSPOSE` or
+`ACB_POLY_MULMID_CLASSICAL`, and sets `fallback` to the algorithm to use
+if `_acb_poly_mulmid_fmpzi` refuses the input. The cost model is that of
+`_arb_poly_mulmid_use_block`, computed from both parts of the
+coefficients and from the common-exponent blocks of the complex
+midpoints: fmpzi when both operands are single blocks and $(T h)^2
+\ell \ge (63 K)^2$, otherwise the transposed algorithm when $(T h)^2
+\ell \ge (126 K)^2$, otherwise the classical algorithm, at every
+precision.
 :::
 
 ::: function
@@ -1114,10 +1119,13 @@ truncated to length `n`. The underscore versions allow aliasing.
 ::: details
 If all coefficients of $h$ are real, the corresponding `arb_poly`
 function is used. Otherwise the Taylor series at the constant term is
-computed from Stirling's series after shifting the argument by a rising
-factorial (and using the reflection formula in the left half-plane),
-with the parameters of `acb_hypgeom_gamma_stirling_choose_param`, and
-composed with $h - h_0$
+computed, for short series, from the jet of `acb_hypgeom_lgamma_jet`
+(Stirling's series for each derivative of $\log\Gamma$, then an
+exponential for $\Gamma$ and $1/\Gamma$; see
+[](algorithms/special-functions/gamma#stirling-derivatives)), and otherwise from Stirling's series as a power series
+after shifting the argument by a rising factorial (and using the
+reflection formula in the left half-plane), with the parameters of
+`acb_hypgeom_gamma_stirling_choose_param`, and composed with $h - h_0$
 ([](algorithms/special-functions/gamma)). `acb_poly_lgamma_series`
 gives the principal branch of the log-gamma function, continuous away
 from the negative real axis.
@@ -1246,7 +1254,10 @@ void _acb_poly_zeta_em_tail_bsplit(acb_ptr z, const acb_t s, const acb_t Na, acb
 Evaluate the tail (the Bernoulli number terms) of the Euler–Maclaurin
 formula for $\zeta(s + x, a)$ as a power series, given $N + a$ and the
 series of $(N + a)^{-(s+x)}$, by the naive recurrence or by binary
-splitting.
+splitting. Both read the Bernoulli numbers through
+`bernoulli_cached_rev_t`, so that they are generated on the fly beyond
+the cache size limit (see [](bernoulli#cache-limit)); in that case the
+naive version evaluates the sum in nested form from the last term.
 :::
 
 ::: function

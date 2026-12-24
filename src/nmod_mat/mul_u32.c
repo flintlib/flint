@@ -75,12 +75,12 @@
     TODO investigations for crafting these BLAS-like functions suggest possible
     changes to machine_vectors.h. In detail, the primitives are local to this
     file rather than taken from machine_vectors.h because that header has no
-    signed widening multiply on any ISA (its vec4n_mul is _mm256_mul_epu32,
-    AVX2 only), no arithmetic 64-bit shift and no 64-bit compare; and because
-    the natural operand shape differs between the two families -- x86 reads the
-    even 32-bit halves of 64-bit lanes, NEON takes narrow 2x32 operands -- so a
-    common "vector of 4 ulong" abstraction would force a shuffle per operand on
-    one side or the other. Promoting these to machine_vectors.h as a
+    arithmetic 64-bit shift and no 64-bit compare, and its widening
+    multiplies (vec4n_mul, vec4n_mul_signed, AVX2 and NEON) take 64-bit
+    lanes; the natural operand shape differs between the two families -- x86
+    reads the even 32-bit halves of 64-bit lanes, NEON takes narrow 2x32
+    operands -- so that "vector of 4 ulong" abstraction costs a narrowing
+    (xtn) per operand on NEON. Promoting these to machine_vectors.h as a
     signed-integer tier is a worthwhile separate change. The header is still
     included so that this file follows FLINT's ISA detection and honours
     FLINT_MACHINE_VECTORS_FORCE_GENERIC.

@@ -65,7 +65,8 @@ TEST_FUNCTION_START(gr_mat_permanent, state)
                     status |= gr_mat_permanent_glynn(b, A, ctx);
                     break;
                 case 2:
-                    flint_set_num_threads(1 + n_randint(state, 5));
+                    if (iter % 8 == 0)
+                        flint_set_num_threads(1 + n_randint(state, 5));
                     status |= gr_mat_permanent_glynn_threaded(b, A, ctx);
                     break;
                 default:

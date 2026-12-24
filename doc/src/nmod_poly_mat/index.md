@@ -135,8 +135,8 @@ entries constant and equal), and 0 otherwise.
 :::
 
 ::: function
-void nmod_poly_mat_set_trunc(nmod_poly_mat_t res, const nmod_poly_mat_t pmat, long len)
-void nmod_poly_mat_truncate(nmod_poly_mat_t pmat, long len)
+void nmod_poly_mat_set_trunc(nmod_poly_mat_t res, const nmod_poly_mat_t pmat, slong len)
+void nmod_poly_mat_truncate(nmod_poly_mat_t pmat, slong len)
 
 Sets `res` to `pmat` with every entry truncated to length `len`
 (reduced modulo $x^{\mathit{len}}$), respectively truncates `pmat` in

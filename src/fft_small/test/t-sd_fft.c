@@ -203,9 +203,8 @@ static ulong sd_dot_nmod(const sd_fft_ctx_t Q, const double* d, const ulong* u, 
         out_data[t] = sum_{i < otrunc} in_data[sd_fft_ctx_trunc_index(L, i)]
                                           * sd_fft_ctx_w(Q, i)^t.
 */
-void test_sd_fft_trunc_tr(sd_fft_ctx_t Q, ulong minL, ulong maxL, ulong ireps, flint_rand_t state)
+void test_sd_fft_trunc_tr(sd_fft_ctx_t Q, ulong minL, ulong maxL, ulong ireps, ulong irepmul, flint_rand_t state)
 {
-    ulong irepmul = 10;
 
     for (ulong L = minL; L <= maxL; L++)
     {
@@ -279,11 +278,13 @@ void test_sd_fft_trunc_tr(sd_fft_ctx_t Q, ulong minL, ulong maxL, ulong ireps, f
 /*
     sd_ifft_trunc_tr is the transpose of sd_ifft_trunc, so
         <sd_ifft_trunc(a), v> == <a, sd_ifft_trunc_tr(v)>.
-    Both are linear maps on the first `m` entries of the array.
+    Both are linear maps on the first `m` entries of the array, so the
+    entries from `m` on are set to values in (-3n, 3n) that neither may read:
+    sd_ifft_trunc_tr writes some of them before reading them (see the
+    invariant at the top of sd_ifft_tr.c).
 */
-void test_sd_ifft_trunc_tr(sd_fft_ctx_t Q, ulong minL, ulong maxL, ulong ireps, flint_rand_t state)
+void test_sd_ifft_trunc_tr(sd_fft_ctx_t Q, ulong minL, ulong maxL, ulong ireps, ulong irepmul, flint_rand_t state)
 {
-    ulong irepmul = 10;
 
     for (ulong L = minL; L <= maxL; L++)
     {
@@ -310,10 +311,14 @@ void test_sd_ifft_trunc_tr(sd_fft_ctx_t Q, ulong minL, ulong maxL, ulong ireps, 
 
             for (ulong i = 0; i < m; i++)
                 data[i] = (double) A[i];
+            for (ulong i = m; i < Xn; i++)
+                data[i] = (double) n_randint(state, 6*Q->mod.n - 1) - (3*Q->p - 1);
             sd_ifft_trunc(Q, data, L, trunc);
 
             for (ulong i = 0; i < m; i++)
                 datat[i] = (double) V[i];
+            for (ulong i = m; i < Xn; i++)
+                datat[i] = (double) n_randint(state, 6*Q->mod.n - 1) - (3*Q->p - 1);
             sd_ifft_trunc_tr(Q, datat, L, trunc);
 
             lhs = sd_dot_nmod(Q, data, V, m);
@@ -468,7 +473,10 @@ void test_sd_fft_tr_extreme(sd_fft_ctx_t Q, ulong minL, ulong maxL, ulong reps, 
 
             for (i = 0; i < nout; i++)
             {
-                if (a[i] != floor(a[i]) || !vec1d_same_mod(a[i], b[i], Q->p, Q->pinv))
+                /* documented output ranges: (-3n, 3n) for ifft_tr, like
+                   sd_fft_trunc, and (-2n, 2n) for fft_tr */
+                if (a[i] != floor(a[i]) || !vec1d_same_mod(a[i], b[i], Q->p, Q->pinv)
+                    || fabs(a[i]) >= (inverse ? 3 : 2)*Q->p)
                 {
                     flint_printf("FAIL: %s with extreme inputs\n"
                                  "p: %wu\ndepth: %wu\nitrunc: %wu\notrunc: %wu\n"
@@ -502,10 +510,14 @@ TEST_FUNCTION_START(sd_fft, state)
         sd_fft_ctx_init_prime(Q, UWORD(0x0003f00000000001));
         test_sd_fft_trunc(Q, 0, 19, 20, state);
         test_sd_fft_trunc_extreme(Q, 0, 14, 40, state);
-        test_sd_fft_trunc_tr(Q, 0, 14, 5, state);
-        test_sd_ifft_trunc_tr(Q, 0, 14, 5, state);
+        test_sd_fft_trunc_tr(Q, 0, 14, 5, 10, state);
+        test_sd_ifft_trunc_tr(Q, 0, 14, 5, 10, state);
         test_transposed_convolution(Q, 1, 13, 4, state);
         test_sd_fft_tr_extreme(Q, 0, 14, 40, state);
+        /* a few deeper transposed transforms, with fewer repetitions */
+        test_sd_fft_trunc_tr(Q, 15, 17, 3, 0, state);
+        test_sd_ifft_trunc_tr(Q, 15, 17, 3, 0, state);
+        test_transposed_convolution(Q, 15, 16, 2, state);
         sd_fft_ctx_clear(Q);
     }
 
@@ -527,9 +539,10 @@ TEST_FUNCTION_START(sd_fft, state)
         sd_fft_ctx_init_prime(Q, UWORD(257));
         test_sd_fft_trunc(Q, 0, 8, 5, state);
         test_sd_fft_trunc_extreme(Q, 0, 8, 40, state);
-        test_sd_fft_trunc_tr(Q, 0, 8, 5, state);
-        test_sd_ifft_trunc_tr(Q, 0, 8, 5, state);
+        test_sd_fft_trunc_tr(Q, 0, 8, 5, 10, state);
+        test_sd_ifft_trunc_tr(Q, 0, 8, 5, 10, state);
         test_transposed_convolution(Q, 1, 8, 4, state);
+        test_sd_fft_tr_extreme(Q, 0, 8, 40, state);
         sd_fft_ctx_clear(Q);
     }
 

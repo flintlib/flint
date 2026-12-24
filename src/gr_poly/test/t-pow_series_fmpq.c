@@ -14,8 +14,6 @@
 #include "fmpq.h"
 #include "gr_poly.h"
 
-FLINT_DLL extern gr_static_method_table _ca_methods;
-
 /* Defined in t-pow_series_fmpq.c, t-pow_series_ui.c and t-pow_ui.c */
 #define test test_pow_series_fmpq
 int
@@ -45,10 +43,7 @@ test(flint_rand_t state, int which)
         fmpq_set_fmpz(p, fmpq_numref(pq));
         fmpq_set_fmpz(q, fmpq_denref(pq));
 
-        if (ctx->methods == _ca_methods)
-            n = n_randint(state, 5);
-        else
-            n = n_randint(state, 10);
+        n = n_randint(state, 10);
 
         GR_MUST_SUCCEED(gr_poly_randtest(A, state, 10, ctx));
         GR_MUST_SUCCEED(gr_poly_randtest(Apq, state, 10, ctx));
@@ -98,10 +93,7 @@ test(flint_rand_t state, int which)
         fmpq_randtest(q, state, 4);
         fmpq_add(pq, p, q);
 
-        if (ctx->methods == _ca_methods)
-            n = n_randint(state, 5);
-        else
-            n = n_randint(state, 10);
+        n = n_randint(state, 10);
 
         GR_MUST_SUCCEED(gr_poly_randtest(A, state, 10, ctx));
         GR_MUST_SUCCEED(gr_poly_randtest(Aq, state, 10, ctx));

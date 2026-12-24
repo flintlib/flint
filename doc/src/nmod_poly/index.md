@@ -515,6 +515,22 @@ name choose the algorithm from the lengths and the number of bits of $n$:
 
 - the classical algorithm, computing each coefficient as a dot product
   with `_nmod_vec_dot_rev` (see [](nmod_vec/dot)), for short operands;
+- for a shorter operand of 3 to 16 coefficients (12 with NEON), the same
+  products in rows: one `_nmod_vec_scalar_addmul_nmod` of the longer
+  operand per coefficient of the shorter one, where these scalar products
+  have a vector kernel (see [](nmod_vec/simd)) and the products do not fit
+  one word or the shorter operand has at most 4 coefficients; for middle
+  products whose sums fit in one word, rows without reduction, for a
+  shorter operand of up to 64 coefficients;
+- with AVX2 or NEON, for a shorter operand from about 12 to a few hundred
+  coefficients and $n < 2^{50}$ ($n < 2^{32}$ with NEON, $n < 2^{52}$ and
+  up to a few thousand coefficients with AVX512-IFMA), Karatsuba's
+  algorithm with vectorized base cases [@KO1962];
+- with AVX512-IFMA, for a shorter operand of at least 4 to 12 and at most
+  64 to 511 coefficients, depending on the processor and on $n$, a vector
+  kernel of the classical algorithm that accumulates the products of 8
+  coefficients at a time in registers (above $2^{52}$, for odd $n$ and
+  powers of 2);
 - [Kronecker substitution](algorithms/polynomials/kronecker) (`KS`), which
   packs the coefficients into integers and multiplies those with
   `flint_mpn_mul`, and its multipoint variants `KS2` and `KS4` [@Har2009a],
@@ -612,12 +628,13 @@ void nmod_poly_mul_classical(nmod_poly_t res, const nmod_poly_t poly1, const nmo
 
 Set `res` to the product by the classical algorithm, with
 $O(\mathit{len1} \cdot \mathit{len2})$ operations. The underscore version
-requires $\mathit{len1} \ge \mathit{len2} \ge 1$ and does not allow
-aliasing.
+requires $\mathit{len1}, \mathit{len2} \ge 1$, in either order, and does
+not allow aliasing.
 
 ::: details
 If $(n-1)^2 \min(\mathit{len1}, \mathit{len2})$ fits in one word, the
-products are accumulated without reduction and every coefficient is
+products are accumulated without reduction, one pass over the longer
+operand for each coefficient of the shorter one, and every coefficient is
 reduced once at the end. Otherwise each coefficient is a dot product
 computed with `_nmod_vec_dot_rev`, whose method is chosen once for the
 longest dot product. Squaring uses the symmetry of the product and does
@@ -630,8 +647,8 @@ void _nmod_poly_mullow_classical(nn_ptr res, nn_srcptr poly1, slong len1, nn_src
 void nmod_poly_mullow_classical(nmod_poly_t res, const nmod_poly_t poly1, const nmod_poly_t poly2, slong trunc)
 
 Set `res` to the product modulo $x^{\mathit{trunc}}$ by the classical
-algorithm. The underscore version requires $\mathit{len1} \ge
-\mathit{len2} \ge 1$ and $1 \le \mathit{trunc} \le \mathit{len1} +
+algorithm. The underscore version requires $\mathit{len1}, \mathit{len2}
+\ge 1$, in either order, and $1 \le \mathit{trunc} \le \mathit{len1} +
 \mathit{len2} - 1$, and does not allow aliasing.
 :::
 
@@ -1605,8 +1622,9 @@ allowed.
 
 ::: details
 For moduli below $2^{\bits - 1}$, lengths below
-`FLINT_MULMOD_SHOUP_THRESHOLD` (23 on common platforms) use Horner's rule
-with `nmod_mul`, lengths up to 50 Horner's rule with
+`FLINT_MULMOD_SHOUP_THRESHOLD` (0 to 14 depending on the processor) use
+Horner's rule with the products of `nmod` (reduced in one word for
+$n < 2^{\bits/2}$), lengths up to 50 Horner's rule with
 [Shoup multiplication](algorithms/arithmetic/shoup) by the fixed $c$
 (with lazy reduction if $3n - 1 \le 2^{\bits}$), and longer polynomials
 rectangular splitting. For larger moduli, Horner's rule is used up to
@@ -1825,10 +1843,11 @@ a single middle product by Bluestein's chirp transform [@Blu1970]
 and interpolation is two products [@BS2005]. The functions take $r$ with
 $q = r^2$, so that $q^{i^2/2} = r^{i^2}$ needs no square root, and use the
 points $1, r^2, r^4, \ldots$. The value $r$ must be reduced and
-invertible modulo $n$. For interpolation and extrapolation the points must
-be distinct with $r^{2k} - 1$ invertible, which for prime $n$ means that
-the multiplicative order of $r^2$ exceeds the number of points. See
-[](nmod_poly/multipoint#geometric).
+invertible modulo $n$. Interpolation and extrapolation also need $r^{2t}
+- 1$ invertible for $1 \le t < N$, where $N$ is given in each entry below
+(the number of points, or `len`); for prime $n$ this means that none of
+$r^2, r^4, \ldots, r^{2(N-1)}$ is 1, that is, that the multiplicative
+order of $r^2$ is at least $N$. See [](nmod_poly/multipoint#geometric).
 
 ::: type
 nmod_geometric_progression_struct
@@ -1838,27 +1857,34 @@ Precomputed data for evaluation, interpolation and extrapolation at the
 points $1, r^2, \ldots, r^{2(\mathit{len} - 1)}$: scaling vectors, the
 polynomials to multiply by and, optionally, their `fft_small` transforms.
 The functions using it only read it, so several threads can use one
-progression at the same time.
+progression at the same time, also when transforms are stored.
 :::
 
 ::: function
 void nmod_geometric_progression_init(nmod_geometric_progression_t G, ulong r, slong len, nmod_t mod)
 void _nmod_geometric_progression_init_function(nmod_geometric_progression_t G, ulong r, slong len, nmod_t mod, ulong function)
 
-Initialise `G` for the points $1, r^2, \ldots, r^{2(\mathit{len}-1)}$.
-`len` must be at least the number of points and at least the length of
-the polynomials used. `nmod_geometric_progression_init` prepares
-evaluation, interpolation and extrapolation; the second function only the
-functionalities selected by the bits of `function`: bit 0 evaluation, bit
-1 interpolation, bit 2 extrapolation, and bit 3 stored transforms.
+Initialise `G` for the points $1, r^2, r^4, \ldots, r^{2(\mathit{len}-1)}$.
+The bits of `function` select what is precomputed: bit 0 evaluation, bit 1
+interpolation, bit 2 extrapolation, bit 3 stored `fft_small` transforms.
+For example, `function` = 1 prepares evaluation only, 3 evaluation and
+interpolation, 5 evaluation and extrapolation, 15 all three with stored
+transforms; `nmod_geometric_progression_init` prepares all three, as
+`function` = 7.
+
+The value $r$ must be reduced modulo $n$ and invertible. With evaluation
+alone (`function` = 1 or 9) there is no other constraint; otherwise $r^{2t}
+- 1$ must be invertible modulo $n$ for $1 \le t < \mathit{len}$ (for prime
+$n$: none of $r^2, r^4, \ldots, r^{2(\mathit{len}-1)}$ is 1), and the
+initialisation throws if it is not. `len` must be at least the number of
+points and at least the length of the polynomials to be evaluated or
+interpolated; it may be 0, for calls with no point.
 
 ::: details
 The precomputation takes $O(\mathit{len})$ operations and space for at
 most $11 \mathit{len}$ coefficients: $3 \mathit{len}$ for evaluation, $3
 \mathit{len}$ for interpolation and $6 \mathit{len}$ for extrapolation,
-of which $\mathit{len}$ are shared with interpolation. The constraints on
-$r$ are those of the section introduction; evaluation alone (`function`
-= 1 or 9) only needs $r$ invertible.
+of which $\mathit{len}$ are shared with interpolation.
 
 If bit 3 is set, `_nmod_geometric_progression_init_fft` is called with all
 three bounds equal to `len`. It stores the `fft_small` transforms of the
@@ -1871,34 +1897,41 @@ are the images of $v$ through the transposed inverse transform
 (`_mul_precomp_init_tr`), and each product is a transposed product
 (`_nmod_poly_mul_tr_precomp`) with transforms of length $v_n$ rounded up
 to a multiple of 256, where $v_n = 2 \mathit{len} - 1$ (evaluation) or
-$\mathit{len} - 1$ (extrapolation), instead of a power of two; see
+$\mathit{len} - 1$ (extrapolation), instead of a power of two or the
+length of the full product; see
 [](algorithms/polynomials/middle-product#transposed-fft). Interpolation
 stores the forward transform of its series (`_mul_precomp_init`). A call
-uses the stored data only where it is cheaper than the product without
-them. The bit is ignored without `fft_small`. Each stored transform takes
-$\mathit{np} \cdot 2^d$ doubles, where $\mathit{np}$ is the number of
-primes `fft_small` needs for the modulus and $2^d$ is the smallest power
-of two at least $2 \mathit{len} - 1$ (evaluation, interpolation) or at
-least $\mathit{len} - 1$ (each of the two transforms for extrapolation).
+uses a stored transform only where the product without it would also run
+`fft_small`, not a kernel of the dispatchers, and where the stored
+transform, which may be longer than this product needs, is estimated to
+cost less. The bit is ignored without `fft_small`. Each stored transform
+takes $\mathit{np} \cdot \max(2^d, 256)$ doubles, where $\mathit{np}$ is
+the number of primes `fft_small` needs for the modulus and $2^d$ is the
+smallest power of two at least $2 \mathit{len} - 1$ (evaluation,
+interpolation) or at least $\mathit{len} - 1$ (each of the two transforms
+for extrapolation).
 :::
 :::
 
 ::: function
 void _nmod_geometric_progression_init_fft(nmod_geometric_progression_t G, slong ev_len, slong int_len, slong ext_len)
 
-Stores the `fft_small` transforms described above for the
-functionalities of `G`, with a separate bound, at most `G->len`, for each:
-evaluation of polynomials of length at most `ev_len`, interpolation from
-at most `int_len` points, and extrapolation from at most `ext_len`
-values. A bound 0 removes the stored transforms of the functionality and
-a negative bound keeps them unchanged. Smaller bounds give shorter
-transforms for evaluation ($\mathit{ev\_len} + \mathit{len} - 1$ instead
-of $2 \mathit{len} - 1$) and interpolation (about
+Stores in `G` the `fft_small` transforms described above, for the
+functionalities `G` was prepared for, with a separate bound for each, at
+most `G->len`: evaluation of polynomials of length at most `ev_len`,
+interpolation from at most `int_len` points, extrapolation from at most
+`ext_len` values. They replace the transforms stored before for the
+functionality, if any. A bound 0 stores none for the functionality, and a
+negative bound keeps its transforms unchanged: for instance, `ev_len` can
+change between batches of evaluations of different lengths without
+rebuilding the transform of interpolation. Bit 3 of `function` is the
+case `ev_len` = `int_len` = `ext_len` = `len`. Smaller bounds give
+shorter transforms for evaluation ($\mathit{ev\_len} + \mathit{len} - 1$
+instead of $2 \mathit{len} - 1$, down to half) and interpolation (about
 $2\,\mathit{int\_len}$), and may need fewer primes; the extrapolation
-transforms have length $\mathit{len} - 1$ whatever `ext_len`, which
-only bounds the number of primes. Longer inputs remain possible
-without the stored transforms. Must not be called while other threads use
-`G`.
+transforms have length $\mathit{len} - 1$ whatever `ext_len`, which only
+bounds the number of primes. Longer inputs remain possible, without the
+stored transforms. Must not be called while other threads use `G`.
 :::
 
 ::: function
@@ -1911,8 +1944,9 @@ Frees the memory used by `G`.
 void _nmod_poly_evaluate_geometric_nmod_vec_fast_precomp(nn_ptr vs, nn_srcptr poly, slong ilen, const nmod_geometric_progression_t G, slong olen, nmod_t mod)
 
 Sets `vs[i]` to $\mathit{poly}(r^{2i})$ for $0 \le i < \mathit{olen}$,
-using `G` prepared for evaluation. Requires $\mathit{ilen}, \mathit{olen}
-\le$ `G->len`.
+where $r$ is the value `G` was built with (the first `olen` points of
+`G`), using `G` prepared for evaluation. Requires $\mathit{ilen},
+\mathit{olen} \le$ `G->len`.
 
 ::: details
 With $q = r^2$, $\mathit{poly}(q^j) = q^{-j^2/2} \sum_i
@@ -1926,26 +1960,32 @@ $\sum_k r^{k^2} x^k$, followed by a scaling by $r^{-j^2}$.
 void _nmod_poly_evaluate_geometric_nmod_vec_fast(nn_ptr ys, nn_srcptr coeffs, slong ilen, ulong r, slong olen, nmod_t mod)
 void nmod_poly_evaluate_geometric_nmod_vec_fast(nn_ptr ys, const nmod_poly_t poly, ulong r, slong olen)
 
-The same with a temporary precomputation for evaluation.
+Evaluates (`coeffs`, `ilen`), or `poly`, at the first `olen` powers of
+$r^2$, that is $1, r^2, \ldots, r^{2(\mathit{olen}-1)}$, writing the values
+to `ys`. The value $r$ must be reduced and invertible modulo $n$. Builds a
+temporary precomputation for evaluation.
 :::
 
 ::: function
 void _nmod_poly_evaluate_geometric_nmod_vec_iter(nn_ptr ys, nn_srcptr coeffs, slong ilen, ulong r, slong olen, nmod_t mod)
 void nmod_poly_evaluate_geometric_nmod_vec_iter(nn_ptr ys, const nmod_poly_t poly, ulong r, slong olen)
 
-The same by evaluating at each point with `_nmod_poly_evaluate_nmod`. No
-condition on $r$.
+Evaluates (`coeffs`, `ilen`), or `poly`, at the first `olen` powers of
+$r^2$, writing the values to `ys`, by Horner's method at each point
+(`_nmod_poly_evaluate_nmod`), in $O(\mathit{ilen} \cdot \mathit{olen})$
+operations. The value $r$ must be reduced; it need not be invertible.
 :::
 
 ::: function
 void _nmod_poly_interpolate_geometric_nmod_vec_fast_precomp(nn_ptr poly, nn_srcptr v, const nmod_geometric_progression_t G, slong len, nmod_t mod)
 void nmod_poly_interpolate_geometric_nmod_vec_fast_precomp(nmod_poly_t poly, nn_srcptr v, const nmod_geometric_progression_t G, slong len)
 
-Set `poly` to the polynomial of length at most `len` taking the values
-`v[i]` at $r^{2i}$, $0 \le i < \mathit{len}$, using `G` prepared for
-interpolation. Requires $1 \le \mathit{len} \le$ `G->len`. The
-underscore version writes `len` coefficients and does not allow `poly`
-to overlap `v`.
+Sets `poly` to the unique polynomial of length at most `len` taking the
+reduced values `v[i]` at $r^{2i}$, $0 \le i < \mathit{len}$, where $r$ is
+the value `G` was built with, using `G` prepared for interpolation.
+Requires $\mathit{len} \le$ `G->len`; for $\mathit{len} = 0$ the
+polynomial is zero. The underscore version writes `len` coefficients and
+does not allow `poly` to overlap `v`.
 
 ::: details
 Following [@BS2005, §5], the values are first converted to the Newton
@@ -1958,31 +1998,54 @@ $\prod_{k \le i} (q^k - 1)$ and $q^{i(i-1)/2}$.
 ::: function
 void nmod_poly_interpolate_geometric_nmod_vec_fast(nmod_poly_t poly, ulong r, nn_srcptr ys, slong len)
 
-The same with a temporary precomputation for interpolation.
+Sets `poly` to the unique polynomial of length at most `len` taking the
+values `ys[i]` at $r^{2i}$, $0 \le i < \mathit{len}$. The values and $r$
+must be reduced, $r$ invertible and $r^{2t} - 1$ invertible for $1 \le t
+< \mathit{len}$ (for prime $n$: none of $r^2, \ldots,
+r^{2(\mathit{len}-1)}$ is 1). `ys` must not be the coefficients of
+`poly`. Builds a temporary precomputation for interpolation.
 :::
 
 ::: function
 void nmod_poly_extrapolate_geometric(nn_ptr oval, slong olen, nn_srcptr ival, slong ilen, slong offset, ulong r, nmod_t mod)
 void nmod_poly_extrapolate_geometric_precomp(nn_ptr oval, slong olen, nn_srcptr ival, slong ilen, slong offset, const nmod_geometric_progression_t G)
 
-Given the values `ival` of a polynomial $f$ of degree less than
-$\mathit{ilen}$ at `ilen` consecutive points of the progression, compute
-its values `oval` at `olen` consecutive points starting `offset`
-positions later, without computing $f$. The points must not overlap:
-$\mathit{offset} \ge \mathit{ilen}$ (forward) or $\mathit{offset} +
-\mathit{olen} \le 0$ (backward).
+Extrapolates the `ilen` values `ival` of a polynomial at consecutive
+points of a geometric progression of ratio $r^2$ to its `olen` values
+`oval` at consecutive points of the same progression, placed `offset`
+positions after the input points (before them if `offset` is negative),
+without computing the polynomial.
+
+Precisely, let $c$ be invertible modulo $n$ and $k \ge 0$. If `ival`
+holds the values $f(c \cdot r^{2(k+i)})$, $0 \le i < \mathit{ilen}$, of a
+polynomial $f$ of degree less than `ilen`, then `oval` receives the values
+$f(c \cdot r^{2(\ell+j)})$, $0 \le j < \mathit{olen}$, with $\ell = k +
+\mathit{offset}$. The functions need neither $c$ nor $k$ and $\ell$, only
+their difference `offset`. The value $r$ must be reduced modulo $n$, and
+there are two cases:
+
+- forward extrapolation, $\mathit{offset} > 0$: the input and output
+  points must be disjoint, $\mathit{offset} \ge \mathit{ilen}$ (that is,
+  $\ell \ge k + \mathit{ilen}$); $r^{2t} - 1$ must be invertible for $1
+  \le t < \mathit{offset} + \mathit{olen}$ (for prime $n$: none of $r^2,
+  \ldots, r^{2(\mathit{offset} + \mathit{olen} - 1)}$ is 1); and with
+  `_precomp`, `G->len` must be at least $\mathit{offset} + \mathit{olen}$;
+- backward extrapolation, $\mathit{offset} < 0$: the points must be
+  disjoint, $\mathit{offset} + \mathit{olen} \le 0$ (that is, $\ell +
+  \mathit{olen} \le k$); $r^{2t} - 1$ must be invertible for $1 \le t <
+  \mathit{ilen} - \mathit{offset}$; and with `_precomp`, `G->len` must be
+  at least $\mathit{ilen} - \mathit{offset}$.
+
+`G` must be prepared for extrapolation (bit 2 of `function`); the function
+without `_precomp` builds a temporary `G` of exactly that length, from $r$
+and `mod`. For $\mathit{ilen} \le 1$ the output is constant, and for
+$\mathit{olen} = 0$ nothing is written.
 
 ::: details
-Precisely, for any invertible $c$ and $k \ge 0$ (which the functions need
-not know), if `ival[i]` $= f(c \cdot r^{2(k+i)})$ for $0 \le i <
-\mathit{ilen}$, then `oval[j]` $= f(c \cdot r^{2(\ell + j)})$ for $0 \le j
-< \mathit{olen}$ with $\ell = k + \mathit{offset}$. This uses one middle
-product. In the forward case none of $r^2, \ldots, r^{2(\mathit{offset} +
-\mathit{olen} - 1)}$ may be 1, and `G->len` must be at least
-$\mathit{offset} + \mathit{olen}$; in the backward case the same holds for
-$\mathit{ilen} - \mathit{offset}$. `G` must be prepared for
-extrapolation; the function without `_precomp` builds a temporary `G`.
-For $\mathit{ilen} \le 1$ the output is constant.
+The values are scaled by precomputed products of the $q^t - 1$ ($q =
+r^2$), multiplied by one fixed polynomial of `G` (a middle product with
+$\sum_i x^i / (q^{i+1} - 1)$ forward, $\sum_i x^i / (q^{-i-1} - 1)$
+backward), and scaled again.
 :::
 :::
 

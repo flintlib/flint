@@ -12,6 +12,7 @@
 #include "arb/impl.h"
 #include "arb_poly.h"
 #include "arb_poly/impl.h"
+#include "arb_hypgeom.h"
 #include "arb_hypgeom/impl.h"
 
 void _arb_poly_lgamma_series_at_one(arb_ptr u, slong len, slong prec)
@@ -267,6 +268,15 @@ _arb_poly_gamma_series(arb_ptr res, arb_srcptr h, slong hlen, slong len, slong p
             _arb_poly_rising_ui_series(u, f, FLINT_MIN(2, len), r - 1, rflen, wp);
             _arb_poly_mullow(v, t, len, u, rflen, len, wp);
         }
+    }
+    else if (!(arb_contains_int(h) && !arb_is_positive(h)) && _arb_hypgeom_lgamma_jet_use(len, prec))
+    {
+        /* gamma(h + eps) = gamma(h) exp(sum_(j>=1) [eps^j] log Gamma(h + eps) eps^j) */
+        arb_zero(t);
+        arb_hypgeom_lgamma_jet(t + 1, h, 1, len - 1, wp);
+        _arb_poly_exp_series(u, t, len, len, wp);
+        arb_hypgeom_gamma(f, h, wp);
+        _arb_vec_scalar_mul(v, u, len, f, wp);
     }
     else
     {

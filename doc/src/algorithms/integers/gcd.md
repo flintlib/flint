@@ -257,6 +257,11 @@ Euclidean algorithms with special handling of small quotients.
 **`fmpz_xgcd_partial`.** FLINT's own Lehmer algorithm with the
 Jebelean condition of [](#lehmer), which stops when the remainder falls
 below a bound $L$ and returns the last two remainders and cofactors.
+To stop at exactly the first remainder $\le L$, a step on the leading
+words $\lfloor r_i / 2^b \rfloor$ is only taken when the current
+remainder, which differs from its approximation by less than
+$(|a| + |b|) \, 2^b$ for the current matrix entries $a, b$, is certainly
+above $L$; the last few steps before the bound are full divisions.
 It is the partial Euclidean algorithm of Shanks's NUCOMP and NUDUPL for
 binary quadratic forms in `qfb`, and is also used by Cornacchia's
 algorithm in `ecpp`.

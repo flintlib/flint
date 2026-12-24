@@ -35,6 +35,7 @@
 #include "t-digamma.c"
 #include "t-div.c"
 #include "t-dot.c"
+#include "t-elem_small.c"
 #include "t-dot_fmpz.c"
 #include "t-dot_si.c"
 #include "t-dot_siui.c"
@@ -52,6 +53,7 @@
 #include "t-inv.c"
 #include "t-lambertw.c"
 #include "t-lgamma.c"
+#include "t-lindep.c"
 #include "t-log1p.c"
 #include "t-log.c"
 #include "t-log_sin_pi.c"
@@ -114,6 +116,7 @@ test_struct tests[] =
     TEST_FUNCTION(acb_digamma),
     TEST_FUNCTION(acb_div),
     TEST_FUNCTION(acb_dot),
+    TEST_FUNCTION(acb_elem_small),
     TEST_FUNCTION(acb_dot_fmpz),
     TEST_FUNCTION(acb_dot_si),
     TEST_FUNCTION(acb_dot_siui),
@@ -131,6 +134,7 @@ test_struct tests[] =
     TEST_FUNCTION(acb_inv),
     TEST_FUNCTION(acb_lambertw),
     TEST_FUNCTION(acb_lgamma),
+    TEST_FUNCTION(acb_lindep),
     TEST_FUNCTION(acb_log1p),
     TEST_FUNCTION(acb_log),
     TEST_FUNCTION(acb_log_sin_pi),

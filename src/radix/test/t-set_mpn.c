@@ -67,7 +67,8 @@ TEST_FUNCTION_START(radix_set_mpn, state)
             n2 = radix_set_mpn_need_alloc(n, radix);
         } while (n2 > 8000);
 
-        flint_set_num_threads(1 + n_randint(state, 8));
+        if (iter % 8 == 0)
+            flint_set_num_threads(1 + n_randint(state, 8));
         a = flint_malloc(n * sizeof(ulong));
         b = flint_malloc(n2 * sizeof(ulong));
         c = flint_malloc(n2 * sizeof(ulong));

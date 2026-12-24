@@ -50,8 +50,9 @@ of a form whose order has only small prime factors, except possibly one
 larger prime (a two-stage method like Pollard's $p - 1$), and
 `qfb_exponent` and `qfb_exponent_grh` compute the exponent of the class
 group from the orders of prime forms (`qfb_prime_form`) for small primes;
-the GRH version uses enough primes to generate the group if the
-generalised Riemann hypothesis holds. The exponent is a multiple of the
+the GRH version uses enough primes to generate the group by a theorem
+of Bach that relies on the extended Riemann hypothesis, which FLINT takes
+as proved ([](guide/correctness/guarantees#grh)). The exponent is a multiple of the
 order of every element and divides $h(D)$; for most discriminants the
 class group is cyclic or nearly so, and the exponent is close to $h(D)$.
 The stage 1 bound `B1` should be at least about 8200 (see the warning at

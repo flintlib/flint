@@ -1,5 +1,7 @@
 /*
     Copyright (C) 2014 Fredrik Johansson
+    Copyright (C) 2026 Fredrik Johansson
+    Developed using Claude Opus 5.5 (BSGS dispatch)
 
     This file is part of FLINT.
 
@@ -12,10 +14,32 @@
 #include "acb.h"
 #include "acb_hypgeom.h"
 
+/* Whether to compute the rising factorial directly rather than as
+   a quotient of gamma functions. From about 16000 bits, the BSGS
+   algorithm used by acb_hypgeom_rising_ui_rec beats two Stirling series
+   evaluations up to n of 1.7 prec at 20000 bits and 2.8 prec at 65536
+   bits (when x is not already large, so that the gamma functions do not
+   themselves need argument reduction). */
+static int
+_rising_use_rec(const acb_t x, ulong n, slong prec)
+{
+    double c;
+
+    if (n < FLINT_MAX(prec, 100))
+        return 1;
+
+    if (prec < 16000 || arf_cmpabs_ui(arb_midref(acb_realref(x)), prec / 4) >= 0 ||
+        arf_cmpabs_ui(arb_midref(acb_imagref(x)), prec / 4) >= 0)
+        return 0;
+
+    c = FLINT_MIN(1.0 + prec / 30000.0, 3.0);
+    return n < c * prec;
+}
+
 void
 acb_hypgeom_rising_ui(acb_t y, const acb_t x, ulong n, slong prec)
 {
-    if (n < FLINT_MAX(prec, 100))
+    if (_rising_use_rec(x, n, prec))
     {
         acb_hypgeom_rising_ui_rec(y, x, n, prec);
     }

@@ -59,7 +59,8 @@ TEST_FUNCTION_START(radix_get_mpn, state)
 
         radix_init_randtest(radix, state);
         n = n_randint(state, 5000);
-        flint_set_num_threads(1 + n_randint(state, 8));
+        if (iter % 8 == 0)
+            flint_set_num_threads(1 + n_randint(state, 8));
 
         a = flint_malloc(n * sizeof(ulong));
         b = flint_malloc((n + 1) * sizeof(ulong));

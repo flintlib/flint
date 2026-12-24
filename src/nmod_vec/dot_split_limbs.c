@@ -35,7 +35,7 @@
 
     The unreduced total is formed on three limbs and reduced at the end:
     the result is exact for any length and both the two-limb and the
-    three-limb bands of _nmod_vec_dot_params are covered. The three
+    three-limb bands are covered. The three
     variants (vec1[i] * vec2[i], vec1[i] * vec2[len-1-i] and
     vec1[i] * vec2[i][offset]) differ only in how the entries of vec2 are
     loaded.
@@ -43,6 +43,7 @@
 
 #include "nmod.h"
 #include "nmod_vec.h"
+#include "impl_simd.h"
 
 #if NMOD_VEC_HAVE_DOT_SPLIT_LIMBS
 
@@ -215,20 +216,12 @@ split_limbs_add_shifted(ulong * t2, ulong * t1, ulong * t0, ulong x, int sh)
     if (t2 == 0)                                                            \
         NMOD2_RED2(res, t1, t0, mod);                                       \
     else                                                                    \
-    {                                                                       \
-        NMOD_RED(t2, t2, mod);                                              \
-        NMOD_RED3(res, t2, t1, t0, mod);                                    \
-    }                                                                       \
+        _NMOD_VEC_DOT3_RED(res, t2, t1, t0, mod);                           \
     return res;
 
 ulong
-_nmod_vec_dot_split_limbs(nn_srcptr vec1, nn_srcptr vec2, slong len, nmod_t mod)
+_nv_dot_split_limbs(nn_srcptr vec1, nn_srcptr vec2, slong len, nmod_t mod)
 {
-    /* the parameters may come from a longer length: short products are
-       faster with the scalar code */
-    if (len < NMOD_VEC_DOT_SPLIT_LIMBS_MIN_LEN)
-        return _nmod_vec_dot(vec1, vec2, len, mod, _nmod_vec_dot_params(len, mod));
-
 #define LOAD2(k) V_LOAD(vec2 + (k))
 #define ELT2(k) vec2[k]
     SPLIT_LIMBS_BODY(LOAD2, ELT2)
@@ -237,11 +230,8 @@ _nmod_vec_dot_split_limbs(nn_srcptr vec1, nn_srcptr vec2, slong len, nmod_t mod)
 }
 
 ulong
-_nmod_vec_dot_split_limbs_rev(nn_srcptr vec1, nn_srcptr vec2, slong len, nmod_t mod)
+_nv_dot_split_limbs_rev(nn_srcptr vec1, nn_srcptr vec2, slong len, nmod_t mod)
 {
-    if (len < NMOD_VEC_DOT_SPLIT_LIMBS_MIN_LEN)
-        return _nmod_vec_dot_rev(vec1, vec2, len, mod, _nmod_vec_dot_params(len, mod));
-
 #if defined(__AVX512F__)
     const __m512i rev = _mm512_set_epi64(0, 1, 2, 3, 4, 5, 6, 7);
 #define LOAD2(k) _mm512_permutexvar_epi64(rev, V_LOAD(vec2 + len - 8 - (k)))
@@ -254,13 +244,24 @@ _nmod_vec_dot_split_limbs_rev(nn_srcptr vec1, nn_srcptr vec2, slong len, nmod_t 
 #undef ELT2
 }
 
+/* exported, for t-dot_simd and callers outside FLINT; the functions of the
+   bands call the hidden functions above (impl_simd.h) */
+ulong
+_nmod_vec_dot_split_limbs(nn_srcptr vec1, nn_srcptr vec2, slong len, nmod_t mod)
+{
+    return _nv_dot_split_limbs(vec1, vec2, len, mod);
+}
+
+ulong
+_nmod_vec_dot_split_limbs_rev(nn_srcptr vec1, nn_srcptr vec2, slong len, nmod_t mod)
+{
+    return _nv_dot_split_limbs_rev(vec1, vec2, len, mod);
+}
+
 ulong
 _nmod_vec_dot_split_limbs_ptr(nn_srcptr vec1, const nn_ptr * vec2, slong offset,
                               slong len, nmod_t mod)
 {
-    if (len < NMOD_VEC_DOT_SPLIT_LIMBS_MIN_LEN)
-        return _nmod_vec_dot_ptr(vec1, vec2, offset, len, mod, _nmod_vec_dot_params(len, mod));
-
 #if defined(__AVX512F__)
     const void * base = (const void *) (offset * (slong) sizeof(ulong));
 #define LOAD2(k) _mm512_i64gather_epi64(V_LOAD(vec2 + (k)), base, 1)
@@ -277,7 +278,7 @@ _nmod_vec_dot_split_limbs_ptr(nn_srcptr vec1, const nn_ptr * vec2, slong offset,
 
 #else
 
-/* never selected by _nmod_vec_dot_params without NMOD_VEC_HAVE_DOT_SPLIT_LIMBS */
+/* never chosen by _nmod_vec_dot2 and _nmod_vec_dot3(_acc) without NMOD_VEC_HAVE_DOT_SPLIT_LIMBS */
 ulong
 _nmod_vec_dot_split_limbs(nn_srcptr vec1, nn_srcptr vec2, slong len, nmod_t mod)
 {

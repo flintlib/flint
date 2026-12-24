@@ -28,7 +28,8 @@ TEST_FUNCTION_START(fmpz_mat_multi_CRT_ui, state)
         nmod_mat_t * Amod;
         nn_ptr primes;
 
-        flint_set_num_threads(1 + n_randint(state, 4));
+        if (i % 8 == 0)
+            flint_set_num_threads(1 + n_randint(state, 4));
 
         if (n_randint(state, 100) == 0)
             bits = n_randint(state, 10000) + 1;

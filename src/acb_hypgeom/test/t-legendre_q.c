@@ -52,7 +52,13 @@ TEST_FUNCTION_START(acb_hypgeom_legendre_q, state)
         acb_randtest_param(z, state, 1 + n_randint(state, 400), ebits);
 
         _acb_hypgeom_legendre_q_single(res1, n, m, z, prec1);
-        _acb_hypgeom_legendre_q_double(res2, n, m, z, prec2);
+
+        /* (for an integer n, the second algorithm sums a terminating
+           series with |n| terms, which is hopeless for huge n) */
+        if (acb_is_int(n) && arf_cmpabs_2exp_si(arb_midref(acb_realref(n)), 20) > 0)
+            acb_indeterminate(res2);
+        else
+            _acb_hypgeom_legendre_q_double(res2, n, m, z, prec2);
 
         if (!acb_overlaps(res1, res2))
         {
@@ -108,42 +114,51 @@ TEST_FUNCTION_START(acb_hypgeom_legendre_q, state)
 
         acb_hypgeom_legendre_q(res1, n, m, z, type, prec1);
 
-        acb_neg(t, m);
-        acb_hypgeom_legendre_p(res2, n, t, z, type, prec2);
-        acb_add(u, m, n, prec2);
-        acb_add_ui(u, u, 1, prec2);
-        acb_gamma(u, u, prec2);
-        acb_mul(res2, res2, u, prec2);
-        acb_sub(u, n, m, prec2);
-        acb_add_ui(u, u, 1, prec2);
-        acb_rgamma(u, u, prec2);
-        acb_mul(res2, res2, u, prec2);
-
-        acb_hypgeom_legendre_p(t, n, m, z, type, prec2);
-
-        if (type == 0)
+        /* (Legendre P of an integer degree n is a terminating series with
+           |n| terms, which is hopeless as a reference for huge n) */
+        if (acb_is_int(n) && arf_cmpabs_2exp_si(arb_midref(acb_realref(n)), 20) > 0)
         {
-            acb_cos_pi(u, m, prec2);
-            acb_mul(t, t, u, prec2);
-        }
-        acb_sub(res2, t, res2, prec2);
-
-        if (type == 1)
-        {
-            acb_exp_pi_i(t, m, prec2);
-            acb_mul(res2, res2, t, prec2);
-        }
-
-        acb_sin_pi(t, m, prec2);
-
-        if (acb_contains_zero(t))
             acb_indeterminate(res2);
+        }
         else
-            acb_div(res2, res2, t, prec2);
+        {
+            acb_neg(t, m);
+            acb_hypgeom_legendre_p(res2, n, t, z, type, prec2);
+            acb_add(u, m, n, prec2);
+            acb_add_ui(u, u, 1, prec2);
+            acb_gamma(u, u, prec2);
+            acb_mul(res2, res2, u, prec2);
+            acb_sub(u, n, m, prec2);
+            acb_add_ui(u, u, 1, prec2);
+            acb_rgamma(u, u, prec2);
+            acb_mul(res2, res2, u, prec2);
 
-        acb_const_pi(t, prec2);
-        acb_mul(res2, res2, t, prec2);
-        acb_mul_2exp_si(res2, res2, -1);
+            acb_hypgeom_legendre_p(t, n, m, z, type, prec2);
+
+            if (type == 0)
+            {
+                acb_cos_pi(u, m, prec2);
+                acb_mul(t, t, u, prec2);
+            }
+            acb_sub(res2, t, res2, prec2);
+
+            if (type == 1)
+            {
+                acb_exp_pi_i(t, m, prec2);
+                acb_mul(res2, res2, t, prec2);
+            }
+
+            acb_sin_pi(t, m, prec2);
+
+            if (acb_contains_zero(t))
+                acb_indeterminate(res2);
+            else
+                acb_div(res2, res2, t, prec2);
+
+            acb_const_pi(t, prec2);
+            acb_mul(res2, res2, t, prec2);
+            acb_mul_2exp_si(res2, res2, -1);
+        }
 
         if (!acb_overlaps(res1, res2))
         {

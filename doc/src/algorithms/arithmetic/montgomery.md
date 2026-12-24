@@ -161,9 +161,13 @@ them.
 
 ## Use in FLINT {#use}
 
-- `nmod_pow_ui` switches to Montgomery arithmetic for odd $n$ and
-  exponents of at least $2^{11}$, and `nmod_2_pow_ui` for exponents of at
-  least $2^{20}$. Both use the lazy variant when $n < 2^{\bits - 2}$.
+- `nmod_pow_ui` and `n_powmod2_ui_preinv` switch to Montgomery arithmetic
+  for odd $n$ from exponent 8 when $2^{\bits/2} < n < 2^{\bits - 2}$ and
+  from 16 for larger $n$. For $n \le 2^{\bits/2}$, where products of
+  residues fit a word, they do so from exponent 1024 (with half-word
+  Montgomery form) when $n < 2^{\bits/2 - 2}$ and from 2048 otherwise.
+  `nmod_2_pow_ui` switches for exponents of at least $2^{20}$. They use
+  the lazy variant when $n < 2^{\bits - 2}$.
 - `n_is_prime` performs its strong probable prime tests for $n \ge 2^{32}$ in
   Montgomery form, and `n_factor_pollard_brent_single` iterates
   $x \mapsto x^2 + c$ in Montgomery form.

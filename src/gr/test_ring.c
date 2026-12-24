@@ -885,7 +885,9 @@ gr_test_set_other(gr_ctx_t R, flint_rand_t state, int test_flags)
     }
     else
     {
-        gr_ctx_init_random(R2ctx, state);
+        /* (also the Calcium fields, which accept conversions from many
+           rings, and are cheap here since no algorithm runs over them) */
+        gr_ctx_init_random_flags(R2ctx, state, GR_RANDOM_CA);
         R2 = R2ctx;
     }
 
@@ -1230,7 +1232,9 @@ gr_test_binary_op_other_variants(gr_ctx_t R,
     }
     else
     {
-        gr_ctx_init_random(R2ctx, state);
+        /* (also the Calcium fields, which accept conversions from many
+           rings, and are cheap here since no algorithm runs over them) */
+        gr_ctx_init_random_flags(R2ctx, state, GR_RANDOM_CA);
         R2 = R2ctx;
     }
 
@@ -2699,8 +2703,10 @@ gr_test_pow_ui_exponent_addition(gr_ctx_t R, flint_rand_t state, int test_flags)
     }
     else
     {
-        a = n_randtest(state) % 20;
-        b = n_randtest(state) % 20;
+        /* keep a + b in the range of the other pow_ui tests: in
+           polynomial rings, the size of x ^ (a + b) grows quickly */
+        a = n_randtest(state) % 10;
+        b = n_randtest(state) % 10;
     }
 
     status = GR_SUCCESS;
@@ -3465,6 +3471,138 @@ gr_test_complex_parts(gr_ctx_t R, flint_rand_t state, int test_flags)
     return status;
 }
 
+/*
+    Signs and comparisons of the real and imaginary parts: gr_sgn_re,
+    gr_sgn_im, gr_cmp_re, gr_cmp_im, gr_cmpabs_re, gr_cmpabs_im and
+    gr_is_real against each other, against the generic fallbacks (which
+    compare gr_re and gr_im with gr_cmp and gr_cmpabs) and against
+    gr_csgn. Only answers which succeed are compared.
+*/
+static int
+gr_test_cmp_parts(gr_ctx_t R, flint_rand_t state, int test_flags)
+{
+    int status = GR_SUCCESS, fail = 0;
+    gr_ptr x, y, t, zero;
+    const char * what = "";
+    int c1 = 0, c2 = 0, part;
+
+    GR_TMP_INIT4(x, y, t, zero, R);
+
+    GR_MUST_SUCCEED(gr_randtest(x, state, R));
+    switch (n_randint(state, 4))
+    {
+        case 0:
+            /* (equal parts) */
+            if (gr_conj(y, x, R) != GR_SUCCESS)
+                GR_MUST_SUCCEED(gr_randtest(y, state, R));
+            break;
+        case 1:
+            if (gr_neg(y, x, R) != GR_SUCCESS)
+                GR_MUST_SUCCEED(gr_randtest(y, state, R));
+            break;
+        default:
+            GR_MUST_SUCCEED(gr_randtest(y, state, R));
+    }
+    status = gr_zero(zero, R);
+
+    for (part = 0; part < 2 && status == GR_SUCCESS && !fail; part++)
+    {
+        gr_method_binary_op_get_int cmp = (gr_method_binary_op_get_int) (part ? gr_cmp_im : gr_cmp_re);
+        gr_method_binary_op_get_int cmpabs = (gr_method_binary_op_get_int) (part ? gr_cmpabs_im : gr_cmpabs_re);
+        gr_method_binary_op_get_int gcmp = (gr_method_binary_op_get_int) (part ? gr_generic_cmp_im : gr_generic_cmp_re);
+        gr_method_binary_op_get_int gcmpabs = (gr_method_binary_op_get_int) (part ? gr_generic_cmpabs_im : gr_generic_cmpabs_re);
+        gr_method_unary_op_get_int sgn = (gr_method_unary_op_get_int) (part ? gr_sgn_im : gr_sgn_re);
+        gr_method_unary_op_get_int gsgn = (gr_method_unary_op_get_int) (part ? gr_generic_sgn_im : gr_generic_sgn_re);
+        int sx, sy, have_sx, have_sy;
+
+#define CHECK(cond, msg) do { if (!fail && !(cond)) { fail = 1; what = msg; } } while (0)
+
+        /* against the generic versions */
+        if (cmp(&c1, x, y, R) == GR_SUCCESS && gcmp(&c2, x, y, R) == GR_SUCCESS)
+            CHECK(c1 == c2, part ? "cmp_im vs generic" : "cmp_re vs generic");
+        if (cmpabs(&c1, x, y, R) == GR_SUCCESS && gcmpabs(&c2, x, y, R) == GR_SUCCESS)
+            CHECK(c1 == c2, part ? "cmpabs_im vs generic" : "cmpabs_re vs generic");
+        if (sgn(&c1, x, R) == GR_SUCCESS && gsgn(&c2, x, R) == GR_SUCCESS)
+            CHECK(c1 == c2, part ? "sgn_im vs generic" : "sgn_re vs generic");
+
+        /* antisymmetry, and symmetry of the values */
+        if (cmp(&c1, x, y, R) == GR_SUCCESS && cmp(&c2, y, x, R) == GR_SUCCESS)
+            CHECK(c1 == -c2 && c1 >= -1 && c1 <= 1, "cmp(x, y) = -cmp(y, x)");
+        if (cmpabs(&c1, x, y, R) == GR_SUCCESS && cmpabs(&c2, y, x, R) == GR_SUCCESS)
+            CHECK(c1 == -c2 && c1 >= -1 && c1 <= 1, "cmpabs(x, y) = -cmpabs(y, x)");
+        if (cmp(&c1, x, x, R) == GR_SUCCESS)
+            CHECK(c1 == 0, "cmp(x, x) = 0");
+        if (cmpabs(&c1, x, x, R) == GR_SUCCESS)
+            CHECK(c1 == 0, "cmpabs(x, x) = 0");
+
+        /* the sign is the comparison with zero */
+        have_sx = (sgn(&sx, x, R) == GR_SUCCESS);
+        have_sy = (sgn(&sy, y, R) == GR_SUCCESS);
+        if (have_sx && cmp(&c1, x, zero, R) == GR_SUCCESS)
+            CHECK(sx == c1, "sgn(x) = cmp(x, 0)");
+        if (have_sx && cmpabs(&c1, x, zero, R) == GR_SUCCESS)
+            CHECK(c1 == (sx != 0), "cmpabs(x, 0) = |sgn(x)|");
+
+        /* cmp from the signs when they differ; cmpabs from cmp when
+           they agree */
+        if (have_sx && have_sy && sx != sy && cmp(&c1, x, y, R) == GR_SUCCESS)
+            CHECK(c1 == ((sx > sy) ? 1 : -1), "cmp from different signs");
+        if (have_sx && have_sy && sx == sy && sx != 0 &&
+            cmp(&c1, x, y, R) == GR_SUCCESS && cmpabs(&c2, x, y, R) == GR_SUCCESS)
+            CHECK(c2 == sx * c1, "cmpabs from cmp for equal signs");
+
+        /* y = conj(x) or -x: equal absolute values of the parts */
+        if (gr_conj(t, x, R) == GR_SUCCESS && cmpabs(&c1, x, t, R) == GR_SUCCESS)
+            CHECK(c1 == 0, "cmpabs(x, conj(x)) = 0");
+        if (gr_neg(t, x, R) == GR_SUCCESS && cmpabs(&c1, x, t, R) == GR_SUCCESS)
+            CHECK(c1 == 0, "cmpabs(x, -x) = 0");
+        if (gr_conj(t, x, R) == GR_SUCCESS && cmp(&c1, x, t, R) == GR_SUCCESS && have_sx)
+            CHECK(c1 == (part ? sx : 0), "cmp(x, conj(x))");
+
+        /* realness */
+        if (part == 1 && have_sx)
+        {
+            truth_t real = gr_is_real(x, R);
+            CHECK(real == T_UNKNOWN || (real == T_TRUE) == (sx == 0), "is_real(x) and sgn_im(x)");
+        }
+#undef CHECK
+    }
+
+    /* csgn(x) is the sign of the real part, or of the imaginary part
+       when the real part is zero */
+    if (status == GR_SUCCESS && !fail && gr_sgn_re(&c1, x, R) == GR_SUCCESS && gr_csgn(t, x, R) == GR_SUCCESS)
+    {
+        if (c1 != 0 || gr_sgn_im(&c1, x, R) == GR_SUCCESS)
+        {
+            gr_ptr u;
+            GR_TMP_INIT(u, R);
+            if (gr_set_si(u, c1, R) == GR_SUCCESS && gr_equal(t, u, R) == T_FALSE)
+            {
+                fail = 1;
+                what = "csgn";
+            }
+            GR_TMP_CLEAR(u, R);
+        }
+    }
+
+    if (fail)
+        status = GR_TEST_FAIL;
+
+    if ((test_flags & GR_TEST_VERBOSE) || status == GR_TEST_FAIL)
+    {
+        flint_printf("cmp_parts: %s\n", what);
+        gr_ctx_println(R);
+        flint_printf("x = \n"); gr_println(x, R);
+        flint_printf("y = \n"); gr_println(y, R);
+        flint_printf("c1 = %d, c2 = %d\n", c1, c2);
+        flint_printf("\n");
+    }
+
+    GR_TMP_CLEAR4(x, y, t, zero, R);
+
+    return status;
+}
+
 
 static int
 gr_test_gcd(gr_ctx_t R, flint_rand_t state, int test_flags)
@@ -3739,6 +3877,7 @@ gr_factor_always_able(gr_ctx_t ctx)
                 case GR_CTX_COMPLEX_ALGEBRAIC_CA:
                 case GR_CTX_COMPLEX_ALGEBRAIC_QQBAR:
                 case GR_CTX_FMPZ:
+                case GR_CTX_FMPQ:
                     return 1;
             }
         default:
@@ -5116,6 +5255,7 @@ gr_test_ring(gr_ctx_t R, slong iters, int test_flags)
 
     gr_test_iter(R, state, "numerator_denominator", gr_test_numerator_denominator, iters, test_flags);
     gr_test_iter(R, state, "complex_parts", gr_test_complex_parts, iters, test_flags);
+    gr_test_iter(R, state, "cmp_parts", gr_test_cmp_parts, iters, test_flags);
 
     if (gr_ctx_is_unique_factorization_domain(R) == T_TRUE)
     {

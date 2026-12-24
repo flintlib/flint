@@ -1302,7 +1302,13 @@ static void sd_ifft_trunc_internal(
     ulong n,    /* actual trunc is n*BLK_SZ */
     int f)
 {
-    FLINT_ASSERT(f == 0 || f == 1);
+    /*
+        f is always 0 here: the interface function passes 0 and the only
+        recursive call (the last partial row) passes f on. f = 1 occurs
+        only in the calls of sd_ifft_trunc_block, which handles it, so
+        the base cases below need no f = 1 branch.
+    */
+    FLINT_ASSERT(f == 0);
     FLINT_ASSERT(n <= z);
     FLINT_ASSERT(1 <= BLK_SZ*z && BLK_SZ*z <= n_pow2(k+LG_BLK_SZ));
     FLINT_ASSERT(1 <= BLK_SZ*n+f && BLK_SZ*n+f <= n_pow2(k+LG_BLK_SZ));
@@ -1354,18 +1360,15 @@ static void sd_ifft_trunc_internal(
         if (n > 2) sd_ifft_base_8_0(Q, x + BLK_SZ*2, 4*j+2);
         if (n > 3) sd_ifft_base_8_0(Q, x + BLK_SZ*3, 4*j+3);
         sd_ifft_trunc_block(Q, x, 1, 2, j, z, n, f);
-        if (f) sd_ifft_trunc_internal(Q, x + BLK_SZ*n, 0, 4*j+n, 1, 0, f);
     }
     else if (k == 1)
     {
                    sd_ifft_base_8_1(Q, x + BLK_SZ*0, 2*j+0);
         if (n > 1) sd_ifft_base_8_0(Q, x + BLK_SZ*1, 2*j+1);
         sd_ifft_trunc_block(Q, x, 1, 1, j, z, n, f);
-        if (f) sd_ifft_trunc_internal(Q, x + BLK_SZ*n, 0, 2*j+n, 1, 0, f);
     }
     else
     {
-        FLINT_ASSERT(!f);
         sd_ifft_base_8_1(Q, x, j);
     }
 }

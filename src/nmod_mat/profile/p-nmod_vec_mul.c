@@ -14,6 +14,8 @@
 #include "nmod_vec.h"
 #include "nmod_mat.h"
 
+#define NUM_VECS 16
+
 typedef struct
 {
     flint_bitcnt_t bits;
@@ -25,7 +27,10 @@ void sample(void * arg, ulong count)
     info_t * info = (info_t *) arg;
     flint_bitcnt_t bits = info->bits;
     slong length = info->length;
-    nn_ptr vec = _nmod_vec_init(length);
+    /* the calls cycle through NUM_VECS vectors: with one repeated vector,
+       the branch predictor learns the data of the scalar loops (with clang
+       at 60-64 bits, this read 1.1 to 2 times faster on Intel) */
+    nn_ptr vecs = _nmod_vec_init(NUM_VECS * length);
     nn_ptr res = _nmod_vec_init(length);
     nmod_mat_t mat;
 
@@ -36,21 +41,21 @@ void sample(void * arg, ulong count)
         ulong n = n_randbits(state, bits);
         if (n == UWORD(0)) n++;
 
-        for (slong j = 0; j < length; j++)
-            vec[j] = n_randint(state, n);
+        for (slong j = 0; j < NUM_VECS * length; j++)
+            vecs[j] = n_randint(state, n);
 
         nmod_mat_init(mat, length, length, n);
         nmod_mat_randtest(mat, state);
 
         prof_start();
         for (slong j = 0; j < 100; j++)
-            nmod_mat_nmod_vec_mul(res, vec, length, mat);
+            nmod_mat_nmod_vec_mul(res, vecs + (j % NUM_VECS) * length, length, mat);
         prof_stop();
 
         nmod_mat_clear(mat);
     }
 
-    _nmod_vec_clear(vec);
+    _nmod_vec_clear(vecs);
     _nmod_vec_clear(res);
     FLINT_TEST_CLEAR(state);
 }

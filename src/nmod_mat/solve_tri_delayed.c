@@ -32,9 +32,10 @@ typedef struct
     nmod_t mod;
     int nlimbs;
     int halflimb;   /* n <= 2^(FLINT_BITS / 2): products fit in one limb */
-    int red;        /* variant of the reduction */
+    int red;        /* variant of the reduction (two limbs: 3 for NMOD_RED2_BOUNDED) */
     slong m;        /* one limb: products between two reductions */
     ulong c0, c1;   /* precomputations of the reduction */
+    nmod_red3_precomp_struct red3;  /* three limbs */
 }
 tri_red_struct;
 
@@ -94,7 +95,12 @@ tri_red_init(tri_red_struct * R, slong r, nmod_t mod)
     }
     else if (R->nlimbs == 2)
     {
-        if (u1 < mod.n)
+        /* below 2^(nu + FLINT_BITS - 2) if u1 < 2^(nu - 2), with
+           3 <= nu = FLINT_BITS - norm <= FLINT_BITS - 1 */
+        if (mod.norm >= 1 && mod.norm <= FLINT_BITS - 3
+                && u1 < (UWORD(1) << (FLINT_BITS - 2 - mod.norm)))
+            R->red = 3;
+        else if (u1 < mod.n)
             R->red = 0;
         else if (mod.norm > 0)
         {
@@ -107,22 +113,8 @@ tri_red_init(tri_red_struct * R, slong r, nmod_t mod)
     }
     else
     {
-        /* as in lu_classical_delayed.c: c1 = 2^FLINT_BITS,
-           c0 = 2^(2 FLINT_BITS) mod n (not reduced when "limited") */
-        if (mod.norm == 0 && mod.n < (UWORD(1) << (FLINT_BITS - 1))
-                                     + (UWORD(1) << (FLINT_BITS / 2 - 2)))
-        {
-            R->red = 1;
-            R->c1 = -mod.n;
-            R->c0 = 4 * R->c1 * R->c1;
-        }
-        else
-        {
-            R->red = 0;
-            R->c1 = nmod_set_ui(UWORD(1) << (FLINT_BITS - 1), mod);
-            R->c1 = nmod_add(R->c1, R->c1, mod);
-            R->c0 = nmod_mul(R->c1, R->c1, mod);
-        }
+        /* the top limbs of the accumulators are at most u2 */
+        _nmod_red3_precomp_init(&R->red3, u2, mod);
     }
 }
 
@@ -141,7 +133,9 @@ tri_red(nn_srcptr a, const tri_red_struct * R, const int nlimbs)
     }
     else if (nlimbs == 2)
     {
-        if (R->red == 0)
+        if (R->red == 3)
+            NMOD_RED2_BOUNDED(r, a[1], a[0], mod);
+        else if (R->red == 0)
             NMOD_RED2(r, a[1], a[0], mod);
         else if (R->red == 1)
             r = n_ll_mod_barrett(a[1], a[0], mod.n, R->c1, R->c0);
@@ -150,10 +144,10 @@ tri_red(nn_srcptr a, const tri_red_struct * R, const int nlimbs)
     }
     else
     {
-        if (R->red == 1)
-            r = n_lll_rem_l_fullword_limited(a[2], a[1], a[0], mod, R->c0, R->c1);
+        if (R->red3.nosub)
+            NMOD_RED3_FOLD_FULLWORD_NOSUB(r, a[2], a[1], a[0], R->red3.b1, R->red3.b2, mod);
         else
-            r = n_lll_rem_l(a[2], a[1], a[0], mod, R->c0, R->c1);
+            r = _nmod_red3_precomp(a[2], a[1], a[0], &R->red3, mod);
     }
 
     return r;

@@ -91,8 +91,10 @@ with lazy reductions whose ranges are proved on the algorithm page.
 
 A transform computed by a linear program of butterflies has a transpose
 computed by the same butterflies in reverse order, each replaced by its
-transpose, at exactly the same cost (the transposition principle,
-[](algorithms/polynomials/middle-product#tellegen)). The transpose of the
+transpose, at the same cost (the transposition principle,
+[](algorithms/polynomials/middle-product#tellegen)); in `sd_ifft_trunc_tr`
+the butterflies at the truncation point were derived separately and differ
+slightly in operation count. The transpose of the
 butterfly $(a, b) \mapsto (a + wb, a - wb)$ of the forward transform is
 $(a, b) \mapsto (a + b, w(a - b))$, the shape of the inverse butterflies
 with the forward twiddles, and conversely; truncation transposes into

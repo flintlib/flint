@@ -237,7 +237,7 @@ _gr_fmpzi_set_d(fmpzi_t res, double x, const gr_ctx_t ctx)
 }
 
 static int
-_gr_fmpzi_set_other(fmpzi_t res, gr_srcptr x, gr_ctx_t x_ctx, const gr_ctx_t ctx)
+_gr_fmpzi_set_other(fmpzi_t res, gr_srcptr x, gr_ctx_t x_ctx, gr_ctx_t ctx)
 {
     switch (x_ctx->which_ring)
     {
@@ -253,6 +253,12 @@ _gr_fmpzi_set_other(fmpzi_t res, gr_srcptr x, gr_ctx_t x_ctx, const gr_ctx_t ctx
         case GR_CTX_REAL_ALGEBRAIC_QQBAR:
         case GR_CTX_COMPLEX_ALGEBRAIC_QQBAR:
             return fmpzi_set_qqbar(res, x) ? GR_SUCCESS : GR_DOMAIN;
+
+        case GR_CTX_RR_ARB:
+            return gr_generic_set_arb(res, x, ctx);
+
+        case GR_CTX_CC_ACB:
+            return gr_generic_set_acb(res, x, ctx);
     }
 
     return GR_UNABLE;
@@ -973,17 +979,58 @@ int
 _gr_fmpzi_sgn(fmpzi_t res, const fmpzi_t x, const gr_ctx_t ctx)
 {
 }
+*/
 
-int
+/* the order of two real elements */
+static int
 _gr_fmpzi_cmp(int * res, const fmpzi_t x, const fmpzi_t y, const gr_ctx_t ctx)
 {
+    if (!fmpz_is_zero(fmpzi_imagref(x)) || !fmpz_is_zero(fmpzi_imagref(y)))
+    {
+        *res = 0;
+        return GR_DOMAIN;
+    }
+    *res = fmpz_cmp(fmpzi_realref(x), fmpzi_realref(y));
+    return GR_SUCCESS;
 }
 
-int
+/* |x| against |y|: the norms */
+static int
 _gr_fmpzi_cmpabs(int * res, const fmpzi_t x, const fmpzi_t y, const gr_ctx_t ctx)
 {
+    if (fmpz_is_zero(fmpzi_imagref(x)) && fmpz_is_zero(fmpzi_imagref(y)))
+        *res = fmpz_cmpabs(fmpzi_realref(x), fmpzi_realref(y));
+    else
+    {
+        fmpz_t t, u;
+        fmpz_init(t);
+        fmpz_init(u);
+        fmpzi_norm(t, x);
+        fmpzi_norm(u, y);
+        *res = fmpz_cmp(t, u);
+        fmpz_clear(t);
+        fmpz_clear(u);
+    }
+    return GR_SUCCESS;
 }
-*/
+
+static int
+_gr_fmpzi_csgn(fmpzi_t res, const fmpzi_t x, const gr_ctx_t ctx)
+{
+    int s = fmpz_sgn(fmpzi_realref(x));
+    if (s == 0)
+        s = fmpz_sgn(fmpzi_imagref(x));
+    fmpzi_set_si_si(res, s, 0);
+    return GR_SUCCESS;
+}
+
+static int _gr_fmpzi_sgn_re(int * res, const fmpzi_t x, const gr_ctx_t ctx) { *res = fmpz_sgn(fmpzi_realref(x)); return GR_SUCCESS; }
+static int _gr_fmpzi_sgn_im(int * res, const fmpzi_t x, const gr_ctx_t ctx) { *res = fmpz_sgn(fmpzi_imagref(x)); return GR_SUCCESS; }
+static int _gr_fmpzi_cmp_re(int * res, const fmpzi_t x, const fmpzi_t y, const gr_ctx_t ctx) { *res = fmpz_cmp(fmpzi_realref(x), fmpzi_realref(y)); return GR_SUCCESS; }
+static int _gr_fmpzi_cmp_im(int * res, const fmpzi_t x, const fmpzi_t y, const gr_ctx_t ctx) { *res = fmpz_cmp(fmpzi_imagref(x), fmpzi_imagref(y)); return GR_SUCCESS; }
+static int _gr_fmpzi_cmpabs_re(int * res, const fmpzi_t x, const fmpzi_t y, const gr_ctx_t ctx) { *res = fmpz_cmpabs(fmpzi_realref(x), fmpzi_realref(y)); return GR_SUCCESS; }
+static int _gr_fmpzi_cmpabs_im(int * res, const fmpzi_t x, const fmpzi_t y, const gr_ctx_t ctx) { *res = fmpz_cmpabs(fmpzi_imagref(x), fmpzi_imagref(y)); return GR_SUCCESS; }
+static truth_t _gr_fmpzi_is_real(const fmpzi_t x, const gr_ctx_t ctx) { return fmpz_is_zero(fmpzi_imagref(x)) ? T_TRUE : T_FALSE; }
 
 
 int _fmpzi_methods_initialized = 0;
@@ -1102,11 +1149,18 @@ gr_method_tab_input _fmpzi_methods_input[] =
     {GR_METHOD_RE,              (gr_funcptr) _gr_fmpzi_re},
     {GR_METHOD_IM,              (gr_funcptr) _gr_fmpzi_im},
     {GR_METHOD_CANONICAL_ASSOCIATE,  (gr_funcptr) _gr_fmpzi_canonical_associate},
+    {GR_METHOD_CSGN,            (gr_funcptr) _gr_fmpzi_csgn},
+    {GR_METHOD_CMP,             (gr_funcptr) _gr_fmpzi_cmp},
+    {GR_METHOD_CMPABS,          (gr_funcptr) _gr_fmpzi_cmpabs},
+    {GR_METHOD_CMP_RE,          (gr_funcptr) _gr_fmpzi_cmp_re},
+    {GR_METHOD_CMP_IM,          (gr_funcptr) _gr_fmpzi_cmp_im},
+    {GR_METHOD_CMPABS_RE,       (gr_funcptr) _gr_fmpzi_cmpabs_re},
+    {GR_METHOD_CMPABS_IM,       (gr_funcptr) _gr_fmpzi_cmpabs_im},
+    {GR_METHOD_SGN_RE,          (gr_funcptr) _gr_fmpzi_sgn_re},
+    {GR_METHOD_SGN_IM,          (gr_funcptr) _gr_fmpzi_sgn_im},
+    {GR_METHOD_IS_REAL,         (gr_funcptr) _gr_fmpzi_is_real},
 /*
     {GR_METHOD_SGN,             (gr_funcptr) _gr_fmpzi_sgn},
-    {GR_METHOD_CSGN,            (gr_funcptr) _gr_fmpzi_csgn},
-    {GR_METHOD_CMP,             (gr_funcptr) _gr_fmpzi_cmp},'
-    {GR_METHOD_CMPABS,          (gr_funcptr) _gr_fmpzi_cmpabs},
     {GR_METHOD_VEC_DOT,         (gr_funcptr) _gr_fmpzi_vec_dot},
     {GR_METHOD_VEC_DOT_REV,     (gr_funcptr) _gr_fmpzi_vec_dot_rev},
 */

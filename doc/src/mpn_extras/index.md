@@ -1460,18 +1460,16 @@ dividends.
 :::
 
 ::: macro
-FLINT_MPN_UDIV_QR_2BY1(q, r, nh, nl, d, di)
 FLINT_MPN_UDIV_QR_3BY2(q, r1, r0, n2, n1, n0, d1, d0, dinv)
 FLINT_MPN_UDIV_QR_3BY2_HW(q, r1, r0, n2, n1, n0, d1, d0)
 
-Möller–Granlund 2/1 division of $(n_h, n_l)$ by the normalised limb $d$
-with inverse `di` = $\lfloor (B^2 - 1)/d \rfloor - B$ (requires
-$n_h < d$), and 3/2 division of $(n_2, n_1, n_0)$ by the normalised
+Möller–Granlund 3/2 division of $(n_2, n_1, n_0)$ by the normalised
 $(d_1, d_0)$ with `dinv` = `flint_mpn_preinv1(d1, d0)` (requires
-$(n_2, n_1) < (d_1, d_0)$) [@GraMol2010]. The `HW` version does the 3/2
-division without an inverse, by one hardware 2/1 division and at most two
-corrections (a step of Knuth's algorithm D); it is only sensible where
-hardware division is fast (`FLINT_PREINVERT_LIMB_USE_NATIVE`).
+$(n_2, n_1) < (d_1, d_0)$) [@GraMol2010]; the 2/1 division is
+`udiv_qrnnd_preinv` of [](longlong). The `HW` version does the 3/2
+division without an inverse, by one hardware 2/1 division and at most
+two corrections (a step of Knuth's algorithm D); it is only sensible
+where hardware division is fast (`FLINT_PREINVERT_LIMB_USE_NATIVE`).
 :::
 
 ::: macro
@@ -1844,6 +1842,15 @@ result are *not* shifted: only `d` holds the shifted modulus.
 :::
 
 ::: function
+void flint_mpn_mulmod_preinvn_3(mp_ptr r, mp_srcptr a, mp_srcptr b, mp_srcptr d, mp_srcptr dinv, ulong norm)
+void flint_mpn_mulmod_preinvn_4(mp_ptr r, mp_srcptr a, mp_srcptr b, mp_srcptr d, mp_srcptr dinv, ulong norm)
+
+The same as `flint_mpn_mulmod_preinvn_2` for $n = 3$ and $n = 4$. These
+sizes, like $n = 2$, use straight-line code with the products computed
+inline (also in `flint_mpn_mulmod_preinvn`).
+:::
+
+::: function
 void flint_mpn_powmod_preinvn(mp_ptr res, mp_srcptr a, mp_srcptr e, mp_size_t en, mp_size_t n, mp_srcptr d, mp_srcptr dinv, ulong norm)
 
 Sets $(\mathit{res}, n)$ to $a^e \bmod d$, where the exponent is the
@@ -1951,7 +1958,9 @@ when $s \le 2$ ($a^{(d+1)/4}$, or Atkin's formula); Tonelli–Shanks is used
 for $3 \le s < 32$, and Müller's variant of the Cipolla–Lehmer algorithm,
 whose cost does not depend on $s$, for $s \ge 32$. See
 [](algorithms/number-theory/sqrt-mod-p). The arithmetic is
-`flint_mpn_mulmod_preinvn` and `flint_mpn_powmod_preinvn` throughout.
+`flint_mpn_mulmod_preinvn` and `flint_mpn_powmod_preinvn` throughout,
+except for $n = 2$ and $s < 32$, which is handed to `n_ll_sqrtmod`
+(Montgomery arithmetic).
 :::
 :::
 

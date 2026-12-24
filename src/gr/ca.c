@@ -359,6 +359,11 @@ _gr_ca_set_other(ca_t res, gr_srcptr x, gr_ctx_t x_ctx, gr_ctx_t ctx)
                 return (ok == T_FALSE) ? GR_DOMAIN : GR_UNABLE;
             }
 
+        case GR_CTX_RR_ARB:
+            return gr_generic_set_arb(res, x, ctx);
+
+        case GR_CTX_CC_ACB:
+            return gr_generic_set_acb(res, x, ctx);
     }
 
     return gr_generic_set_other(res, x, x_ctx, ctx);
@@ -1766,7 +1771,7 @@ gr_method_tab_input _ca_methods_input[] =
 };
 
 static void
-_gr_ctx_init_ca(gr_ctx_t ctx, int which_ring)
+_gr_ctx_init_tca(gr_ctx_t ctx, int which_ring)
 {
     ctx->which_ring = which_ring;
     ctx->sizeof_elem = sizeof(ca_struct);
@@ -1806,29 +1811,29 @@ _gr_ctx_init_ca_from_ref(gr_ctx_t ctx, int which_ring, void * ca_ctx)
 void
 gr_ctx_init_real_ca(gr_ctx_t ctx)
 {
-    _gr_ctx_init_ca(ctx, GR_CTX_RR_CA);
+    _gr_ctx_init_tca(ctx, GR_CTX_RR_CA);
 }
 
 void
 gr_ctx_init_complex_ca(gr_ctx_t ctx)
 {
-    _gr_ctx_init_ca(ctx, GR_CTX_CC_CA);
+    _gr_ctx_init_tca(ctx, GR_CTX_CC_CA);
 }
 
 void
 gr_ctx_init_real_algebraic_ca(gr_ctx_t ctx)
 {
-    _gr_ctx_init_ca(ctx, GR_CTX_REAL_ALGEBRAIC_CA);
+    _gr_ctx_init_tca(ctx, GR_CTX_REAL_ALGEBRAIC_CA);
 }
 
 void
 gr_ctx_init_complex_algebraic_ca(gr_ctx_t ctx)
 {
-    _gr_ctx_init_ca(ctx, GR_CTX_COMPLEX_ALGEBRAIC_CA);
+    _gr_ctx_init_tca(ctx, GR_CTX_COMPLEX_ALGEBRAIC_CA);
 }
 
 void
 gr_ctx_init_complex_extended_ca(gr_ctx_t ctx)
 {
-    _gr_ctx_init_ca(ctx, GR_CTX_COMPLEX_EXTENDED_CA);
+    _gr_ctx_init_tca(ctx, GR_CTX_COMPLEX_EXTENDED_CA);
 }

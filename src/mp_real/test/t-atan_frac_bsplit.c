@@ -13,6 +13,7 @@
 #include "fmpz.h"
 #include "arb.h"
 #include "mp_real.h"
+#include "ref.h"
 #include "mp_real/impl.h"
 
 TEST_FUNCTION_START(mp_real_atan_frac_bsplit, state)
@@ -21,7 +22,8 @@ TEST_FUNCTION_START(mp_real_atan_frac_bsplit, state)
 
     for (iter = 0; iter < 1000 * flint_test_multiplier(); iter++)
     {
-        flint_set_num_threads(1 + n_randint(state, 4));
+        if (iter % 8 == 0)
+            flint_set_num_threads(1 + n_randint(state, 4));
         /* both merge strategies: large q (the power table, from 64
            working limbs) and small q (the carried denominator) */
         slong n = 1 + n_randint(state, (iter % 8 == 0) ? 300 : 40);
@@ -77,7 +79,7 @@ TEST_FUNCTION_START(mp_real_atan_frac_bsplit, state)
         else
             _mp_real_atan_frac_bsplit(b, p, pn, q, qn, n);
         mp_real_get_arb(r, b);
-        arb_atan_frac_bsplit(s, P, Q, hyperbolic, FLINT_BITS * n + 64);
+        ref_atan_frac(s, P, Q, hyperbolic, FLINT_BITS * n + 64);
 
         if (!arb_overlaps(r, s) || arb_rel_accuracy_bits(r) < FLINT_BITS * n)
         {

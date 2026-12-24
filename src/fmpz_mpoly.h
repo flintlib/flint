@@ -679,6 +679,10 @@ void fmpz_mpoly_univar_swap_term_coeff(fmpz_mpoly_t c,
     fmpz_mpoly_swap(c, A->coeffs + i, ctx);
 }
 
+void fmpz_mpoly_univar_pseudo_rem(fmpz_mpoly_univar_t rx,
+                const fmpz_mpoly_univar_t ax, const fmpz_mpoly_univar_t bx,
+                                                const fmpz_mpoly_ctx_t ctx);
+
 int fmpz_mpoly_univar_pseudo_gcd(fmpz_mpoly_univar_t gx,
                 const fmpz_mpoly_univar_t ax, const fmpz_mpoly_univar_t bx,
                                                    const fmpz_mpoly_ctx_t ctx);
@@ -692,6 +696,13 @@ int fmpz_mpoly_univar_discriminant(fmpz_mpoly_t d,
 
 int fmpz_mpoly_resultant(fmpz_mpoly_t R, const fmpz_mpoly_t A,
                   const fmpz_mpoly_t B, slong var, const fmpz_mpoly_ctx_t ctx);
+
+int fmpz_mpoly_resultant_kronecker(fmpz_mpoly_t R, const fmpz_mpoly_t A,
+                  const fmpz_mpoly_t B, slong var, const fmpz_mpoly_ctx_t ctx);
+
+int _fmpz_mpoly_resultant_kronecker_cutoff(
+                        const mpoly_resultant_kronecker_t K, slong Alen,
+                                                                slong Blen);
 
 int fmpz_mpoly_discriminant(fmpz_mpoly_t R, const fmpz_mpoly_t A,
                                         slong var, const fmpz_mpoly_ctx_t ctx);

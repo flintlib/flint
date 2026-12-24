@@ -41,7 +41,8 @@ TEST_FUNCTION_START(flint_mpn_mul_fft_main, state)
                if (len2 <= 0)
                   len2 = 2*n + n_randint(state, 2*n) + 1;
 
-               flint_set_num_threads(1 + n_randint(state, 4));
+               if (i % 8 == 0)
+                   flint_set_num_threads(1 + n_randint(state, 4));
 
                b2 = len2*bits1;
 

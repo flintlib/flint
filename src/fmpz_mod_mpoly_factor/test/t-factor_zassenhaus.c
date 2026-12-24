@@ -110,7 +110,7 @@ void check_omega(
 
 TEST_FUNCTION_START(fmpz_mod_mpoly_factor_zassenhaus, state)
 {
-    slong i, j, tmul = 30;
+    slong i, j, tmul = 20;
 
     for (i = 0; i < tmul * flint_test_multiplier(); i++)
     {

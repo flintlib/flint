@@ -15,8 +15,8 @@ $$
 is the unreduced dot product. FLINT never reduces modulo $n$ inside the
 loop. It computes $S$ exactly, or a value congruent to $S$ that fits in
 fewer words, and reduces once at the end with `NMOD_RED` (one word,
-[Barrett](algorithms/arithmetic/barrett#nmod)), `NMOD2_RED2` or `NMOD_RED3`
-(two or three words,
+[Barrett](algorithms/arithmetic/barrett#nmod)), a two-word reduction chosen
+from the length ([](#final2)) or `NMOD_RED3` (three words,
 [Möller–Granlund](algorithms/arithmetic/moller-granlund)). This is the technique of
 *delayed modular reduction*, systematically used in exact linear algebra
 since FFLAS [@DGP2002; @DGP2008]. Those libraries compute $S$ in
@@ -71,10 +71,16 @@ product $\ell (n - 1)^2$ directly, as does `_nmod_vec_dot_bound_limbs`.
 
 ## Choice of method {#methods}
 
-`_nmod_vec_dot_params` returns one of the values of `dot_method_t`. The
-values are ordered so that the number of words of $S$ can be read off the
-method, which `_nmod_vec_dot_bound_limbs_from_params` does. They are tried
-in this order:
+`_nmod_vec_dot_params` returns one of the values of `dot_method_t`, which
+names a band: the number of words of $S$ and the range of $n$. The values
+are ordered so that the number of words can be read off the method, which
+`_nmod_vec_dot_bound_limbs_from_params` does. The kernel is then chosen by
+the function of the band (one per band and per form: `_nmod_vec_dot2`,
+`_nmod_vec_dot2_rev`, `_nmod_vec_dot2_ptr`, and so on), from $n$ and the
+length of each call; the inline `_nmod_vec_dot`, `_nmod_vec_dot_rev` and
+`_nmod_vec_dot_ptr` only call the function that the method names, after
+their unrolled code for at most 11 terms. The bands are tried in this
+order:
 
 1. `_DOT0` if $\ell = 0$ or $n = 1$. The result is 0.
 2. `_DOT_POW2` if $n$ is a power of 2 (see [](#one-limb)).
@@ -82,23 +88,26 @@ in this order:
    words, by [](#thm-limbs). These are handled by unrolled inline code.
 4. If $n \le 2^{\beta/2}$: `_DOT1` if one word suffices. Otherwise, on
    64-bit machines, `_DOT2_SPLIT` if $n \le 1515531528$, and
-   `_DOT2_HALF` in the remaining cases (always on 32-bit machines). On
-   AArch64, `_DOT2` is used instead of `_DOT2_HALF`, and also instead of
-   `_DOT2_SPLIT` when $\ell \ge 160$.
-5. If two words suffice: `_DOT_U52`, `_DOT_SPLIT_LIMBS` or `_DOT_U64` if
-   available and the length is large enough (see [](#simd)), and otherwise
-   `_DOT2`.
-6. If three words are needed: `_DOT3_SPLIT_LIMBS` or `_DOT3_U64` if
-   available and the length is large enough, otherwise `_DOT3_ACC` if
-   $n \le 6521908912666391107$ ($n \le 1518500250$ on 32-bit machines),
-   otherwise `_DOT3`.
+   `_DOT2_HALF` in the remaining cases (always on 32-bit machines), except
+   on AArch64 for $\ell < 24$, where it is `_DOT2`. The
+   functions of these bands run the vector kernels of [](#simd32) from
+   their thresholds. On AArch64, `NMOD_VEC_DOT` and the `_ptr` functions
+   run the loop of `_DOT2` instead of that of `_DOT2_HALF`, and also
+   instead of that of `_DOT2_SPLIT` when $\ell \ge 160$.
+5. If two words suffice: `_DOT2`. Its functions run the kernels of
+   [](#simd) (u52, split limbs or u64) when they are available and the
+   length is large enough, and otherwise the loop of `_DOT2`.
+6. If three words are needed: `_DOT3_ACC` if $n \le 6521908912666391107$
+   ($n \le 1518500250$ on 32-bit machines), otherwise `_DOT3`. Their
+   functions run split limbs or u64 when they are available and the
+   length is large enough, and otherwise their own loop.
 
 The parameters are valid for every length up to $\ell$, because each
-method's conditions only get weaker as the length decreases. When a SIMD
-method is used with a length below its threshold, `_nmod_vec_dot` and
-`_nmod_vec_dot_rev` fall back to the scalar code of the same band (`_DOT2`,
-`_DOT3_ACC` or `_DOT3`). `_nmod_vec_dot_ptr` and `NMOD_VEC_DOT` always use
-this scalar code instead of the SIMD methods for $n > 2^{32}$.
+band's conditions only get weaker as the length decreases, and the
+function of the band chooses the kernel for the length of each call.
+`_nmod_vec_dot_ptr` and `NMOD_VEC_DOT` always use the scalar code instead
+of the kernels for $n > 2^{32}$, and on 64-bit machines `NMOD_VEC_DOT` also
+uses the loop of `_DOT2` for `_DOT2_HALF`.
 
 ## One word {#one-limb}
 
@@ -127,6 +136,36 @@ them at the end.
 `_DOT2_HALF` is for $n \le 2^{\beta/2}$ when $S$ needs two words. The
 products fit in one word and are added to a two-word sum.
 
+The final reduction of a two-word sum $S = s_1 B + s_0$, where $B = 2^{\beta}$,
+depends on the bit length $\nu$ of $n$ and on $\lambda = \lceil \log_2 \ell \rceil$,
+the bit length of $\ell - 1$ (`_NMOD_VEC_DOT2_RED`):
+
+::: proposition {#final2}
+1. If $\nu + \lambda \le \beta - 2$ and $\nu \ge 3$, then
+   $S < 2^{\nu + \beta - 2}$, and `NMOD_RED2_BOUNDED`
+   ([](algorithms/arithmetic/barrett#bounded)) reduces it.
+2. If $\nu + \lambda \le \beta$, then $s_1 < n$, and `NMOD_RED2` reduces it.
+3. Otherwise `NMOD2_RED2` reduces $s_1$ first.
+:::
+
+::: proof
+Since $\ell \le 2^{\lambda}$ and $n - 1 < 2^{\nu}$, [](#lem-bound) gives
+$S < 2^{2\nu + \lambda} \le 2^{\nu + \beta - 2}$ in the first case, and
+$S \le (n - 1) \cdot \ell (n - 1) < n\, 2^{\nu + \lambda} \le n B$ in the
+second. The first case also needs $\nu \ge 3$ (and $\nu < \beta$, which
+holds there), as `NMOD_RED2_BOUNDED` requires; the dot products chosen by
+`_nmod_vec_dot_params` never need two words for $n \le 3$, since one
+word then suffices for every length below $2^{\beta - 2}$.
+:::
+
+For instance, for $\ell \le 4$ the first case holds up to
+$\nu = \beta - 4$ and the second up to $\nu = \beta - 2$; for
+$\ell \le 16$, up to $\nu = \beta - 6$ and $\nu = \beta - 4$. The first
+reduction costs about the same as `NMOD_RED`, the second one product and one
+correction more, and the third one more `NMOD_RED`. For the short dot
+products, $\ell$ is a constant, so the choice is a comparison of `mod.norm`
+with a constant.
+
 `_DOT3` adds each two-word product to a three-word sum. `_DOT3_ACC` saves
 work by adding blocks of 8 products in two words and only the block sums in
 three words.
@@ -144,8 +183,11 @@ and $k = 2$.
 :::
 
 The final reduction of a three-word sum $t_2 B^2 + t_1 B + t_0$, where
-$B = 2^{\beta}$, first reduces $t_2$ modulo $n$ and then performs two
-two-by-one divisions (`NMOD_RED3`).
+$B = 2^{\beta}$: the sum is below $\ell \, 2^{2\nu} < 2^{\nu + 2\beta - 2}$
+for every length $\ell < 2^{\beta - 1}$ when $\nu \le \beta - 1$, so
+`NMOD_RED3_BOUNDED` applies, a bounded step on $(t_2, t_1)$ and one
+two-by-one division. For $\nu = \beta$ it first reduces $t_2$ modulo $n$ and
+then performs two two-by-one divisions (`NMOD_RED3`).
 
 ## Splitting at bit 56 {#split}
 
@@ -255,6 +297,70 @@ is reduced correctly with a single two-word reduction.
 The value of `pow2_precomp` is computed for `_DOT2_HALF` exactly when
 FLINT itself was built with AVX2.
 
+### Vector kernels up to $2^{32}$ {#simd32}
+
+For $n \le 2^{32}$ the entries fit in 32 bits, and one vector instruction
+(`vpmuludq`) forms the 64-bit products of four (AVX2) or eight (AVX-512)
+pairs. Three kernels accumulate them in 64-bit lanes, with four
+accumulators each, in the plain and `_rev` forms:
+
+- *dot1*, for `_DOT1`: the lanes add the products, since the whole sum is
+  below $2^{64}$.
+- *fold*, for $n \le 2^{31}$: each lane adds $F$ products between two
+  folds, which add the high 32 bits of the lane to a second accumulator $h$
+  and keep the low 32 bits $l$. A lane below $2^{32}$ stays below
+  $2^{32} + F m^2 < 2^{64}$ after $F$ more products for
+  $F \le \lfloor (2^{64} - 2^{32} - 1) / m^2 \rfloor$ (at least 8 for
+  $n \le 1518500250$, at least 4 for $n \le 2^{31}$), and the result is
+  $(h \, 2^{32} + l) \bmod n$, reduced as a two-word integer.
+- *h32*, for $n \le 2^{32}$: for each product $p$, a lane adds $p$ modulo
+  $2^{64}$ to $x$ and $\lfloor p / 2^{32} \rfloor$ to $h$. Then
+  $x - 2^{32} h$ modulo $2^{64}$ is the sum of the low halves
+  $p \bmod 2^{32}$ over all lanes, exact for $\ell < 2^{32}$ products in
+  all, and the result is again $(h \, 2^{32} + l) \bmod n$.
+
+With AVX-512, `_nmod_vec_dot1` uses dot1 from 16 terms when both vectors are
+on 64-byte boundaries and from 256 terms otherwise, `_nmod_vec_dot2_split`
+uses fold with $F = 8$ from 384 terms, and `_nmod_vec_dot2_half` uses h32 from
+96 terms. In the `_rev` forms, dot1 (from 16 terms) and fold (from 384 terms)
+are used only when `vec1` and `vec2 + len` are on 64-byte boundaries, and h32
+is used from 32 terms. With AVX2 only, `_nmod_vec_dot2_half` uses fold with
+$F = 4$ for $n \le 2^{31}$ and h32 above, from 256 terms (32 for its `_rev`
+form); `_DOT1` and `_DOT2_SPLIT` keep the AVX2 loops above. $F$ is fixed
+because computing the largest valid $F$ on each call cost more than the extra
+folds.
+
+These thresholds were measured in the callers, against the AVX2 loops
+(Dec 2026). On long aligned vectors, dot1 and fold with AVX-512 gain up to
+about 1.5x on Intel; on Zen 4, dot1 gains slightly less and fold is about
+level. Alignment matters because loads that cross cache lines make dot1 slower
+than the AVX2 loop on short vectors, and make the `_rev` forms of dot1 and
+fold slower at every length measured. With AVX2 only, the gain is a few
+percent for the forward forms, but 1.4x or more for the `_rev` forms.
+
+From 256 terms, when `vec1` and `vec2` are not both on 64-byte boundaries,
+the 512-bit kernels of the plain forms (dot1, fold, h32 and the
+u52 kernel of [](#simd)) read both with aligned loads: a head of
+at most 7 entries, with masked loads, brings `vec1` to a boundary, and
+each vector of `vec2`, if its offset then differs, is rebuilt from two
+aligned blocks by one `vpermt2q`; the first block and the last entries
+are read with masked loads, so that nothing outside either vector is
+read. Loads that cross cache lines
+cost more than the shuffles there: 1.18-2.41x on Ice Lake, 1.06-1.72x on
+Cascade Lake and 0.90-1.60x on Zen 4 from 256 terms (0.53-1.84x at 64-128
+terms), level when both are aligned (Dec 2026). The `_rev` forms keep
+plain loads, and the AVX2 loops off 64-byte boundaries.
+
+With NEON, `_nmod_vec_dot2_split` and `_nmod_vec_dot2_half`, and their
+`_rev` forms, use h32 from 16 terms, with 8 entries per step (`umull`,
+`add`, `usra`); `_nmod_vec_dot1` uses it from 384 terms and its `_rev` form
+from 128. Below 16 terms, `_nmod_vec_dot2_half` runs the loop of `_DOT2`.
+On Apple M4 (Dec 2026, vectors off 64-byte boundaries), against the scalar
+code: 1.14-1.82x in the `_DOT2_SPLIT` and `_DOT2_HALF` bands from 16 terms,
+plain and `_rev`; in the `_DOT1` band 0.88-0.97x at 28-256 terms and
+1.02-1.30x from 384, the `_rev` form 1.04-1.44x from 96-128. Fold was close
+but behind at 16-32 terms.
+
 ## SIMD kernels for moduli above $2^{32}$ {#simd}
 
 For $n > 2^{32}$ the products have more than 64 bits and the vector
@@ -321,18 +427,20 @@ The kernels are compiled only for $\beta = 64$, `split_limbs` with AVX2
 and the IFMA kernels with AVX-512F, AVX-512DQ and AVX512-IFMA, and neither
 when `FLINT_MACHINE_VECTORS_FORCE_GENERIC` or
 `FLINT_MACHINE_VECTORS_STRICT_C` is defined. In the two-word band,
-`_nmod_vec_dot_params` tries `_DOT_U52`, then `_DOT_SPLIT_LIMBS`, then
-`_DOT_U64`; in the three-word band `_DOT3_SPLIT_LIMBS`, then `_DOT3_U64`.
-Each is subject to these parameters:
+the functions of `_DOT2` try u52 (for $2^{32} < n \le 2^{52}$), then split
+limbs (for $2^{32} < n$), then u64 (for $n > 2^{52}$); in the three-word
+band, those of `_DOT3_ACC` and `_DOT3` try split limbs, then u64. Each is
+subject to these parameters:
 
 | Parameter | Defined in | Meaning |
 |---|---|---|
-| `FLINT_NMOD_VEC_DOT_U52_MIN_LEN` | `flint-mparam.h` | least length for `_DOT_U52` (32 or 40 in the shipped files) |
-| `FLINT_NMOD_VEC_DOT_SPLIT_LIMBS_MIN_LEN` | `flint-mparam.h` | least length for split limbs; 0 disables them (48 on Zen 4 up to 160 on Meteor Lake, 0 on Broadwell, 96 by default) |
-| `FLINT_NMOD_VEC_DOT_SPLIT_LIMBS_MAX_BITS` | `flint-mparam.h` | split limbs only for $n \le 2^{\text{this}}$; 64 or more means no limit (60 to 64 in the shipped files; 60 on IFMA machines, where `_DOT_U64` is faster above) |
-| `NMOD_VEC_DOT_U64_MIN_LEN` | `nmod_vec.h` | least length for `_DOT_U64`, and only for $n > 2^{52}$ (80) |
-| `NMOD_VEC_DOT3_U64_MIN_LEN` | `nmod_vec.h` | least length for `_DOT3_U64` (48) |
-| `NMOD_VEC_DOT2_SPLIT_MAX_LEN` | `nmod_vec.h` | AArch64 only: `_DOT2` instead of `_DOT2_SPLIT` from this length (160) |
+| `FLINT_NMOD_VEC_DOT_U52_MIN_LEN` | `flint-mparam.h` | least length for u52 (32 or 40 in the shipped files) |
+| `FLINT_NMOD_VEC_DOT_SPLIT_LIMBS_MIN_LEN` | `flint-mparam.h` | least length for split limbs in the two-word band; 0 disables them (64 on Arrow Lake up to 192 on Skylake-X and Cascade Lake, 0 on Broadwell, 96 by default; with IFMA, where u64 competes, 192 on Zen 4 and by default, 0 on Ice Lake, Tiger Lake and Sapphire Rapids) |
+| `FLINT_NMOD_VEC_DOT_SPLIT_LIMBS_MAX_BITS` | `flint-mparam.h` | split limbs only for $n \le 2^{\text{this}}$; 64 or more means no limit (60 to 64 in the shipped files; 60 on IFMA machines, where u64 is faster above) |
+| `FLINT_NMOD_VEC_DOT3_SPLIT_LIMBS_MIN_LEN` | `flint-mparam.h`, optional | least length for split limbs in the three-word band; the two-word value by default (128 on Skylake-X and Cascade Lake) |
+| `NMOD_VEC_DOT_U64_MIN_LEN` | `nmod_vec.h` | least length for u64 in the two-word band, and only for $n > 2^{52}$ (48) |
+| `NMOD_VEC_DOT3_U64_MIN_LEN` | `nmod_vec.h` | least length for u64 in the three-word band (48) |
+| `NMOD_VEC_DOT2_SPLIT_MAX_LEN` | `nmod_vec.h` | AArch64 only: `NMOD_VEC_DOT` and `_nmod_vec_dot2_split_ptr` run the loop of `_DOT2` instead of that of `_DOT2_SPLIT` from this length (160) |
 
 The `_ptr` forms of the kernels exist but are not
 selected, since loading `vec2[i][offset]` needs gathers, which measured
@@ -350,8 +458,8 @@ $\Z/n\Z$, whose dot product methods are called by the generic code
 through `_gr_vec_dot` ([](gr_vec/dot)).
 
 The same bound governs algorithms that delay reductions without forming dot
-products. `nmod_mat_lu_classical_delayed` reads the number of words from
-the method returned by `_nmod_vec_dot_params` and then updates rows with
+products. `nmod_mat_lu_classical_delayed` gets the number of words from
+`_nmod_vec_dot_bound_limbs` and then updates rows with
 the `_nmod_vec_nored` functions in one, two or three words
 ([](algorithms/linear-algebra/gaussian-elimination#delayed)).
 `_nmod_poly_divrem_basecase` does the same with a bit count.

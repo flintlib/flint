@@ -209,6 +209,17 @@ ulong radix_mul_1(nn_ptr res, nn_srcptr a, slong n, ulong c, const radix_t radix
 
 Sets $(\mathit{res}, n)$ to $ac \bmod B^n$ and returns the carry
 $\lfloor ac / B^n \rfloor$. Requires $n \ge 1$ and $c < B$.
+
+::: details
+When $B^2$ does not fit a word, each product is divided by $B$ on its
+own, $a_i c = q_i B + r_i$ with $q_i \le B - 2$, and limb $i$ of the
+result is $r_i + q_{i-1}$ plus a carry of 0 or 1 from limb $i - 1$, with
+one conditional subtraction of $B$. The divisions are independent, so
+that only additions and comparisons remain on the carry chain. They are
+Barrett steps (`NMOD_DIVREM2_BOUNDED`,
+[](algorithms/arithmetic/barrett#bounded)) for $B < 2^{\bits - 2}$, and 2/1
+divisions with a precomputed inverse otherwise.
+:::
 :::
 
 ::: function
@@ -285,6 +296,15 @@ into one product in the binary radix $\beta$ (each limb padded to two
 words); and an unoptimised reference implementation through `fmpz_poly`.
 
 ::: details
+`radix_mulmid_classical` divides each column sum, plus the carry from the
+previous column, by $B$. When the sums do not fit a word, with $\nu$ the
+number of bits of $B$, this is a Barrett step (`NMOD_DIVREM2_BOUNDED`) if
+the shorter operand has at most $2^{\bits - 2 - \nu}$ limbs, which keeps
+the sums below $2^{\nu + \bits - 2}$
+([](algorithms/arithmetic/barrett#bounded)), for instance up to 4 limbs
+for $B = 10^{18}$ on a 64-bit machine, and otherwise a division of the
+two- or three-word sum.
+
 `radix_mulmid_fft_small` first drops the limbs of each operand above
 $\mathit{hi}$ and the low limbs that meet the other operand only below
 $\mathit{lo}$ (they contribute only carries from below the window,
@@ -552,6 +572,15 @@ The algorithms behind `radix_divmod_bn`, with its interface: a one-limb
 divisor (with `rem` of one limb), the blockwise algorithm (one low and one
 high product per block of $\mathit{bn}$ limbs), and the Karp–Markstein
 form with a half-precision inverse.
+
+::: details
+The one-limb algorithm does one division by $B$ per limb. With
+$\bar b = b^{-1} \bmod B$ and $w$ the limb left to cancel, it writes
+$w \bar b = mB + q_i$, where $q_i$ is the quotient limb. Since
+$\bar b b = 1 + kB$ for some $k < B$ computed once, the carry
+$\lfloor q_i b / B \rfloor$ is $wk - mb$, computed modulo $2^{\bits}$
+without another division.
+:::
 :::
 
 ::: function
@@ -870,75 +899,14 @@ $r = x - s^2$, and throws an exception for negative $x$.
 negative $x$).
 :::
 
-## Division by an invariant word {#div-precomp}
+## Utilities {#utilities}
 
-The following inline functions divide words by a fixed word $d \ge 1$ with
-a precomputed multiplier, by the method of Granlund and Montgomery
-[@GraMon1994] in the variant of Robison [@Rob2005] that needs no
-multiplier wider than a word. They are used for the digit shifts of this
-module, where $d$ is a power of $b$.
-
-::: type
-n_div_precomp_struct
-n_div_precomp_t
-
-Precomputed data for division by $d$: the exponent $\ell =
-\lfloor \log_2 d \rfloor$ (field `e`), a multiplier `m` and a flag `c`.
-If $d$ is a power of two, $m = 0$. Otherwise, with
-$q = \lfloor 2^{\ell + \bits}/d \rfloor$, either $m = q + 1$ and $c = 0$
-(the *round-up* method, when it is exact for all words) or $m = q$ and
-$c = 1$ (the *round-down* method with an increment).
-:::
+The digit shifts of this module divide by the powers of $b$ with the
+functions for division by an invariant word of ulong_extras
+([](ulong_extras#div-precomp)).
 
 ::: type
 n_pair_struct
 
 A pair of words (fields `a` and `b`).
-:::
-
-::: function
-void n_div_precomp_init(n_div_precomp_t pre, ulong d)
-
-Computes the data for division by $d \ge 1$.
-:::
-
-::: function
-ulong n_div_precomp(ulong x, const n_div_precomp_t pre)
-ulong n_div_precomp_bounded(ulong x, const n_div_precomp_t pre)
-ulong n_div_precomp_m0(ulong x, const n_div_precomp_t pre)
-ulong n_div_precomp_c0(ulong x, const n_div_precomp_t pre)
-ulong n_div_precomp_c1(ulong x, const n_div_precomp_t pre)
-ulong n_div_precomp_c1_bounded(ulong x, const n_div_precomp_t pre)
-
-Return $\lfloor x/d \rfloor$ for any word $x$: `n_div_precomp` selects
-the method from `pre`, and the other functions are the individual methods
-for callers that know the case: $x \gg \ell$ for a power of two ($m = 0$),
-$\lfloor xm / 2^{\bits} \rfloor \gg \ell$ for $c = 0$, and
-$\lfloor (x + 1) m / 2^{\bits} \rfloor \gg \ell$ for $c = 1$, where
-$x + 1$ saturates at $\beta - 1$. The `bounded` versions require
-$x \ne \beta - 1$ and skip the saturation.
-:::
-
-::: function
-ulong n_rem_precomp(ulong x, ulong d, const n_div_precomp_t pre)
-ulong n_rem_precomp_bounded(ulong x, ulong d, const n_div_precomp_t pre)
-ulong n_rem_precomp_m0(ulong x, ulong d, const n_div_precomp_t pre)
-ulong n_rem_precomp_c0(ulong x, ulong d, const n_div_precomp_t pre)
-ulong n_rem_precomp_c1(ulong x, ulong d, const n_div_precomp_t pre)
-ulong n_rem_precomp_c1_bounded(ulong x, ulong d, const n_div_precomp_t pre)
-ulong n_divrem_precomp(ulong * r, ulong x, ulong d, const n_div_precomp_t pre)
-ulong n_divrem_precomp_bounded(ulong * r, ulong x, ulong d, const n_div_precomp_t pre)
-ulong n_divrem_precomp_m0(ulong * r, ulong x, ulong d, const n_div_precomp_t pre)
-ulong n_divrem_precomp_c0(ulong * r, ulong x, ulong d, const n_div_precomp_t pre)
-ulong n_divrem_precomp_c1(ulong * r, ulong x, ulong d, const n_div_precomp_t pre)
-ulong n_divrem_precomp_c1_bounded(ulong * r, ulong x, ulong d, const n_div_precomp_t pre)
-
-The remainder $x \bmod d$, and the quotient with the remainder stored in
-`*r`, with the same variants as the quotient functions.
-:::
-
-::: function
-ulong n_incsat(ulong x)
-
-Returns $x + 1$, or $x$ if $x = \beta - 1$ (saturating increment).
 :::

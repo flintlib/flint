@@ -194,6 +194,88 @@ Makes sure that $B_n$ is cached, by calling `bernoulli_cache_compute(n +
 1)` if needed.
 :::
 
+::: function
+void bernoulli_cache_clear(void)
+
+Frees the cache of the current thread. It is refilled on demand. Must
+not be called while a `bernoulli_cached_rev_t` (or a function using
+one) is reading from the cache.
+:::
+
+### Size limit {#cache-limit}
+
+The functions that read long ranges of Bernoulli numbers in decreasing
+order (the Stirling series of `arb_hypgeom_gamma` and
+`acb_hypgeom_gamma` and the functions built on them, and the
+Euler-Maclaurin tail of the Hurwitz zeta function in `acb_poly`) fill
+the cache only up to a limit and generate the numbers beyond it on the
+fly with a reverse iterator, through `bernoulli_cached_rev_t`. The cache
+of $B_0, \ldots, B_{N-1}$ takes about $(N^2/32) \log_2(N/(2\pi e))$
+bytes, so the default limit $N = 10^5$ corresponds to about 3.7 GB; the
+real gamma function reaches it at about $1.1 \cdot 10^6$ bits (it uses
+about $0.09p$ numbers at $p$ bits). Beyond the limit, each evaluation
+pays for the generation of the missing numbers (for the gamma function
+at $3 \cdot 10^4$ bits with the limit set to 2000, 60 ms instead of 38
+ms), but the memory stays bounded by the limit plus the iterator (about
+$n^2/24$ bits for the largest index $n$, see `bernoulli_rev_init`).
+Other users of the cache (`arb_bernoulli_ui`, `arb_power_sum_vec`,
+`acb_hypgeom_dilog_bernoulli`, the power series gamma function and so
+on) are not limited.
+
+::: variable
+slong bernoulli_cache_max_num
+
+The limit $N$: these functions cache at most $B_0, \ldots, B_{N-1}$,
+where values below 128 count as 128. The default is $10^5$, and $5
+\cdot 10^4$ (about 0.8 GB) on 32-bit systems; `WORD_MAX` means no limit.
+The variable is global, not thread-local, and may be set at any time;
+it applies to the cache of each thread separately. The cache keeps any
+entries computed beyond a lowered limit until `bernoulli_cache_clear`
+is called, and they are read when present.
+:::
+
+::: type
+bernoulli_cached_rev_struct
+bernoulli_cached_rev_t
+
+Reads Bernoulli numbers in decreasing order of index: from the cache
+below the size limit and from a reverse iterator above it. The fields
+are private.
+:::
+
+::: function
+void bernoulli_cached_rev_init(bernoulli_cached_rev_t B, ulong nmax)
+
+Initialises `B` for reading $B_n$, $n \le \mathit{nmax}$. If
+$\mathit{nmax}$ is below the limit `bernoulli_cache_max_num`, this fills the cache
+up to $B_{\mathit{nmax}}$; otherwise it fills the cache up to the limit
+and, if $B_{\mathit{nmax}}$ is not already cached, starts a reverse
+iterator at $\mathit{nmax}$.
+:::
+
+::: function
+const fmpq * bernoulli_cached_rev_get(bernoulli_cached_rev_t B, ulong n)
+
+Returns a pointer to $B_n$. Indices that are cached may be read in any
+order. The others are read in decreasing order up to a window of
+`BERNOULLI_CACHED_REV_WINDOW` (8) even indices: an uncached index
+smaller than all generated so far generates the numbers down to it,
+and an uncached index can be read again as long as it is at most 14
+more than the smallest index generated. For example, a loop can read
+$B_{2k}, B_{2k-2}, B_{2k-4}, B_{2k-6}$ and then read them again before
+moving on to $B_{2k-8}$. The pointer to an uncached value is valid
+until the window moves past it, and a pointer to a cached value as
+long as the cache is not cleared. Odd indices give 0 (they are always
+cached for $n = 1$). Throws if $n > \mathit{nmax}$ or $n$ is outside
+the window.
+:::
+
+::: function
+void bernoulli_cached_rev_clear(bernoulli_cached_rev_t B)
+
+Frees the memory used by `B` (not the cache).
+:::
+
 ## Bounds {#bounds}
 
 ::: function

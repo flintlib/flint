@@ -18,6 +18,12 @@ installed with
 apt install libgmp-dev libmpfr-dev make
 ```
 
+On an openSUSE system they are installed with
+
+```
+zypper install gmp-devel mpfr-devel make
+```
+
 From a release tarball, FLINT is then configured, built, tested and
 installed with
 
@@ -41,9 +47,9 @@ A git checkout has no `configure` script. It is generated with
 ```
 
 which needs GNU Autoconf and Libtool (on Ubuntu: `apt install autoconf
-libtool-bin`). The M4 macro processor is needed to build the assembly
-code. After a change to `configure.ac` the build system reruns
-`bootstrap.sh` automatically.
+libtool-bin`, on openSUSE: `zypper install autoconf libtool`). The M4
+macro processor is needed to build the assembly code. After a change to
+`configure.ac` the build system reruns `bootstrap.sh` automatically.
 
 ## Configuration options {#options}
 
@@ -65,7 +71,7 @@ code. After a change to `configure.ac` the build system reruns
 | `--with-blas[=DIR]` | off | use a BLAS library for some matrix products over $\Z$ and modulo word-size primes |
 | `--with-gc[=DIR]` | off | allocate memory with the Boehm–Demers–Weiser garbage collector |
 | `--with-ntl[=DIR]` | off | also test `NTL-interface.h` against NTL |
-| `--enable-coverage` | off | build for test coverage measurement |
+| `--enable-coverage[=single]` | off | build for test coverage measurement (`single`: faster non-atomic counters, which can lose counts in threaded code) |
 | `--enable-asan`, `--enable-lto` | off | address sanitizer, link-time optimisation |
 | `--disable-debug` | on | do not pass `-g` |
 
@@ -100,6 +106,11 @@ pass for example `CFLAGS="-O2 -march=x86-64-v3"` (requiring AVX2) or
 `-march=x86-64` (without `fft_small`). The detected host can be
 overridden with `--host` or `--build`; on systems with several ABIs,
 `ABI=32` or `ABI=64` selects one.
+
+With clang (observed with versions 18, 19 and 22), compiling for generic x86-64 or for
+Intel processors up to Ice Lake - Tiger Lake makes some loops of modular
+arithmetic 2 to 4 times slower than with GCC; see
+[](algorithms/arithmetic/moller-granlund#branches).
 
 ### Threads and the memory manager {#threads}
 

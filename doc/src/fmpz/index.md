@@ -660,6 +660,8 @@ void fmpz_ui_pow_ui(fmpz_t x, ulong b, ulong e)
 
 Set $f$ to $g^{\mathit{exp}}$, respectively $x$ to $b^e$, with
 $0^0 = 1$.
+Beyond its word-sized fast paths, the unsigned-base form uses a shift for
+power-of-two bases and FLINT's limb powering for other bases.
 :::
 
 ::: function
@@ -1044,7 +1046,9 @@ Runs the extended Euclidean algorithm on $r_2 > r_1 > 0$ until the
 remainder drops to at most $L$, with Lehmer's acceleration. On return
 $r_2$ and $r_1$ are the last two remainders and `co2`, `co1` the
 corresponding cofactors, with `co2`$\cdot r_1 -$ `co1`$\cdot r_2 = \pm
-r_{2,\mathrm{orig}}$. No aliasing is allowed.
+r_{2,\mathrm{orig}}$. The algorithm stops exactly at the first remainder
+$r_1 \le L$ of the Euclidean remainder sequence, so that $r_2 > L$ unless
+no step was needed. No aliasing is allowed.
 :::
 
 ## Chinese remaindering {#crt}
@@ -1360,8 +1364,9 @@ positive divisors of $n$, and to 0 for $n = 0$. Factors $n$.
 int fmpz_is_probabprime(const fmpz_t p)
 
 Returns 0 if $p$ is composite and 1 if it is a probable prime. For $p$ up
-to about 81 bits on 64-bit machines (where `n_is_prime` and
-`n_ll_is_prime` decide primality), the answer is exact; otherwise the
+to about 81 bits on 64-bit machines and 64 bits on 32-bit machines (where
+`n_is_prime` and `n_ll_is_prime` decide primality), the answer is exact;
+otherwise the
 test is trial division, a perfect square check and the
 Baillie–PSW test (a base-2 strong probable prime test and a Lucas test),
 for which no composite that passes is known.
@@ -1370,16 +1375,48 @@ for which no composite that passes is known.
 ::: function
 int fmpz_is_prime(const fmpz_t n)
 
-Returns 1 if $n$ is prime and 0 otherwise, with a proof.
+Returns 1 if $n$ is prime and 0 otherwise, with a proof. With AVX-512
+IFMA (on 64-bit machines, when FLINT is compiled for a CPU that has it),
+the proof for $\psi_{13} \le n < 2^{256}$, where
+$\psi_{13} \approx 3.3 \cdot 10^{24}$ (about $2^{81.5}$), relies on the
+generalized Riemann hypothesis for Dirichlet L-functions, which FLINT takes
+as proved ([](guide/correctness/guarantees#grh)); `ecpp_is_prime` gives a proof that does not.
 
 ::: details
 After the tests of `fmpz_is_probabprime` (which settle every $n$ up to
 about 81 bits on 64-bit machines), the function trial factors $n - 1$ and $n + 1$ and tries the
 Pocklington, Morrison and Brillhart–Lehmer–Selfridge tests [@BLS1975]. If
-these do not succeed, the proof is done by ECPP (`ecpp_is_prime`) from 250
-bits with one thread (the crossover rises with the number of threads)
-and by APRCL (`aprcl_is_prime`) otherwise. If neither can decide, an exception is
+these do not succeed, the proof is done by ECPP (`ecpp_is_prime`) from 82
+bits (65 bits with 32-bit limbs) with one or two threads (the crossover rises with the number of
+threads; when ECPP is used, the $n \pm 1$ tests are only tried for
+numbers of special form) and by APRCL (`aprcl_is_prime`) otherwise. If neither can decide, an exception is
 raised; this is not expected to happen.
+
+With AVX-512 IFMA, every $n < 2^{256}$ that passes trial division, the
+square check and a base-2 strong probable prime test is instead decided by
+`fmpz_is_prime_miller` (two-limb $n$ by `n_ll_is_prime`), without the
+$n \pm 1$ tests, since this is faster than ECPP at all these sizes. See
+[](algorithms/number-theory/primality-proving#choice) and
+[](algorithms/number-theory/primality-miller).
+:::
+:::
+
+::: function
+int fmpz_is_prime_miller(const fmpz_t n)
+
+Miller's primality test: returns 1 if $n$ is a strong probable prime to
+every prime base up to $(\ln n)^2$, and 0 otherwise (also for $n \le 1$).
+The test is correct by the generalized Riemann hypothesis for Dirichlet
+L-functions, which FLINT takes as proved ([](guide/correctness/guarantees#grh)). No trial division or other
+preliminary test is done.
+
+::: details
+Single-limb $n$ use `n_is_prime` and two-limb $n$ `n_ll_is_prime_miller`.
+With AVX-512 IFMA, $n < 2^{256}$ are tested many bases at a time, with the
+bases spread over the threads given by `flint_get_num_threads`. Otherwise
+each base is a call to `fmpz_is_strong_probabprime`, which is far slower
+than `fmpz_is_prime`, and the bases are spread over the threads one by one.
+See [](algorithms/number-theory/primality-miller).
 :::
 :::
 
@@ -1387,6 +1424,7 @@ raised; this is not expected to happen.
 int fmpz_is_strong_probabprime(const fmpz_t n, const fmpz_t a)
 
 Returns 1 if $n$ is a strong probable prime to base $a$, and 0 otherwise.
+For odd $n$ of two limbs this uses `n_ll_is_strong_probabprime`.
 :::
 
 ::: function

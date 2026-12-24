@@ -174,9 +174,10 @@
     nmod_vec_dot: the split-limbs SIMD dot product (AVX2 / AVX-512, moduli
     above 2^32) is used from this length on (0: never); see src/nmod_vec.h
     (measured on Intel Xeon Silver 4514Y (Emerald Rapids); with IFMA it
-    only serves 53 to 60 bits)
+    only serves 53 to 60 bits, where u64 is faster below 192 terms and level
+    above, on a Sapphire Rapids VM as on Ice Lake, Dec 2026)
 */
-#define FLINT_NMOD_VEC_DOT_SPLIT_LIMBS_MIN_LEN 80
+#define FLINT_NMOD_VEC_DOT_SPLIT_LIMBS_MIN_LEN 0
 
 /*
     nmod_vec_dot: with AVX512-IFMA, the u52 SIMD dot product (moduli above
@@ -184,6 +185,20 @@
     (measured on Intel Xeon Silver 4514Y (Emerald Rapids))
 */
 #define FLINT_NMOD_VEC_DOT_U52_MIN_LEN 32
+
+/*
+    nmod_vec: with the 512-bit kernels, FLINT's callers of _nmod_vec_reduce
+    and _nmod_vec_mul keep inline loops below this length
+    (NMOD_VEC_SIMD_MIN_LEN in src/nmod_vec.h); these functions run their
+    kernels from this length (NMOD_VEC_SIMD_REDUCE_MUL_MIN_LEN), and the
+    products by a scalar from half of it (NMOD_VEC_SIMD_SCALAR_MIN_LEN). On
+    Intel, a 512-bit load of entries written just before by narrow stores
+    waits for these stores (no store forwarding): 8-15 such entries ran at
+    0.60-0.95x (Nov 2026); the kernels of reduce and mul won from 10-13
+    such entries, and from 2-5 entries otherwise (Ice Lake, Cascade Lake,
+    Dec 2026)
+*/
+#define FLINT_NMOD_VEC_AVX512_MIN_LEN 16
 
 /*
     nmod_vec_dot: split limbs are used for moduli up to 2^this; see
@@ -198,5 +213,76 @@
     see src/radix.h (measured on virtual machine Sapphire Rapids)
 */
 #define FLINT_RADIX_MULMID_FFT_SMALL_CUTOFF_RATIO 60
+
+/*
+    nmod_poly, the IFMA kernel (see "The parameters from flint-mparam.h" in
+    src/nmod_poly/impl.h)
+    (the values of Ice Lake, close to those of a Sapphire Rapids VM)
+*/
+#define FLINT_NMOD_POLY_IFMA_MAX_LEN(bits) \
+    ((bits) <= 20 ? 192 : (bits) <= 26 ? 511 : (bits) <= 45 ? 384 \
+     : (bits) <= 52 ? 511 : 256)
+#define FLINT_NMOD_POLY_IFMA_MAX_LEN_FFT_PRIME 96
+#define FLINT_NMOD_POLY_IFMA_LOW_MAX_LEN(bits) \
+    ((bits) <= 4 ? 511 : (bits) <= 20 ? 736 : (bits) <= 52 ? 768 : 511)
+#define FLINT_NMOD_POLY_IFMA_LOW_MAX_LEN_FFT_PRIME 511
+#define FLINT_NMOD_POLY_IFMA_LOW_MAX_LEN_DIRECT(bits) \
+    FLINT_NMOD_POLY_IFMA_LOW_MAX_LEN(bits)
+#define FLINT_NMOD_POLY_IFMA_CRT_MIN_LEN 0
+#define FLINT_NMOD_POLY_IFMA_MIN_LEN_ABOVE_52 8
+#define FLINT_NMOD_POLY_IFMA_MIN_LEN_ABOVE_52_UNB 8
+#define FLINT_NMOD_POLY_IFMA_MID_MAX_LEN(bits) FLINT_NMOD_POLY_IFMA_BALANCED_MAX_LEN(bits)
+#define FLINT_NMOD_POLY_IFMA_BALANCED_MAX_LEN(bits) FLINT_NMOD_POLY_IFMA_MAX_LEN(bits)
+#define FLINT_NMOD_POLY_IFMA_SQR_MAX_LEN(bits) FLINT_NMOD_POLY_IFMA_BALANCED_MAX_LEN(bits)
+#define FLINT_NMOD_POLY_IFMA_PAD_MAX_LEN(bits) 0
+#define FLINT_NMOD_POLY_IFMA_LOWSQR_MIN_LEN 6
+
+/*
+    nmod_poly, Karatsuba (see "The parameters from flint-mparam.h" in
+    src/nmod_poly/impl.h)
+    (..._IFMA_KARA_*_MAX_LEN measured on a Sapphire Rapids VM, the others
+    as on Ice Lake)
+*/
+#define FLINT_NMOD_POLY_IFMA_KARA_MIN_LEN(bits) \
+    ((bits) <= 26 ? 65 : (bits) == 52 ? 256 : 64)
+#define FLINT_NMOD_POLY_IFMA_KARA_BLOCK_MIN_LEN(bits) 17
+#define FLINT_NMOD_POLY_IFMA_KARA_MID_MIN_LEN(bits) \
+    FLINT_NMOD_POLY_IFMA_KARA_MIN_LEN(bits)
+#define FLINT_NMOD_POLY_IFMA_KARA_LOW_MIN_LEN(bits) 0
+#define FLINT_NMOD_POLY_IFMA_KARA_ONE_WORD(bits) 0
+#define FLINT_NMOD_POLY_IFMA_KARA_ONE_PRIME_MAX_LEN 512
+#define FLINT_NMOD_POLY_IFMA_KARA_MUL_MAX_LEN(bits) \
+    ((bits) <= 26 ? 2048 : (bits) <= 45 ? 1024 : 4096)
+#define FLINT_NMOD_POLY_IFMA_KARA_SQR_MAX_LEN(bits) ((bits) <= 45 ? 1024 : 2048)
+#define FLINT_NMOD_POLY_IFMA_KARA_LOW_MAX_LEN(bits) \
+    FLINT_NMOD_POLY_IFMA_KARA_MUL_MAX_LEN(bits)
+#define FLINT_NMOD_POLY_IFMA_KARA_MAX_LEN_FFT_PRIME 256
+#if defined(__AVX512F__)
+# define FLINT_NMOD_POLY_KARA_AVX512_RULES 1
+#else
+# define FLINT_NMOD_POLY_KARA_AVX512_RULES 0
+#endif
+
+#define FLINT_NMOD_POLY_KARA_ONE_PRIME_MAX_LEN 320
+#define FLINT_NMOD_POLY_KARA_TWO_PRIMES_MAX_LEN 1024
+/* the Karatsuba peels no trailing coefficients (not measured on this
+   target: as Ice Lake) */
+#define FLINT_NMOD_POLY_KARA_PEEL_MAX(bits, blk, b) 0
+#define FLINT_NMOD_POLY_KARA_PEEL_SQR_MAX(bits, blk, b) FLINT_NMOD_POLY_KARA_PEEL_MAX(bits, blk, b)
+#define FLINT_NMOD_POLY_FFT_SMALL_MUL_MIN_LEN(bits) 0
+#define FLINT_NMOD_POLY_FFT_SMALL_SQR_MIN_LEN(bits) 0
+#define FLINT_NMOD_POLY_FFT_SMALL_MULLOW_MIN_LEN(bits) 0
+#define FLINT_NMOD_POLY_FFT_SMALL_MULMID_MIN_LEN(bits) 0
+#define FLINT_NMOD_POLY_FFT_SMALL_MULMID_UNB_MIN_LEN(bits) \
+    FLINT_NMOD_POLY_FFT_SMALL_MULMID_MIN_LEN(bits)
+#define FLINT_NMOD_POLY_LOWSQR_CLASSICAL_MAX_LEN(bits) 192
+#define FLINT_NMOD_POLY_LOWSQR_FFT_SMALL_MIN_LEN(bits) \
+    (FLINT_NMOD_POLY_LOWSQR_CLASSICAL_MAX_LEN(bits) + 1)
+/* the classical code: the generic rule (the IFMA kernel takes these
+   lengths) */
+#define FLINT_NMOD_POLY_MUL_CLASSICAL_MAX_LEN(bits, sqr) 0
+
+/* fft_small after the doublings of its transform: none (IFMA) */
+#define FLINT_NMOD_POLY_FFT_SMALL_STEP_LEN(bits, k, p) 0
 
 #endif

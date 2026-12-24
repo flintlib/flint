@@ -1,5 +1,7 @@
 /*
     Copyright (C) 2015 Fredrik Johansson
+    Copyright (C) 2026 Fredrik Johansson
+    Developed using Claude Opus 5.5 (integer order dispatch)
 
     This file is part of FLINT.
 
@@ -11,10 +13,23 @@
 
 #include "acb.h"
 #include "acb_poly.h"
+#include "acb_hypgeom.h"
 
 void
 acb_polygamma(acb_t res, const acb_t s, const acb_t z, slong prec)
 {
+    /* small integer order: Stirling series for the derivatives of
+       log Gamma */
+    if (acb_is_real(s) && arb_is_int(acb_realref(s)) &&
+        arf_sgn(arb_midref(acb_realref(s))) >= 0 &&
+        arf_cmpabs_ui(arb_midref(acb_realref(s)), FLINT_MAX(5, prec / 16)) <= 0)
+    {
+        ulong m = arf_get_si(arb_midref(acb_realref(s)), ARF_RND_DOWN);
+
+        acb_hypgeom_polygamma_ui(res, m, z, prec);
+        return;
+    }
+
     if (acb_is_zero(s))
     {
         acb_digamma(res, z, prec);

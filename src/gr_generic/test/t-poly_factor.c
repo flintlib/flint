@@ -30,7 +30,7 @@ TEST_FUNCTION_START(gr_generic_poly_factor, state)
 
         int status = GR_SUCCESS;
 
-        gr_ctx_init_random(ctx, state);
+        gr_ctx_init_random_flags(ctx, state, GR_RANDOM_CA);
         gr_ctx_init_gr_poly(pctx, ctx);
         gr_ctx_init_fmpz(ZZ);
 

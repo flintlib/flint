@@ -1,5 +1,7 @@
 /*
     Copyright (C) 2014, 2015, 2021 Fredrik Johansson
+    Copyright (C) 2026 Fredrik Johansson
+    Developed using Claude Opus 5.5 (BSGS dispatch)
 
     This file is part of FLINT.
 
@@ -191,8 +193,17 @@ acb_hypgeom_lgamma_taylor(acb_t res, const acb_t z, slong prec)
     return 0;
 }
 
+static void
+_acb_hypgeom_lgamma(acb_t y, const acb_t x, slong prec, int near_zero_check);
+
 void
 acb_hypgeom_lgamma(acb_t y, const acb_t x, slong prec)
+{
+    _acb_hypgeom_lgamma(y, x, prec, 1);
+}
+
+static void
+_acb_hypgeom_lgamma(acb_t y, const acb_t x, slong prec, int near_zero_check)
 {
     int reflect;
     slong r, n, wp;
@@ -206,7 +217,39 @@ acb_hypgeom_lgamma(acb_t y, const acb_t x, slong prec)
         return;
     }
 
+    /* inexact input: the midpoint with propagated error bounds, except
+       for narrow balls where the Taylor series applies */
+    if (!_acb_hypgeom_ball_is_narrow(x, 0) && _acb_hypgeom_gamma_ball(y, x, 2, prec))
+        return;
+
+    /* close to the zeros at 1 and 2 */
+    if (near_zero_check && acb_is_exact(x) && arf_cmp_d(arb_midref(acb_realref(x)), 0.7) > 0 &&
+        arf_cmp_d(arb_midref(acb_realref(x)), 2.3) < 0 &&
+        arf_cmpabs_2exp_si(arb_midref(acb_imagref(x)), -2) < 0)
+    {
+        slong extra;
+        arb_t c;
+        arb_init(c);
+        arb_set_ui(c, arf_cmp_d(arb_midref(acb_realref(x)), 1.5) < 0 ? 1 : 2);
+        extra = _acb_hypgeom_zero_extra_prec(x, c, prec);
+        arb_clear(c);
+
+        if (extra > 0)
+        {
+            _acb_hypgeom_lgamma(y, x, prec + extra, 0);
+            acb_set_round(y, y, prec);
+            return;
+        }
+    }
+
     if (acb_hypgeom_lgamma_taylor(y, x, prec))
+        return;
+
+    if (prec >= ACB_HYPGEOM_GAMMA_BALL_NARROW_PREC &&
+        _acb_hypgeom_gamma_ball(y, x, 2, prec))
+        return;
+
+    if (_acb_hypgeom_gamma_bsgs_dispatch(y, x, 2, prec))
         return;
 
     acc = acb_rel_accuracy_bits(x);

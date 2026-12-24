@@ -230,7 +230,7 @@ HEADER_DIRS	:=	\
 															\
 		gr			gr_generic	gr_vec		gr_mat			\
 		gr_poly		gr_mpoly	gr_ore_poly					\
-		gr_series	gr_special	gr_dft						\
+		gr_series	gr_special	gr_dft		gr_tower	tca		\
 															\
 		calcium												\
 															\
@@ -951,7 +951,7 @@ endif
 ifneq ($(COVERAGE), 0)
 # NOTE: Requires lcov v2.0
 coverage: | $(BUILD_DIR)/coverage
-	lcov -j $(NJOBS) --capture --rc geninfo_unexecuted_blocks=1 --ignore-errors unused --omit-lines "flint_throw" --omit-lines '^}$$' --exclude "/usr/*" --exclude "src/*/inlines.c" --exclude "src/test/main.c" --exclude "src/test/t-*.c" --exclude "src/*/test/main.c" --exclude "src/*/test/t-*.c" --exclude "src/generic_files/exception.c" --exclude "src/generic_files/profiler.c" --exclude "src/profiler.h" --directory build --output-file build/coverage/coverage.info
+	lcov -j $(NJOBS) --capture --rc geninfo_unexecuted_blocks=1 --ignore-errors unused,negative --omit-lines "flint_throw" --omit-lines '^}$$' --exclude "/usr/*" --exclude "src/*/inlines.c" --exclude "src/test/main.c" --exclude "src/test/t-*.c" --exclude "src/*/test/main.c" --exclude "src/*/test/t-*.c" --exclude "src/generic_files/exception.c" --exclude "src/generic_files/profiler.c" --exclude "src/profiler.h" --directory build --output-file build/coverage/coverage.info
 
 coverage_html: coverage
 	genhtml $(NJOBS) $(BUILD_DIR)/coverage/coverage.info --output-directory $(BUILD_DIR)/coverage

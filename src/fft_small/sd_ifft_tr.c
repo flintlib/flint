@@ -54,13 +54,61 @@
       `radix_4_moth_inv_trunc_block_{n}_{z}_{f}`, and the dispatch tables and
       the recursion index bookkeeping are identical to those of `sd_ifft.c`.
 
+    Pass-through entries. A call or block of `sd_ifft.c` with parameters
+    `(n, z, f)` reads the entries `[0, z)` of its range and writes `[0, n + f)`:
+    the entries `[n + f, z)` are read as coefficients and left unchanged. Its
+    exact transpose would therefore add the input values at `[n + f, z)` to
+    the outputs there. The transposed calls and blocks here do not: they write
+    `[0, z)` from the inputs at `[0, n + f)` only, overwriting `[n + f, z)`.
+    This is the exact transpose as long as the entries `[n + f, z)` of every
+    call and block hold zero in the transposed computation, which holds by
+    induction on the recursion (positions counted as in the call, `n = n1*l2 + n2`,
+    `z = z1*l2 + z2`, `r*l2 + a` for row `r` and column `a`, in the transposed
+    order below):
+
+    - the interface function passes `z = n` and `f = 0`: nothing passes
+      through;
+
+    - a leftmost column `a < n2` passes through its rows `r` from `n1 + 1`
+      with `r*l2 + a < z`, which lie in `[n + f, z)`, the range passed through
+      by the caller, and nothing has run before it;
+
+    - the last partial row passes through its columns `[n2 + f, z2p)`, which
+      the leftmost columns do not touch: positions `< z` lie in the caller's
+      range `[n + f, z)`, and positions `>= z` are outside the caller's
+      domain. The forward call writes those (the `f` outputs of the
+      rightmost columns) before the partial row reads them and never reads
+      their old values, so they are not inputs of the caller and its
+      transpose sees zero there;
+
+    - a rightmost column `a >= n2` passes through its rows `r` from
+      `n1 + fp` with `r*l2 + a < z`: in `[n + f, z)`, and not written by the
+      leftmost columns (other columns) nor by the partial row (row `n1` only,
+      which is passed through only when `fp = 0`, and then the partial row
+      does not run);
+
+    - the complete rows have `z = n` and `f = 0`.
+
+    The entries outside a call's `[0, z)` that it overwrites are outside the
+    caller's `[0, z)` as well, so at the top they are past `trunc` (rounded
+    up to a block): `sd_ifft_trunc_tr`, like `sd_ifft_trunc`, may overwrite
+    some entries past `trunc` but never reads their old values. The tests of
+    t-sd_fft.c put random values there. `sd_ifft_trunc_internal`
+    and its transpose are only called with `f = 0` (see there); `f = 1` only
+    occurs in the blocks.
+
     Throughout, `r` denotes a square root of `-1`, `w` denotes the twiddle
     `sd_fft_ctx_w(Q, 2*j)` of the two children of node `j`, so that `w^2` is
     the twiddle `sd_fft_ctx_w2(Q, j)` of node `j` itself and `r*w` is the
     twiddle of the second child, exactly as in `sd_ifft.c`.
 
-    `sd_ifft_trunc_tr` performs the same number of operations as
-    `sd_ifft_trunc`, and costs the same. Its input and output ranges are those
+    Outside the truncated butterflies, `sd_ifft_trunc_tr` performs the same
+    operations as `sd_ifft_trunc`. The truncated ones were derived one by
+    one and are not operation-for-operation transposes of those of
+    `sd_ifft.c`: summed over the 19 of them, their loops do 13 more
+    reductions and 2 fewer twiddle multiplications per point. They only run
+    at the truncation point, so the cost is the same up to those blocks. Its
+    input and output ranges are those
     of `sd_fft_trunc`, whose butterfly shape it shares: entries in `(-3n, 3n)`
     are accepted and produced. Like `sd_fft_trunc` it
     reads the coefficient side of the transform, where entries are usually
@@ -1353,7 +1401,13 @@ static void sd_ifft_tr_trunc_internal(
     ulong n,    /* actual trunc is n*BLK_SZ */
     int f)
 {
-    FLINT_ASSERT(f == 0 || f == 1);
+    /*
+        f is always 0 here: the interface function passes 0 and the only
+        recursive call (the last partial row) passes f on. f = 1 occurs
+        only in the calls of sd_ifft_tr_trunc_block, which handles it, so
+        the base cases below need no f = 1 branch.
+    */
+    FLINT_ASSERT(f == 0);
     FLINT_ASSERT(n <= z);
     FLINT_ASSERT(1 <= BLK_SZ*z && BLK_SZ*z <= n_pow2(k+LG_BLK_SZ));
     FLINT_ASSERT(1 <= BLK_SZ*n+f && BLK_SZ*n+f <= n_pow2(k+LG_BLK_SZ));
@@ -1400,7 +1454,6 @@ static void sd_ifft_tr_trunc_internal(
 
     if (k == 2)
     {
-        if (f) sd_ifft_tr_trunc_internal(Q, x + BLK_SZ*n, 0, 4*j+n, 1, 0, f);
         sd_ifft_tr_trunc_block(Q, x, 1, 2, j, z, n, f);
                    sd_ifft_tr_base_8_1(Q, x + BLK_SZ*0, 4*j+0);
         if (n > 1) sd_ifft_tr_base_8_0(Q, x + BLK_SZ*1, 4*j+1);
@@ -1409,7 +1462,6 @@ static void sd_ifft_tr_trunc_internal(
     }
     else if (k == 1)
     {
-        if (f) sd_ifft_tr_trunc_internal(Q, x + BLK_SZ*n, 0, 2*j+n, 1, 0, f);
         sd_ifft_tr_trunc_block(Q, x, 1, 1, j, z, n, f);
                    sd_ifft_tr_base_8_1(Q, x + BLK_SZ*0, 2*j+0);
         if (n > 1) sd_ifft_tr_base_8_0(Q, x + BLK_SZ*1, 2*j+1);

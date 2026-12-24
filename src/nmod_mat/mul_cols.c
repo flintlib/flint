@@ -28,6 +28,9 @@
     - AVX512-IFMA, moduli above 2^52 (dot_u64.c): the four products of
       the 32-bit halves of the entries, eight accumulators per column,
       two columns per pass over A, three-limb totals every 2000 terms;
+    - NEON, moduli up to 2^31: 32 x 32 -> 64-bit products accumulated by
+      umlal with the folds of the fold path, four accumulators per column
+      (_nmod_mat_neon_dots, as for nmod_mat_mul_nmod_vec);
     - otherwise a vector backend of mul_fp_vec.h, moduli below 2^50
       (as nmod_mat_mul_fp50): products reduced in double precision as
       they are formed, u accumulators per column, reduced every four terms.
@@ -45,14 +48,15 @@
 
 /*
     One row a of A (k entries) against the r transposed columns bt
-    (stride kp, zero-padded to kp entries): c[j] = sum_i a[i] bt[j][i].
+    (stride kp, zero-padded to kp entries): c[j] = sum_i a[i] bt[j][i],
+    reduced by NMOD_RED2_BOUNDED if bounded (see cols_u52).
     r and u (accumulator pairs per column, r * u <= 8) are constants at
     each call site. The lanes are summed every chunk of iterations, when
     the u pairs of a column hold at most 508 halves per lane (below 2^61).
 */
 FLINT_FORCE_INLINE void
 cols_u52_row(ulong * c, const ulong * a, const ulong * bt, slong kp,
-             slong k, int r, int u, nmod_t mod)
+             slong k, int r, int u, nmod_t mod, int bounded)
 {
     const slong chunk = (504 / u) * (8 * u);   /* terms per chunk */
     __m512i lo[COLS_U52_MAXACC], hi[COLS_U52_MAXACC], x, y;
@@ -118,8 +122,12 @@ cols_u52_row(ulong * c, const ulong * a, const ulong * bt, slong kp,
                 lo[j] = hi[j] = _mm512_setzero_si512();
     }
 
-    for (j = 0; j < r; j++)
-        NMOD2_RED2(c[j], t1[j], t0[j], mod);
+    if (bounded)
+        for (j = 0; j < r; j++)
+            NMOD_RED2_BOUNDED(c[j], t1[j], t0[j], mod);
+    else
+        for (j = 0; j < r; j++)
+            NMOD2_RED2(c[j], t1[j], t0[j], mod);
 }
 
 static void
@@ -127,6 +135,10 @@ cols_u52(nmod_mat_t C, const nmod_mat_t A, const ulong * bt, slong kp, int r)
 {
     const slong m = A->r, k = A->c;
     const nmod_t mod = A->mod;
+    /* dot products of k terms below k 2^(2 nu): NMOD_RED2_BOUNDED if
+       nu + bitcount(k - 1) <= FLINT_BITS - 2, nu >= 3 (as in nmod_vec.h) */
+    const int bd = (FLINT_BIT_COUNT((ulong) k - 1) + 2 <= mod.norm)
+                   && (mod.norm <= FLINT_BITS - 3);
     slong i;
 
     for (i = 0; i < m; i++)
@@ -136,14 +148,14 @@ cols_u52(nmod_mat_t C, const nmod_mat_t A, const ulong * bt, slong kp, int r)
 
         switch (r)
         {
-            case 1: cols_u52_row(c, a, bt, kp, k, 1, 4, mod); break;
-            case 2: cols_u52_row(c, a, bt, kp, k, 2, 4, mod); break;
-            case 3: cols_u52_row(c, a, bt, kp, k, 3, 2, mod); break;
-            case 4: cols_u52_row(c, a, bt, kp, k, 4, 2, mod); break;
-            case 5: cols_u52_row(c, a, bt, kp, k, 5, 1, mod); break;
-            case 6: cols_u52_row(c, a, bt, kp, k, 6, 1, mod); break;
-            case 7: cols_u52_row(c, a, bt, kp, k, 7, 1, mod); break;
-            case 8: cols_u52_row(c, a, bt, kp, k, 8, 1, mod); break;
+            case 1: cols_u52_row(c, a, bt, kp, k, 1, 4, mod, bd); break;
+            case 2: cols_u52_row(c, a, bt, kp, k, 2, 4, mod, bd); break;
+            case 3: cols_u52_row(c, a, bt, kp, k, 3, 2, mod, bd); break;
+            case 4: cols_u52_row(c, a, bt, kp, k, 4, 2, mod, bd); break;
+            case 5: cols_u52_row(c, a, bt, kp, k, 5, 1, mod, bd); break;
+            case 6: cols_u52_row(c, a, bt, kp, k, 6, 1, mod, bd); break;
+            case 7: cols_u52_row(c, a, bt, kp, k, 7, 1, mod, bd); break;
+            case 8: cols_u52_row(c, a, bt, kp, k, 8, 1, mod, bd); break;
             default: FLINT_UNREACHABLE;
         }
     }
@@ -346,7 +358,10 @@ cols_fp50_row(ulong * c, const ulong * a, const ulong * bt, slong kp,
             umul_ppmm(s1, s0, a[p], bt[j * kp + p]);
             add_ssaaaa(t1, t0, t1, t0, s1, s0);
         }
-        NMOD2_RED2(c[j], t1, t0, mod);
+        /* below 2^54 + (FPV_VL - 1) (n - 1)^2 < 2^(2 nu + 3), at most
+           2^(nu + FLINT_BITS - 2) since 32 < nu <= 50 */
+        FLINT_ASSERT(mod.norm >= FLINT_BITS - 50 && mod.norm < FLINT_BITS - 32);
+        NMOD_RED2_BOUNDED(c[j], t1, t0, mod);
     }
 }
 
@@ -385,6 +400,26 @@ cols_fp50(nmod_mat_t C, const nmod_mat_t A, const ulong * bt, slong kp, int r)
 #define COLS_HAVE_FP50 0
 #endif  /* FLINT_BITS == 64 && !NMOD_MAT_HAVE_MUL_U52 */
 
+#if NMOD_MAT_HAVE_VECMAT_NEON
+/* NEON, n <= 2^31: each row of A against the r <= 4 transposed columns */
+static void
+cols_neon(nmod_mat_t C, const nmod_mat_t A, const ulong * bt, slong kp, int r)
+{
+    const slong m = A->r, k = A->c;
+    const slong F = _nmod_vec_dot_folds(A->mod.n);
+    const ulong * y[4];
+    slong i;
+    int j;
+
+    for (j = 0; j < r; j++)
+        y[j] = bt + j * kp;
+
+    for (i = 0; i < m; i++)
+        _nmod_mat_neon_dots(nmod_mat_entry_ptr(C, i, 0),
+                            nmod_mat_entry_ptr(A, i, 0), y, r, k, A->mod, F);
+}
+#endif
+
 int
 _nmod_mat_mul_cols_simd(nmod_mat_t C, const nmod_mat_t A, const nmod_mat_t B)
 {
@@ -392,7 +427,8 @@ _nmod_mat_mul_cols_simd(nmod_mat_t C, const nmod_mat_t A, const nmod_mat_t B)
 
     FLINT_ASSERT(1 <= r && r <= NMOD_MAT_MUL_COLS_MAX && k >= 1);
 
-#if FLINT_BITS == 64 && (NMOD_MAT_HAVE_MUL_U52 || COLS_HAVE_FP50)
+#if FLINT_BITS == 64 && (NMOD_MAT_HAVE_MUL_U52 || COLS_HAVE_FP50 \
+                         || NMOD_MAT_HAVE_VECMAT_NEON)
     if (NMOD_MAT_MUL_COLS_IS_SIMD(A->mod.n))
     {
         /* the columns of B, contiguous and zero-padded to a multiple of 8 */
@@ -416,7 +452,16 @@ _nmod_mat_mul_cols_simd(nmod_mat_t C, const nmod_mat_t A, const nmod_mat_t B)
         else
             cols_u64(C, A, bt, kp, (int) r);
 #else
-        cols_fp50(C, A, bt, kp, (int) r);
+#if NMOD_MAT_HAVE_VECMAT_NEON
+        if (A->mod.n <= (UWORD(1) << 31))
+            cols_neon(C, A, bt, kp, (int) r);
+        else
+#endif
+#if COLS_HAVE_FP50
+            cols_fp50(C, A, bt, kp, (int) r);
+#else
+            FLINT_UNREACHABLE;
+#endif
 #endif
 
         flint_free(bt);

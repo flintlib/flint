@@ -36,6 +36,10 @@ are already installed. To install them on a Ubuntu system, write
 
     apt install libgmp-dev libmpfr-dev make autoconf libtool-bin
 
+or on openSUSE, write
+
+    zypper install gmp-devel mpfr-devel make autoconf libtool
+
 possibly with super-user privileges.
 
 To download, bootstrap, configure and build everything, write

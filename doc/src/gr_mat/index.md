@@ -654,9 +654,11 @@ Solve $AX = B$ for a square matrix $A$. Return `GR_DOMAIN` if $A$ is
 singular, even if the system has solutions, and if $X$ does not have
 entries in $R$. `gr_mat_nonsingular_solve` calls the ring method
 `GR_METHOD_MAT_NONSINGULAR_SOLVE`, whose default
-`gr_mat_nonsingular_solve_generic` uses the LU version in fields (or
-inexact rings) and the fraction-free LU version otherwise. See
-[](gr_mat/solve).
+`gr_mat_nonsingular_solve_generic` uses the LU version over inexact rings
+and rings that pretend to be fields (`gr_ctx_is_pretend_field`, which
+includes fields) and the fraction-free LU version otherwise; it is
+available to the implementation of a ring which handles some cases
+itself and falls back on the default. See [](gr_mat/solve).
 :::
 
 ::: function
@@ -1240,7 +1242,10 @@ works on rows because the matrices are stored by rows.
 `nfloat`). Aliasing of $A$ and $Q$ is handled in place; aliasing of $A$
 with $R$ or $L$ uses a temporary copy. The functions return `GR_DOMAIN`
 for incompatible shapes, rank-deficient input, or when the divisions or
-square roots of the normalisation are not possible in the ring.
+square roots of the normalisation are not possible in the ring. The
+generic algorithms return `GR_UNABLE` over a ring which is not known to
+be commutative, or approximately commutative in the case of
+floating-point arithmetic (see `gr_ctx_is_approx_commutative_ring`).
 :::
 :::
 

@@ -36,10 +36,10 @@ The guides below explain the two levels: [](mp_real/balls) describes
 the ball type, precision and radius, and [](mp_real/fixed-point) the
 fixed-point kernels and their error contract. The algorithms are
 described in [](algorithms/floating-point/mp-real-balls),
-[](algorithms/floating-point/elementary-functions),
-[](algorithms/floating-point/diophantine-reduction),
+[](algorithms/special-functions/elementary),
+[](algorithms/special-functions/diophantine-reduction),
 [](algorithms/floating-point/hypergeometric-series) and
-[](algorithms/floating-point/constants).
+[](algorithms/special-functions/constants).
 
 ## Types and conventions {#types}
 
@@ -578,7 +578,7 @@ that the caller can retry at a higher precision.
 ## Constants {#constants}
 
 The constants are computed by binary splitting of hypergeometric
-series ([](algorithms/floating-point/constants)) and can be cached
+series ([](algorithms/special-functions/constants)) and can be cached
 process-wide. [](mp_real/constants) describes the functions in
 detail.
 
@@ -641,8 +641,9 @@ $1/\log 2 - 1$) and $n + 1$ limbs, with a units limb, for the others.
 
 ::: details
 The floor is read off a ball computed with a few guard limbs, which is
-recomputed with more guard limbs until its radius determines the floor.
-The value 1 written to `err` bounds $c - \lfloor c B^n \rfloor B^{-n}$
+recomputed with more guard limbs until its radius determines the floor
+(with a message at any `mp_real_set_verbose` level above 0, since this
+is rare unless the evaluation falls short of its precision). The value 1 written to `err` bounds $c - \lfloor c B^n \rfloor B^{-n}$
 in ulps; the error is one-sided.
 :::
 :::
@@ -702,6 +703,31 @@ of threads). The profile program
 `p-const_khinchin_tune` measures them against their neighbours.
 :::
 
+::: function
+void _mp_real_const_khinchin_afe(mp_real_t res, slong n, slong a, slong maxdual)
+
+Khinchin's constant by the theta splitting of the dilogarithm series
+(an approximate functional equation), in $p^{3/2 + o(1)}$ time for $p$
+bits. The split point is $u_0 = 4^{-a}$ with $1 \le a \le 7$ ($a = 0$
+selects the default 2) and `maxdual` is the largest number of dual
+terms computed at once (0 selects the default: half the threads while
+$k$-terms remain to be started, then all of them; a dual
+term takes about four times the memory of a $k$-term, most of it in
+transforms limited by `flint_fft_small_max_transformed_ring_size`). The
+result does not
+depend on the parameters or the number of threads. For tuning; see
+[](algorithms/special-functions/constants#khinchin-afe).
+:::
+
+::: macro
+MP_REAL_KHINCHIN_AFE_CUTOFF
+
+The precision in limbs from which `mp_real_const_khinchin` uses
+`_mp_real_const_khinchin_afe` instead of the zeta-value sum, by default
+`5000000 / FLINT_BITS` (about $1.5 \cdot 10^6$ digits). It may be
+defined when compiling FLINT.
+:::
+
 ## Elementary functions {#elementary}
 
 These functions evaluate the elementary functions on balls to a
@@ -709,7 +735,7 @@ relative accuracy of about $2^{-\mathit{prec}}$, or less as the radius
 of the argument allows. The midpoint is evaluated exactly as given, the
 working precision is chosen internally, and the outputs may alias the
 argument. [](mp_real/elementary) explains the common
-behaviour, and [](algorithms/floating-point/elementary-functions) the
+behaviour, and [](algorithms/special-functions/elementary) the
 algorithms.
 
 ::: function
@@ -813,8 +839,8 @@ $n + \lceil(\operatorname{bits}(q) + 16)/\bits\rceil$ limbs gives the
 relative accuracy. The tangent uses the closed forms $\sqrt 3$,
 $1/\sqrt 3$, $\sqrt 2 \mp 1$, $2 \mp \sqrt 3$ for $q = 3, 6, 8, 12$ and
 $\sqrt{5 \mp 2\sqrt 5}$, $\sqrt{1 \mp 2/\sqrt 5}$ for $q = 5, 10$ (from
-12 limbs), the Chebyshev sine and cosine and one division for the
-denominators where they win, and the tangent kernel otherwise.
+12 limbs), the half-angle or Chebyshev sine and cosine and one division
+for the denominators where they win, and the tangent kernel otherwise.
 :::
 :::
 
@@ -931,7 +957,7 @@ and the range $|y| < 2^{\bits - 5}$ are those of `mp_real_exp_bits`.
   than the reduction when $\log 2$ must be computed.
 - `mp_real_exp_agm` computes $y_0 = \exp(m)$ to a fraction of the
   precision by the squarings and corrects it by one Newton–Taylor step
-  on the AGM logarithm of $y_0$ ([](algorithms/floating-point/elementary-functions)),
+  on the AGM logarithm of $y_0$ ([](algorithms/special-functions/elementary)),
   in $O(M(n) \log n)$. It calls the squarings below about 30 limbs and
   overtakes them at about 15000 limbs.
 :::
@@ -1052,6 +1078,25 @@ of 1 to 2 microseconds dominates. The computation uses the threads of
 :::
 
 ::: function
+slong mp_real_hypgeom_sum(mp_real_t T, mp_real_t Q, const mp_real_hypgeom_int_struct * P, slong Plen, const mp_real_hypgeom_int_struct * Qp, slong Qlen, const mp_real_hypgeom_int_struct * R, slong Rlen, slong N, int exact, slong n)
+
+Set `T` and `Q` to balls with
+$$
+\frac{T}{Q} = \sum_{k=1}^{N'} \frac{P(k)}{Q(k)} \prod_{j=1}^{k-1} \frac{R(j)}{Q(j)}
+$$
+and return $N'$: the binary splitting of `mp_real_hypgeom_series`
+without its choice of the number of terms, its tail bound and its final
+division, which are left to the caller (for a divergent series, say, or
+a tail bound of its own). With `exact` = 1, $N' = N$; with `exact` = 0,
+$N \le N' < N(1 + 1/12)$ may be larger, so that the content-power mode
+(a balanced tree, for $Q$ or $R$ with a large constant factor, as in
+power series of $p/q$) can be used. $T/Q$ is accurate to about
+$\bits(n - 1)$ bits relative to the largest term. $Q(k)$ must not
+vanish for $1 \le k \le N'$; there is no convergence condition. For
+$N \le 0$, $T = 0$ and $Q = 1$.
+:::
+
+::: function
 void _mp_real_atan_frac_bsplit(mp_real_t res, nn_srcptr p, slong pn, nn_srcptr q, slong qn, slong n)
 void _mp_real_atanh_frac_bsplit(mp_real_t res, nn_srcptr p, slong pn, nn_srcptr q, slong qn, slong n)
 
@@ -1068,9 +1113,50 @@ When $q^2$ is large compared to the $2k + 1$, the tree is balanced
 $p^{2L 2^i}$ needed by the merges can be tabulated by squarings, which
 saves a full-size product per node. The Machin-type formulas of the
 module use these functions for arguments of few bits relative to the
-precision, and Zuniga's series ([](algorithms/floating-point/diophantine-reduction))
+precision, and Zuniga's series ([](algorithms/special-functions/diophantine-reduction))
 otherwise.
 :::
+:::
+
+### The incomplete gamma function {#gamma-upper-half}
+
+::: function
+void mp_real_gamma_upper_half_frac(mp_real_t res, nn_srcptr p, slong pn, nn_srcptr q, slong qn, slong n)
+
+Set `res` to a ball containing
+$\Gamma(\tfrac12, y) = \int_y^\infty t^{-1/2} e^{-t}\,dt = \sqrt{\pi}
+\operatorname{erfc}(\sqrt y)$ for $y = p/q$, with $p$ and $q$ positive
+integers given as limb arrays of lengths `pn` and `qn` (leading zero
+limbs are allowed), with a relative accuracy of about $\bits(n - 1)$
+bits. Throws if $p$ or $q$ is zero, or if $y \ge 2^{\bits - 6}$ (the
+result would leave the exponent range of `mp_real_exp`).
+
+::: details
+The method is the first that applies of: the asymptotic series, when it
+is accurate enough (roughly $y > \bits\,n \log 2$); Legendre's
+continued fraction, when its estimated length is clearly below that of
+the lower series; and the lower series
+$\sqrt{\pi} - \gamma(\tfrac12, y)$, evaluated with about $1.44y$ extra
+bits for the cancellation. All three are binary splittings of exact
+rational recurrences, and all error bounds are rigorous: the asymptotic
+series is a `mp_real_hypgeom_sum` with its remainder bounded by the
+first omitted term, the convergents of the fraction enclose the value,
+and the lower series is a `mp_real_hypgeom_series`.
+:::
+:::
+
+::: function
+int _mp_real_gamma_upper_half_frac_asymp(mp_real_t res, nn_srcptr p, slong pn, nn_srcptr q, slong qn, slong N, slong n)
+int _mp_real_gamma_upper_half_frac_cf(mp_real_t res, nn_srcptr p, slong pn, nn_srcptr q, slong qn, slong N, slong n)
+void _mp_real_gamma_upper_half_frac_lower(mp_real_t res, nn_srcptr p, slong pn, nn_srcptr q, slong qn, slong n)
+
+$\Gamma(\tfrac12, y)$ by one method: the asymptotic series with $N$
+terms ($N = 0$ chooses the number of terms), Legendre's continued
+fraction with $N$ steps, resp. the lower series. The first two return 0,
+leaving `res` undefined, if the result would not be accurate to about
+$n$ limbs (the series diverges before reaching the accuracy, or the
+fraction is too short); otherwise they return 1. The domain is that of
+`mp_real_gamma_upper_half_frac`. For testing and tuning.
 :::
 
 ## Progress reports {#verbose}
@@ -1094,6 +1180,186 @@ interleave.
 :::
 :::
 
+## Elementary functions of floating-point mantissas {#fp}
+
+The entry points of the kernels for a floating-point argument, shared
+by `arf`, `nfloat` and `arb` (see
+[](algorithms/special-functions/elementary)). An argument is given as
+an msb-aligned mantissa $(d, n)$ of $n$ limbs with the top bit set and a
+radix-2 exponent $e$, so that $|x| = (d, n) \, 2^{e - n \, \bits}$, and the
+sign where it matters. Each function performs the argument reduction of
+the floating-point number, runs the kernel at $\mathit{nk} =$
+`_mp_real_elem_limbs(pb)` limbs for the absolute accuracy of `pb` bits
+the caller asks for (its precision plus the guard bits
+`_mp_real_elem_guard_bits(prec)` that cover the kernels' error counts:
+12, and 16 from 4096 bits on), plus the leading zero
+bits of a result that needs relative accuracy, and returns a
+fixed-point *frame*: an array $Y$ of limbs and an error count `err` in
+units of the frame's lowest limb, with a binary shift or a radix-2
+exponent of the unit, so that the value is $Y$ times a power of two
+within `err` units. The error counts are bounds proved for the kernel
+(below $2^{12}$ units under 4096 bits, up to about $2^{14}$ for the
+hyperbolic functions at larger sizes; the actual errors are usually
+below ten units) and depend on the bitwise parameter of the kernel as
+described in the comments of `mp_real.h`. Buffers are
+allocated by the caller, of the sizes stated below.
+
+::: function
+slong _mp_real_exp_fp(nn_ptr y, ulong * err, nn_srcptr d, slong n, slong e, int sgnbit, slong pb)
+int _mp_real_exp_fp_huge(nn_ptr y, ulong * err, nn_ptr q, slong * qn, nn_srcptr d, slong n, slong e, int sgnbit, slong pb)
+slong _mp_real_expm1_fp(nn_ptr y, ulong * elo, ulong * ehi, nn_srcptr d, slong n, slong e, int sgnbit, slong pb)
+slong _mp_real_exp2_fp(nn_ptr y, ulong * err, nn_srcptr d, slong n, slong e, int sgnbit, slong pb)
+
+The exponential of $x = (-1)^{\mathit{sgnbit}} (d, n) \, 2^{e - n \,
+\bits}$ with $e \le$ `MP_REAL_EXP_FP_MAX_EXP` $= \bits - 3$: sets
+$Y = (y, \mathit{nk} + 1)$ (`y` needs `nk + 2` limbs) and `err`, and
+returns $k$ with $e^x = Y \, 2^{k - \bits \cdot \mathit{nk}}$ within
+`err` units; $Y$ lies in $[B^{\mathit{nk}}, 2 B^{\mathit{nk}})$ except
+on the paths with $k = 0$ for $|x| < 1$. The reduction $|x| = q \log 2 +
+t$ uses the tabulated $\log 2$ at `nk + 1` limbs. For larger exponents,
+`_mp_real_exp_fp_huge` returns the binary shift as the bignum
+$K = (-1)^{\text{returned sign}} (q, \mathit{qn})$, `q` needing
+$\lceil e / \bits \rceil + 2$ limbs, at the cost of two products of about
+$e + \bits \cdot \mathit{nk}$ bits. `_mp_real_expm1_fp` returns
+$e^x - 1 = (-1)^{\mathit{sgnbit}} Y \, 2^{k - \bits \cdot \mathit{nk}}$ with
+separate lower and upper error counts, with $k = 0$ for $|x| < 1$, where
+the result keeps its relative accuracy when the caller adds $-e$ bits
+to `pb`. `_mp_real_exp2_fp` is $2^x$, exact for an integer $x$.
+:::
+
+::: function
+int _mp_real_log_fp(nn_ptr y, slong * len, slong * ue, ulong * err, nn_srcptr d, slong n, slong e, int base2, slong pb)
+int _mp_real_log_fp_huge(nn_ptr y, slong * len, slong * ue, ulong * err, nn_srcptr d, slong n, nn_srcptr c, slong cn, int cneg, slong pb)
+int _mp_real_log1p_fp(nn_ptr y, slong * len, slong * ue, ulong * err, nn_srcptr d, slong n, slong e, int sgnbit, slong pb)
+
+The logarithm (`base2` = 1: the binary logarithm) of $x = (d, n) \,
+2^{e - n \, \bits} > 0$ with $|e - 1| < 2^{\bits - 3}$: sets $Y = (y,
+\mathit{len})$ (`y` needs `nk + n + 5` limbs), the radix-2 exponent
+`ue` of its unit and `err`, and returns 1 when $\log x < 0$, so that
+$\log x = (-1)^{\text{sign}} Y \, 2^{\mathit{ue}}$ within `err` units
+($x = 1$ gives `len` = 0). Near 1 the kernel runs at as many more limbs
+as the cancellation costs (at most $n$ more), so the result keeps its
+relative accuracy. `_mp_real_log_fp_huge` takes a bignum $e - 1 =
+(-1)^{\mathit{cneg}} (c, \mathit{cn})$ (`y` needs `nk + cn + 3` limbs).
+`_mp_real_log1p_fp` is $\log(1 + x)$ for $x = (-1)^{\mathit{sgnbit}}
+(d, n) \, 2^{e - n \, \bits} > -1$: for $|x| < 1/2$ by the kernel of
+$\log(1 \pm s)$ at $-e$ more bits (`y` needs `nk + 3 - e / FLINT_BITS`
+limbs), otherwise on $1 + x$ formed exactly, or as $\log x$ plus a term
+below a unit for huge $x$.
+:::
+
+::: function
+int _mp_real_sin_cos_fp(nn_ptr ys, nn_ptr yc, slong * w, ulong * err, nn_srcptr d, slong n, slong e, slong pb, slong wmax, int rel)
+int _mp_real_tan_fp(nn_ptr y, slong * w, ulong * err, int * recip, nn_srcptr d, slong n, slong e, slong pb, slong wmax)
+int _mp_real_sin_cos_pi_fp(nn_ptr ys, nn_ptr yc, slong * w, slong * k, ulong * err, nn_srcptr d, slong n, slong e, slong pb, slong wmax, int rel)
+int _mp_real_tan_pi_fp(nn_ptr y, slong * w, slong * k, ulong * err, int * recip, nn_srcptr d, slong n, slong e, slong pb, slong wmax)
+
+The trigonometric functions of the magnitude $|x| = (d, n) \,
+2^{e - n \, \bits}$, $e \le 2^{\bits - 3}$, or of $\pi |x|$ (the `pi`
+versions); the caller applies the sign of $x$ to the odd functions.
+The outputs are fixed-point values $(y, w + 1)$ at $w$ fraction limbs
+within `err` units, with $\mathit{nk} \le w \le \mathit{wmax}$: the
+kernels add limbs beyond `nk` for the relative accuracy of a sine or
+tangent near its zeros as far as `wmax` allows ($w =$
+`_mp_real_elem_limbs(pb + z)` for $z$ leading zero bits); for the sine
+and cosine, `rel` says which outputs need that relative accuracy (bit 0
+the sine, bit 1 the cosine), so that an output wanted only for a bound
+costs no extra limbs. Buffers need `wmax + 2`
+limbs (the sine and tangent of the `pi` versions `max(n, nk) + 3` as
+well). The return value carries the signs (bit 0: the sine or tangent
+is negative, bit 1: the cosine is negative), or `MP_REAL_TRIG_EXACT`
+with the quadrant in bits 0--1 when the values are exact (0, 1 / 1, 0 /
+0, $-1$ / $-1$, 0; the tangent 0 or a pole, or $\pm 1$ with
+`MP_REAL_TRIG_ONE`), or `MP_REAL_TRIG_TINY` for a tiny $x$ of the
+`pi` versions, where the sine or tangent is $\pi x (1 \mp \delta)$
+returned as a product with a radix-2 exponent `k` and `err` = 6, within
+one-sided bounds. For the tangent, `recip` = 1 means that the value is
+$\pm 1 / Y$ rather than $\pm Y$; the kernel chooses the limbs so that
+$Y$ normalises with a left shift of at most
+`MP_REAL_TRIG_FP_NORM_SHIFT` bits.
+
+::: details
+In the `pi` versions, a reduced argument $t = m/2^j$ with a denominator
+of at most $\bits - 8$ bits is evaluated by
+`_mp_real_sin_cos_pi_ui_div_ui` resp. `_mp_real_tan_pi_ui_div_ui`
+instead of the kernel on $\pi t$ wherever their algebraic methods win
+(`_mp_real_sin_cos_pi_ui_div_ui_algebraic`): $\sin(\pi/4)$ by one square
+root, $3/16$ by half angles from about 24 limbs, and so on.
+:::
+:::
+
+::: function
+void _mp_real_atan_fp(nn_ptr y, slong * w, ulong * err, nn_srcptr d, slong n, slong e, slong pb, slong wmax)
+void _mp_real_atan2_fp(nn_ptr y, slong * len, slong * ue, ulong * elo, ulong * ehi, nn_srcptr num, slong nn, nn_srcptr den, slong dn, slong d, int c, int sigma, slong pb, slong wmax)
+
+`_mp_real_atan_fp` sets $(y, w + 1)$ to $\operatorname{atan}|x| \cdot
+B^w$ within `err` units for $|x| = (d, n) \, 2^{e - n \, \bits}$, with
+$w = \min($`_mp_real_elem_limbs(pb - e)`$, \mathit{wmax})$ for
+$|x| < 1$ (the relative accuracy of small arguments; the caller handles
+tiny $x$) and $w = \mathit{nk}$ otherwise, where $|x| > 1$ is evaluated
+as $\pi/2 - \operatorname{atan}(1/|x|)$; `y` needs `wmax + 1` limbs.
+`_mp_real_atan2_fp` evaluates $\theta = c \pi/4 + \sigma
+\operatorname{atan}(t)$ for $t = (M_{\mathit{num}} / M_{\mathit{den}})
+2^{-d} < 1$ with the mantissas $(\mathit{num}, \mathit{nn})$ and
+$(\mathit{den}, \mathit{dn})$ in $[1/2, 1)$, $d \ge 0$, $c \in \{0, 2,
+4\}$ and $\sigma = \pm 1$ (the caller sorts $|x|$ and $|y|$ into the
+octants and applies the sign of $y$): the result is $(y, \mathit{len})
+\, 2^{\mathit{ue}}$ within `elo` units below and `ehi` units above. For
+$c = 0$ and a tiny $t$ (when $2(d - 1) \ge \bits \, (\mathit{nk} + 1) +
+4$) this is the exact floor of the ratio itself at `nk + 1` limbs, with
+$\theta = t(1 - \delta)$ and $\delta t$ below a unit, so that the bounds
+are one-sided; otherwise the arctangent at $w = \min($`_mp_real_elem_limbs(pb + d - 1)`$,
+\mathit{wmax})$ ($c = 0$) resp. `nk` limbs. `y` needs `wmax + 2` limbs (`wmax` $\ge$ `nk + 1`).
+:::
+
+::: function
+ulong _mp_real_fp_normalize(nn_ptr t, slong * te, nn_srcptr y, slong len, slong ue, ulong err, slong wn)
+
+For $(y, \mathit{len}) > 0$ known within `err` units of $2^{\mathit{ue}}$,
+sets $(t, \mathit{wn})$ to its leading limbs normalised (top bit set), so
+that $Y = T \, 2^{\mathit{te}}$ within the returned number of units of
+$2^{\mathit{te}}$ (shifted-out bits count as one more unit). Returns
+`UWORD_MAX` if the scaled bound would exceed $2^{\bits - 3}$.
+:::
+
+::: function
+slong _mp_real_sinh_cosh_fp(nn_ptr ys, nn_ptr yc, slong * w, ulong * err, nn_srcptr d, slong n, slong e, slong pb)
+void _mp_real_tanh_fp(nn_ptr q, slong * w, ulong * err, nn_srcptr d, slong n, slong e, slong pb)
+
+The hyperbolic functions of $|x| = (d, n) \, 2^{e - n \, \bits}$, $e
+\le$ `MP_REAL_EXP_FP_MAX_EXP`, not tiny: from $E = e^{|x|}$ and one
+approximate reciprocal, at $w = \mathit{nk}$ limbs for $|x| \ge 1$ and
+$w =$ `_mp_real_elem_limbs(pb + 1 - e)` for $|x| < 1$ (the
+cancellation in $E - 1/E$). `_mp_real_sinh_cosh_fp` sets $Y_s = (ys, w +
+1)$ and $Y_c = (yc, w + 1)$ (either `NULL`; `w + 2` limbs each) with
+$\sinh |x| = Y_s \, 2^{k - \bits \, w}$ and $\cosh x = Y_c \, 2^{k - \bits
+\, w}$ within `err` units, returning $k$ ($-1$ for $|x| < 1$);
+`_mp_real_tanh_fp` sets $\tanh |x| = (q, w + 1) \, B^{-w}$ within `err`
+units (`q` needs `w + 2` limbs). `err` is at most twice that of the
+exponential plus a few units; for $|x|$ so large that $2 e^{-2|x|}$ is
+below a unit, the result is $1$ within a unit without any evaluation.
+:::
+
+::: function
+int _mp_real_pow_fp(nn_ptr y, ulong * err, nn_ptr q, slong * qn, int * tsgn, nn_srcptr xd, slong xn, slong xe, nn_srcptr yd, slong yn, slong ye, int ysgn, slong pb, slong tbmax)
+
+$|x|^y = e^t$, $t = y \log |x|$, for the mantissas $x = (xd, xn) \,
+2^{xe - xn \, \bits}$ ($|xe| < 2^{\bits - 3}$) and $y = (-1)^{\mathit{ysgn}}
+(yd, yn) \, 2^{ye - yn \, \bits}$: sets $Y = (y, \mathit{nk} + 1)$ (`y`
+needs `nk + 2` limbs) and `err` such that $|x|^y = Y \, 2^{K - \bits \,
+\mathit{nk}}$ within `err` units, with the exponent $K = (-1)^{\text{returned
+sign}} (q, \mathit{qn})$, `q` needing $\lceil \mathit{tbmax} / \bits
+\rceil + 2$ limbs (`qn` = 0 for $K = 0$). Instead of the sign it returns
+`MP_REAL_POW_ONE` for $|x| = 1$, `MP_REAL_POW_TINY` when $|t| <
+2^{-(\bits \, \mathit{nk} + 4)}$, so that $|x|^y = 1 + \delta$ with $0 <
+|\delta| < 2^{-(\bits \, \mathit{nk} + 3)}$ and $\delta$ of the sign
+`tsgn` (1 for negative), or `MP_REAL_POW_HUGE` when $|t| \ge
+2^{\mathit{tbmax}}$ (`tbmax` $\ge \bits - 3$), with the sign of $t$ in
+`tsgn`. The logarithm runs at $\mathit{nk} + \lceil (\mathit{tb} + 12) /
+\bits \rceil$ limbs for the bound $2^{\mathit{tb}}$ on $|t|$; `err` is
+that of the exponential plus a few units.
+:::
+
 ## Fixed-point elementary functions {#fixed-elementary}
 
 The kernels on fixed-point numbers that the ball functions are built
@@ -1102,7 +1368,7 @@ $[0, 1)$ (or a reduced argument below $2^{-r}$) at $n$ fraction limbs
 and write a bound for the error in ulps to `err`, as described under
 [](#types). The guide [](mp_real/fixed-point) explains how to use them
 and which kernel serves which precision; the algorithms are described in
-[](algorithms/floating-point/elementary-functions).
+[](algorithms/special-functions/elementary).
 
 ### Series for small arguments {#series}
 
@@ -1164,7 +1430,7 @@ limbs), and from a few limbs the reduction runs with signed digits on
 vector lanes in radix $2^{56}$ (`_mp_real_exp_bitwise_vec` and its
 siblings, listed under [](#internal)). The tables are process-wide
 caches built on first use at the largest precision and index range
-requested so far. See [](algorithms/floating-point/elementary-functions#bitwise).
+requested so far. See [](algorithms/special-functions/elementary-tables#bitwise).
 :::
 :::
 
@@ -1261,7 +1527,7 @@ The defaults are 13 primes with a budget equal to the precision in bits
 for the exponential, and 32 Gaussian primes with four times that budget
 for the trigonometric functions. The logarithms and angles of the primes
 are process-wide caches computed by Machin-type formulas. See
-[](algorithms/floating-point/diophantine-reduction).
+[](algorithms/special-functions/diophantine-reduction).
 :::
 :::
 
@@ -1327,23 +1593,43 @@ void _mp_real_sin_cos_pi_ui_div_ui_tune(nn_ptr ys, nn_ptr yc, ulong * err, ulong
 
 Set $(y_s, n + 1)$ and $(y_c, n + 1)$ (either may be `NULL`) to
 $\sin(\pi p/q)$ and $\cos(\pi p/q)$ for $q \ge 1$ and $0 \le p \le q/2$.
-`err` is at most 4 for the closed forms and the Chebyshev iteration and
+`err` is at most 4 for the closed forms, the half angles and the
+Chebyshev iteration and
 the kernel's bound plus 2 (at most $6r + 130$, $r \le 768$) when the
 sine and cosine kernel is used.
 
 ::: details
 After reduction of the fraction, $q \le 2$ gives exact values, $q = 3,
 4, 6$ quadratic irrationals from `_mp_real_rsqrt_ui_newton`, and $q = 5,
-8, 10, 12$ closed forms with square roots from about 12 limbs (24 for
-$q = 8$). For denominators up to a precision-dependent bit length (none
-below 48 limbs, 12 bits at 512 limbs, 48 bits at 65536 limbs, any beyond)
-the value is refined as a root of a Chebyshev polynomial by a
-high-order iteration costing $O(M(n) \log q)$; otherwise the kernel of
-`mp_real_sin_cos_bits` is applied to $\pi p/q$. The `_tune` version
-takes the algorithm (`alg` = 0 tuned, 1 kernel, 2 Chebyshev iteration,
-3 closed forms) and the order of the iteration (`r` = 0 for the default
-12, at most 16). See [](algorithms/floating-point/elementary-functions#chebyshev).
+10, 12$ closed forms with square roots from about 12 limbs. A
+denominator $q = 2^k q_0$ with $q_0 = 1, 3, 5$ (including $q = 8$) is
+evaluated by half-angle steps from a closed form, one square root per
+halving, from about $(k + 1)^2$ limbs (16 for $q = 8$). For denominators up
+to a precision-dependent bit length (none below 48 limbs, 12 bits at 512
+limbs, 48 bits at 65536 limbs, any beyond) the value is refined as a
+root of a Chebyshev polynomial by a high-order iteration costing
+$O(M(n) \log q)$; otherwise the kernel of `mp_real_sin_cos_bits` is
+applied to $\pi p/q$. The `_tune` version takes the algorithm (`alg` = 0
+tuned, 1 kernel, 2 Chebyshev iteration, 3 closed forms, 4 half angles)
+and the order of the iteration (`r` = 0 for the default 12, at most
+16). See [](algorithms/special-functions/rational-sines).
 :::
+:::
+
+::: function
+int _mp_real_sin_cos_pi_ui_div_ui_algebraic(ulong q, slong n)
+int _mp_real_tan_pi_ui_div_ui_algebraic(ulong q, slong n)
+ulong _mp_real_tan_pi_ui_div_ui(nn_ptr y, ulong t, ulong q, slong n)
+
+The first two return whether the tuned dispatch of
+`_mp_real_sin_cos_pi_ui_div_ui` resp. that of the tangent evaluates the
+denominator $q$ (in lowest terms) at $n$ limbs by an algebraic method
+(closed forms, square roots, half angles, the Chebyshev iteration),
+which is then faster than the kernel on $\pi p/q$; the functions of
+$\pi x$ at dyadic $x$ and the functions of $\pi p/q$ in `arb` use them
+to choose. `_mp_real_tan_pi_ui_div_ui` sets $(y, n + 1)$ to
+$\tan(\pi t/q)$ for $0 \le 4t \le q$ at $n$ fraction limbs and returns
+the error bound in ulps (`UWORD_MAX` if none fits).
 :::
 
 ## Fixed-point Newton inverses and roots {#newton}
@@ -1432,10 +1718,9 @@ Karp–Markstein iteration.
 ## Reduction tables {#tables}
 
 The integer relations and Machin-type formulas behind the diophantine
-argument reduction. `arb` uses the same tables
-(`arb_exp_arf_log_reduction`, `arb_sin_cos_arf_atan_reduction`,
-`arb_log_primes_vec_bsplit`, `arb_atan_gauss_primes_vec_bsplit`). See
-[](algorithms/floating-point/diophantine-reduction).
+argument reduction; the functions of `arb` (`arb_log_primes_vec_bsplit`,
+`arb_atan_gauss_primes_vec_bsplit`, `arb_atan_frac_bsplit`) wrap the
+ones here. See [](algorithms/special-functions/diophantine-reduction).
 
 ::: macro
 MP_REAL_REL_MAX
@@ -1543,10 +1828,12 @@ Gaussian primes in order of norm: $1 + i$, $1 + 2i$, $2 + 3i$, ...
 :::
 
 ::: function
+void _mp_real_log_primes_vec_arb(arb_ptr res, slong num, slong prec)
 void _mp_real_atan_gauss_vec_arb(arb_ptr res, slong num, slong prec)
 
-Set `res` to the angles $\pi/2$ and $2\arg \pi_j$, $j < \mathit{num}$,
-as `arb` balls of `prec` bits.
+Set `res` to the logarithms $\log p_j$ of the first `num` primes, resp.
+to the angles $\pi/2$ and $2\arg \pi_j$ of the first `num` nonreal
+Gaussian primes, $j < \mathit{num}$, as `arb` balls of `prec` bits.
 :::
 
 ## Multithreading {#threads}
@@ -1624,7 +1911,7 @@ values at three limbs and finish with short Taylor polynomials in
 registers, with tapered precision; at one limb every product is a single
 high word. The scalar cores (`_mp_real_small_exp_2` and so on, on limbs
 passed in registers) also serve the fast paths of `nfloat`. See
-[](algorithms/floating-point/elementary-functions#small).
+[](algorithms/special-functions/elementary-tables#small).
 :::
 :::
 
@@ -1698,7 +1985,7 @@ exact one-limb multiplier against static tables, and the remainder is
 finished by a series built for its exact size. The code is generated
 straight-line code (one file per size, `exp_opt_<n>.c` and so on,
 emitted and tuned by `dev/tune_mp_real.py`). See
-[](algorithms/floating-point/elementary-functions#dense).
+[](algorithms/special-functions/elementary-tables#dense).
 :::
 :::
 
@@ -1772,7 +2059,7 @@ $v, \ldots, v^m$ computed once and every term a single `mpn_addmul_1`
 or `mpn_submul_1` by a one-limb coefficient. Block $b$ enters the sum
 multiplied by $v^{mb} < 2^{-smb}$ ($s = r$ resp. $2r$), so it runs in a
 window shortened by $smb$ bits. See
-[](algorithms/floating-point/elementary-functions#series).
+[](algorithms/special-functions/elementary-series#series).
 :::
 :::
 
@@ -1831,7 +2118,7 @@ The `_bitwise_rs` functions call these from
 48, `MP_REAL_ATAN_BITWISE_VEC_MIN` = 4 and
 `MP_REAL_TRIG_BITWISE_VEC_MIN` = 4 limbs (beyond the per-size kernels
 for $r = 0$). See
-[](algorithms/floating-point/elementary-functions#signed-digits).
+[](algorithms/special-functions/elementary-tables#signed-digits).
 :::
 :::
 
@@ -1857,6 +2144,29 @@ Machin-type sets of `_mp_real_machin_table` and followup series, the
 series running on the available threads.
 :::
 
+::: variable
+_mp_real_log_p_tab
+_mp_real_atan_gauss_tab
+
+Fixed-point floors to `MP_REAL_LOG_P_TAB_BITS` $= 4608$ bits of the
+logarithms of the first `MP_REAL_LOG_P_TAB_NUM` $= 13$ primes and of
+the arguments of the first 13 nonreal Gaussian primes, the initial
+caches (read directly below that precision).
+:::
+
+::: function
+void _mp_real_precompute_reductions(short * rel, double * eps, arb_srcptr alpha, slong n, slong max_rel, double C)
+
+Precomputes, by lattice reduction, short integer relations
+$\sum_j c_j \alpha_j = \varepsilon$ with small $|\varepsilon|$ between
+the constants $\alpha_0, \ldots, \alpha_{n-1}$ (logarithms of primes or
+arguments of Gaussian primes), as used by the reduction algorithm of
+[@HJ2024]: `rel` receives the coefficient vectors (each row terminated
+by `MP_REAL_REL_TERMINATOR`) and `eps` the values $\varepsilon$, for
+successively smaller $\varepsilon$ decreasing roughly by the factor `C`,
+up to `max_rel` relations. The source of the tables of `rel_tab_data.c`.
+:::
+
 ::: function
 void _mp_real_log_ratio_zuniga(mp_real_t res, const fmpz_t u, const fmpz_t v, slong n)
 void _mp_real_atan_ratio_zuniga(mp_real_t res, const fmpz_t d, const fmpz_t t, slong n)
@@ -1864,7 +2174,7 @@ void _mp_real_atan_ratio_zuniga(mp_real_t res, const fmpz_t d, const fmpz_t t, s
 Set `res` to $\log(u/v)$ for integers $u > v > 0$, resp. to
 $\operatorname{atan}(d/t)$ for integers $0 < d < t$, by Zuniga's Ramanujan-type series
 [@Zun2025] [@Zun2025b], to about $n$ limbs. See
-[](algorithms/floating-point/diophantine-reduction#zuniga).
+[](algorithms/special-functions/diophantine-reduction#zuniga).
 :::
 
 ::: function

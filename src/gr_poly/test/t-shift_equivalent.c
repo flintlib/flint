@@ -23,7 +23,7 @@ TEST_FUNCTION_START(gr_poly_shift_equivalent, state)
         fmpz_t s0, s1;
         truth_t equiv = T_UNKNOWN;
 
-        gr_ctx_init_random(ctx, state);
+        gr_ctx_init_random_flags(ctx, state, GR_RANDOM_CA);
 
         gr_poly_init(f, ctx);
         gr_poly_init(g, ctx);

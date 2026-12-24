@@ -1,5 +1,7 @@
 import ctypes
+import math
 import random
+import weakref
 import ctypes.util
 import sys
 import functools
@@ -224,6 +226,20 @@ class qqbar_struct(ctypes.Structure):
 class ca_struct(ctypes.Structure):
     _fields_ = [('data', c_slong * 5)]
 
+class tca_struct(ctypes.Structure):
+    # a tca element: pointer to the tower, level, versions, the
+    # representation tag and a union of an fmpq, an fmpz_mpoly_q with its
+    # context pointer, or the dense form (17 words in total); allocated
+    # with slack (the size is checked when a context is created)
+    _fields_ = [('data', c_slong * 24)]
+
+class gr_tower_field_struct(ctypes.Structure):
+    # an element of the top field of a fixed tower: a gr_poly (nested
+    # representation), or an element of the base field for the trivial
+    # tower (an fmpq, or a rational function: an fmpz_mpoly_q, 12 words);
+    # allocated with slack
+    _fields_ = [('data', c_slong * 14)]
+
 class nmod_struct(ctypes.Structure):
     _fields_ = [('val', c_ulong)]
 
@@ -346,8 +362,55 @@ libgr.gr_get_str.argtypes = (ctypes.POINTER(ctypes.c_char_p), ctypes.c_void_p, c
 libgr.gr_get_str_n.argtypes = (ctypes.POINTER(ctypes.c_char_p), ctypes.c_void_p, c_slong, ctypes.POINTER(gr_ctx_struct))
 libgr.gr_cmp.argtypes = (ctypes.POINTER(ctypes.c_int), ctypes.c_void_p, ctypes.c_void_p, ctypes.POINTER(gr_ctx_struct))
 libgr.gr_cmpabs.argtypes = (ctypes.POINTER(ctypes.c_int), ctypes.c_void_p, ctypes.c_void_p, ctypes.POINTER(gr_ctx_struct))
+for _name in ("gr_cmp_re", "gr_cmp_im", "gr_cmpabs_re", "gr_cmpabs_im"):
+    getattr(libgr, _name).argtypes = (ctypes.POINTER(ctypes.c_int), ctypes.c_void_p, ctypes.c_void_p, ctypes.POINTER(gr_ctx_struct))
+for _name in ("gr_sgn_re", "gr_sgn_im"):
+    getattr(libgr, _name).argtypes = (ctypes.POINTER(ctypes.c_int), ctypes.c_void_p, ctypes.POINTER(gr_ctx_struct))
+libgr.gr_is_real.argtypes = (ctypes.c_void_p, ctypes.POINTER(gr_ctx_struct))
 
 libgr.gr_heap_clear.argtypes = (ctypes.c_void_p, ctypes.POINTER(gr_ctx_struct))
+
+libgr.gr_tower_heap_init.argtypes = (ctypes.POINTER(gr_ctx_struct),)
+libgr.gr_tower_heap_init.restype = ctypes.c_void_p
+libgr.gr_tower_heap_clear.argtypes = (ctypes.c_void_p,)
+libgr.gr_tower_get_str.argtypes = (ctypes.POINTER(ctypes.c_char_p), ctypes.c_void_p)
+libgr.gr_tower_degree.argtypes = (ctypes.c_void_p,)
+libgr.gr_tower_degree.restype = c_slong
+libgr.gr_tower_length_si.argtypes = (ctypes.c_void_p,)
+libgr.gr_tower_length_si.restype = c_slong
+libgr.gr_tower_num_gens_si.argtypes = (ctypes.c_void_p,)
+libgr.gr_tower_num_gens_si.restype = c_slong
+libgr.tca_ctx_num_towers.restype = c_slong
+libgr.tca_ctx_num_towers.argtypes = (ctypes.c_void_p,)
+libgr.gr_tower_gen_name.argtypes = (ctypes.c_void_p, c_slong)
+libgr.gr_tower_gen_name.restype = ctypes.c_void_p
+libgr.gr_tower_gen_get.argtypes = (ctypes.c_void_p, ctypes.c_void_p, c_slong)
+libgr.gr_tower_adjoin_root_ui.argtypes = (ctypes.c_void_p, ctypes.c_void_p, c_ulong, ctypes.c_char_p)
+libgr.gr_tower_adjoin_qqbar.argtypes = (ctypes.c_void_p, ctypes.c_void_p, ctypes.c_char_p)
+libgr.gr_tower_adjoin_root_of_unity.argtypes = (ctypes.c_void_p, c_ulong, ctypes.c_char_p)
+libgr.gr_tower_adjoin_algebraic.argtypes = (ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_int, ctypes.c_char_p)
+libgr.gr_tower_adjoin_pi.argtypes = (ctypes.c_void_p, ctypes.c_char_p)
+libgr.gr_tower_adjoin_exp.argtypes = (ctypes.c_void_p, ctypes.c_void_p, ctypes.c_char_p)
+libgr.gr_tower_adjoin_log.argtypes = (ctypes.c_void_p, ctypes.c_void_p, ctypes.c_char_p)
+libgr.gr_ctx_init_tower_field.argtypes = (ctypes.POINTER(gr_ctx_struct), ctypes.c_void_p)
+libgr.gr_ctx_init_tca.argtypes = (ctypes.POINTER(gr_ctx_struct), ctypes.POINTER(gr_ctx_struct), ctypes.c_int)
+libgr.gr_ctx_init_tca_view.argtypes = (ctypes.POINTER(gr_ctx_struct), ctypes.POINTER(gr_ctx_struct), ctypes.c_int)
+libgr.tca_ctx_set_print.argtypes = (ctypes.POINTER(gr_ctx_struct), ctypes.c_int, c_slong)
+libgr.tca_ctx_print_flags.argtypes = (ctypes.POINTER(gr_ctx_struct),)
+libgr.tca_ctx_set_gen_flags.argtypes = (ctypes.POINTER(gr_ctx_struct), ctypes.c_int)
+libgr.tca_ctx_gen_flags.argtypes = (ctypes.POINTER(gr_ctx_struct),)
+libgr.tca_ctx_set_option.argtypes = (ctypes.POINTER(gr_ctx_struct), c_slong, c_slong)
+libgr.tca_ctx_set_option.restype = ctypes.c_int
+libgr.gr_tower_option_name.argtypes = (c_slong,)
+libgr.gr_tower_option_name.restype = ctypes.c_char_p
+libgr.gr_tower_option_find.argtypes = (ctypes.c_char_p,)
+libgr.gr_tower_option_find.restype = c_slong
+libgr.gr_tower_option_default.argtypes = (c_slong,)
+libgr.gr_tower_option_default.restype = c_slong
+libgr.tca_ctx_get_option.argtypes = (ctypes.POINTER(gr_ctx_struct), c_slong)
+libgr.tca_ctx_get_option.restype = c_slong
+libgr.tca_get_tower.argtypes = (ctypes.POINTER(c_slong), ctypes.c_void_p, ctypes.POINTER(gr_ctx_struct))
+libgr.tca_get_tower.restype = ctypes.c_void_p
 
 libgr.gr_ctx_init_nmod.argtypes = (ctypes.POINTER(gr_ctx_struct), c_ulong)
 libgr.gr_ctx_init_dirichlet_group.argtypes = (ctypes.POINTER(gr_ctx_struct), c_ulong)
@@ -1532,9 +1595,9 @@ class gr_ctx:
         Exponential function.
 
             >>> RR.exp(1)
-            [2.718281828459045 +/- 5.41e-16]
+            [2.718281828459045 +/- 3.13e-16]
             >>> RR(1).exp()
-            [2.718281828459045 +/- 5.41e-16]
+            [2.718281828459045 +/- 3.13e-16]
 
         Matrix exponentials:
 
@@ -1577,7 +1640,7 @@ class gr_ctx:
     def expm1(ctx, x):
         """
             >>> RR.expm1(1)
-            [1.718281828459045 +/- 3.19e-16]
+            [1.718281828459045 +/- 4.24e-16]
         """
         return ctx._unary_op(x, libgr.gr_expm1, "expm1($x)")
 
@@ -1586,7 +1649,7 @@ class gr_ctx:
             >>> QQbar.exp_pi_i(QQ(1) / 3)
             Root a = 0.500000 + 0.866025*I of a^2-a+1
             >>> CC.exp_pi_i(QQ(1) / 3)
-            ([0.500000000000000 +/- 3.94e-16] + [0.866025403784439 +/- 6.79e-16]*I)
+            ([0.500000000000000 +/- 2.48e-16] + [0.866025403784439 +/- 5.70e-16]*I)
         """
         return ctx._unary_op(x, libgr.gr_exp_pi_i, "exp_pi_i($x)")
 
@@ -1601,7 +1664,7 @@ class gr_ctx:
               ...
             FlintDomainError: log(x) is not an element of {Rational field (fmpq)} for {x = 2}
             >>> RR.log(2)
-            [0.693147180559945 +/- 4.12e-16]
+            [0.6931471805599453 +/- 6.93e-17]
             >>> CC.log(1j)
             [1.570796326794897 +/- 5.54e-16]*I
 
@@ -1647,9 +1710,9 @@ class gr_ctx:
     def log1p(ctx, x):
         """
             >>> RR.log1p(1)
-            [0.693147180559945 +/- 4.12e-16]
+            [0.6931471805599453 +/- 6.93e-17]
             >>> CC.log1p(1j)
-            ([0.346573590279973 +/- 4.20e-16] + [0.7853981633974483 +/- 7.66e-17]*I)
+            ([0.3465735902799726 +/- 7.09e-17] + [0.7853981633974483 +/- 7.66e-17]*I)
         """
         return ctx._unary_op(x, libgr.gr_log1p, "log1p($x)")
 
@@ -1666,14 +1729,14 @@ class gr_ctx:
     def log2(ctx, x):
         """
             >>> RR.log2(16)
-            [4.00000000000000 +/- 1.45e-15]
+            [4.000000000000000 +/- 6.41e-16]
         """
         return ctx._unary_op(x, libgr.gr_log2, "log2($x)")
 
     def log10(ctx, x):
         """
             >>> RR.log10(100)
-            [2.000000000000000 +/- 7.72e-16]
+            [2.000000000000000 +/- 3.86e-16]
         """
         return ctx._unary_op(x, libgr.gr_log10, "log10($x)")
 
@@ -1686,7 +1749,7 @@ class gr_ctx:
               ...
             FlintUnableError: failed to compute sin(x) in {Rational field (fmpq)} for {x = 1}
             >>> RR.sin(1)
-            [0.841470984807897 +/- 6.08e-16]
+            [0.8414709848078965 +/- 6.04e-17]
         """
         return ctx._unary_op(x, libgr.gr_sin, "sin($x)")
 
@@ -1699,23 +1762,23 @@ class gr_ctx:
               ...
             FlintUnableError: failed to compute cos(x) in {Rational field (fmpq)} for {x = 1}
             >>> RR.cos(1)
-            [0.540302305868140 +/- 4.59e-16]
+            [0.5403023058681398 +/- 9.06e-17]
         """
         return ctx._unary_op(x, libgr.gr_cos, "cos($x)")
 
     def sin_cos(ctx, x):
         """
             >>> RR.sin_cos(1)
-            ([0.841470984807897 +/- 6.08e-16], [0.540302305868140 +/- 4.59e-16])
+            ([0.8414709848078965 +/- 6.04e-17], [0.5403023058681398 +/- 9.06e-17])
         """
         return ctx._unary_unary_op(x, libgr.gr_sin_cos, "sin_cos($x)")
 
     def tan(ctx, x):
         """
             >>> RR.tan(1)
-            [1.557407724654902 +/- 3.26e-16]
+            [1.557407724654902 +/- 4.04e-16]
             >>> CC.tan(1+1j)
-            ([0.2717525853195117 +/- 9.11e-17] + [1.083923327338694 +/- 5.77e-16]*I)
+            ([0.2717525853195117 +/- 8.36e-17] + [1.083923327338694 +/- 5.72e-16]*I)
             >>> x = RRser.gen(); RRser.tan(x)
             x + [0.3333333333333333 +/- 7.04e-17]*x^3 + [0.1333333333333333 +/- 5.37e-17]*x^5 + O(x^6)
         """
@@ -1724,21 +1787,21 @@ class gr_ctx:
     def cot(ctx, x):
         """
             >>> RR.cot(1)
-            [0.642092615934331 +/- 4.79e-16]
+            [0.642092615934331 +/- 4.72e-16]
         """
         return ctx._unary_op(x, libgr.gr_cot, "cot($x)")
 
     def sec(ctx, x):
         """
             >>> RR.sec(1)
-            [1.850815717680925 +/- 7.00e-16]
+            [1.850815717680925 +/- 6.88e-16]
         """
         return ctx._unary_op(x, libgr.gr_sec, "sec($x)")
 
     def csc(ctx, x):
         """
             >>> RR.csc(1)
-            [1.188395105778121 +/- 2.52e-16]
+            [1.188395105778121 +/- 2.47e-16]
         """
         return ctx._unary_op(x, libgr.gr_csc, "csc($x)")
 
@@ -1790,9 +1853,9 @@ class gr_ctx:
     def sinc(ctx, x):
         """
             >>> RR.sinc(2)
-            [0.4546487134128408 +/- 7.07e-17]
+            [0.4546487134128408 +/- 6.33e-17]
             >>> CC.sinc(1j)
-            [1.175201193643801 +/- 6.61e-16]
+            [1.175201193643801 +/- 6.29e-16]
         """
         return ctx._unary_op(x, libgr.gr_sinc, "sinc($x)")
 
@@ -1801,75 +1864,75 @@ class gr_ctx:
             >>> RR.sinc_pi(0.5)
             [0.636619772367581 +/- 4.04e-16]
             >>> CC.sinc_pi(1j)
-            [3.676077910374977 +/- 9.92e-16]
+            [3.676077910374977 +/- 9.72e-16]
         """
         return ctx._unary_op(x, libgr.gr_sinc_pi, "sinc_pi($x)")
 
     def sinh(ctx, x):
         """
             >>> RR.sinh(1)
-            [1.175201193643801 +/- 6.18e-16]
+            [1.175201193643801 +/- 4.90e-16]
             >>> CC.sinh(1+1j)
-            ([0.634963914784736 +/- 4.68e-16] + [1.298457581415977 +/- 7.11e-16]*I)
+            ([0.6349639147847361 +/- 8.31e-17] + [1.298457581415977 +/- 4.47e-16]*I)
         """
         return ctx._unary_op(x, libgr.gr_sinh, "sinh($x)")
 
     def cosh(ctx, x):
         """
             >>> RR.cosh(1)
-            [1.543080634815244 +/- 5.28e-16]
+            [1.543080634815244 +/- 3.99e-16]
             >>> CC.cosh(1+1j)
-            ([0.833730025131149 +/- 5.04e-16] + [0.988897705762865 +/- 4.92e-16]*I)
+            ([0.8337300251311490 +/- 7.73e-17] + [0.9888977057628651 +/- 9.09e-17]*I)
         """
         return ctx._unary_op(x, libgr.gr_cosh, "cosh($x)")
 
     def sinh_cosh(ctx, x):
         """
             >>> RR.sinh_cosh(1)
-            ([1.175201193643801 +/- 6.18e-16], [1.543080634815244 +/- 5.28e-16])
+            ([1.175201193643801 +/- 4.90e-16], [1.543080634815244 +/- 3.99e-16])
             >>> CC.sinh_cosh(1j)
-            ([0.841470984807897 +/- 6.08e-16]*I, [0.540302305868140 +/- 4.59e-16])
+            ([0.8414709848078965 +/- 6.04e-17]*I, [0.5403023058681398 +/- 9.06e-17])
         """
         return ctx._unary_unary_op(x, libgr.gr_sinh_cosh, "sinh_cos($x)")
 
     def tanh(ctx, x):
         """
             >>> RR.tanh(1)
-            [0.761594155955765 +/- 2.81e-16]
+            [0.761594155955765 +/- 2.05e-16]
             >>> CC.tanh(1+1j)
-            ([1.083923327338694 +/- 5.77e-16] + [0.2717525853195117 +/- 9.11e-17]*I)
+            ([1.083923327338694 +/- 5.72e-16] + [0.2717525853195117 +/- 8.36e-17]*I)
         """
         return ctx._unary_op(x, libgr.gr_tanh, "tanh($x)")
 
     def coth(ctx, x):
         """
             >>> RR.coth(1)
-            [1.313035285499331 +/- 4.97e-16]
+            [1.313035285499331 +/- 4.71e-16]
             >>> CC.coth(1+1j)
-            ([0.868014142895925 +/- 1.88e-16] + [-0.2176215618544027 +/- 9.31e-17]*I)
+            ([0.868014142895925 +/- 1.84e-16] + [-0.2176215618544027 +/- 5.88e-17]*I)
         """
         return ctx._unary_op(x, libgr.gr_coth, "coth($x)")
 
     def sech(ctx, x):
         """
             >>> RR.sech(1)
-            [0.648054273663885 +/- 4.67e-16]
+            [0.648054273663885 +/- 4.64e-16]
         """
         return ctx._unary_op(x, libgr.gr_sech, "sech($x)")
 
     def csch(ctx, x):
         """
             >>> RR.csch(1)
-            [0.850918128239321 +/- 5.70e-16]
+            [0.850918128239321 +/- 5.64e-16]
         """
         return ctx._unary_op(x, libgr.gr_csch, "csch($x)")
 
     def asin(ctx, x):
         """
             >>> RR.asin(0.5)
-            [0.523598775598299 +/- 3.79e-16]
+            [0.5235987755982989 +/- 8.22e-17]
             >>> CC.asin(1+1j)
-            ([0.66623943249252 +/- 5.40e-15] + [1.06127506190504 +/- 5.04e-15]*I)
+            ([0.66623943249252 +/- 5.17e-15] + [1.06127506190504 +/- 4.71e-15]*I)
             >>> x = RRser.gen(); RRser.asin(x)
             x + [0.1666666666666667 +/- 7.04e-17]*x^3 + [0.0750000000000000 +/- 1.67e-17]*x^5 + O(x^6)
         """
@@ -1878,9 +1941,9 @@ class gr_ctx:
     def acos(ctx, x):
         """
             >>> RR.acos(0.5)
-            [1.047197551196598 +/- 8.97e-16]
+            [1.047197551196598 +/- 2.58e-16]
             >>> CC.acos(1+1j)
-            ([0.90455689430238 +/- 2.07e-15] + [-1.06127506190504 +/- 5.04e-15]*I)
+            ([0.904556894302381 +/- 9.24e-16] + [-1.06127506190504 +/- 4.71e-15]*I)
             >>> x = RRser.gen(); RRser.acos(x)
             [1.570796326794897 +/- 5.54e-16] - x + [-0.1666666666666667 +/- 7.04e-17]*x^3 + [-0.0750000000000000 +/- 1.67e-17]*x^5 + O(x^6)
         """
@@ -1897,7 +1960,7 @@ class gr_ctx:
             >>> RR_ca.atan(1)
             0.785398 {(a)/4 where a = 3.14159 [Pi]}
             >>> CC.atan(0.5j)
-            [0.549306144334055 +/- 3.32e-16]*I
+            [0.5493061443340549 +/- 6.45e-17]*I
             >>> CC.atan(1j)
             Traceback (most recent call last):
               ...
@@ -1911,16 +1974,16 @@ class gr_ctx:
     def atan2(ctx, y, x):
         """
             >>> RR.atan2(1,2)
-            [0.4636476090008061 +/- 6.22e-17]
+            [0.4636476090008061 +/- 3.43e-17]
         """
         return ctx._binary_op(y, x, libgr.gr_atan2, "atan2($y, $x)")
 
     def acot(ctx, x):
         """
             >>> RR.acot(2)
-            [0.4636476090008061 +/- 6.22e-17]
+            [0.4636476090008061 +/- 3.43e-17]
             >>> CC.acot(1+1j)
-            ([0.553574358897045 +/- 5.74e-16] + [-0.402359478108525 +/- 4.46e-16]*I)
+            ([0.553574358897045 +/- 6.07e-16] + [-0.402359478108525 +/- 4.18e-16]*I)
             >>> x = RRser.gen(); RRser.acot(1+x)
             [0.7853981633974483 +/- 7.66e-17] - 0.5000000000000000*x + 0.2500000000000000*x^2 + [-0.0833333333333333 +/- 4.26e-17]*x^3 + [0.02500000000000000 +/- 5.56e-18]*x^5 + O(x^6)
         """
@@ -1929,18 +1992,18 @@ class gr_ctx:
     def asec(ctx, x):
         """
             >>> RR.asec(2)
-            [1.047197551196598 +/- 8.97e-16]
+            [1.047197551196598 +/- 2.58e-16]
             >>> CC.asec(1+1j)
-            ([1.118517879643706 +/- 7.12e-16] + [0.530637530952518 +/- 6.32e-16]*I)
+            ([1.118517879643706 +/- 4.17e-16] + [0.530637530952518 +/- 4.64e-16]*I)
         """
         return ctx._unary_op(x, libgr.gr_asec, "asec($x)")
 
     def acsc(ctx, x):
         """
             >>> RR.acsc(2)
-            [0.523598775598299 +/- 3.79e-16]
+            [0.5235987755982989 +/- 8.22e-17]
             >>> CC.acsc(1+1j)
-            ([0.452278447151191 +/- 5.95e-16] + [-0.530637530952518 +/- 6.32e-16]*I)
+            ([0.452278447151191 +/- 4.66e-16] + [-0.530637530952518 +/- 4.64e-16]*I)
         """
         return ctx._unary_op(x, libgr.gr_acsc, "acsc($x)")
 
@@ -1989,9 +2052,9 @@ class gr_ctx:
     def asinh(ctx, x):
         """
             >>> RR.asinh(1)
-            [0.881373587019543 +/- 1.87e-16]
+            [0.881373587019543 +/- 1.04e-16]
             >>> CC.asinh(1+1j)
-            ([1.06127506190504 +/- 5.04e-15] + [0.66623943249252 +/- 5.40e-15]*I)
+            ([1.06127506190504 +/- 4.71e-15] + [0.66623943249252 +/- 5.17e-15]*I)
             >>> x = RRser.gen(); RRser.asinh(x)
             x + [-0.1666666666666667 +/- 7.04e-17]*x^3 + [0.0750000000000000 +/- 1.67e-17]*x^5 + O(x^6)
         """
@@ -2000,20 +2063,20 @@ class gr_ctx:
     def acosh(ctx, x):
         """
             >>> RR.acosh(2)
-            [1.316957896924817 +/- 6.61e-16]
+            [1.316957896924817 +/- 3.16e-16]
             >>> CC.acosh(1+1j)
-            ([1.061275061905035 +/- 8.44e-16] + [0.904556894302381 +/- 8.22e-16]*I)
+            ([1.061275061905036 +/- 9.33e-16] + [0.904556894302381 +/- 7.92e-16]*I)
             >>> x = RRser.gen(); RRser.acosh(2+x)
-            [1.316957896924817 +/- 6.61e-16] + [0.577350269189626 +/- 4.54e-16]*x + [-0.192450089729875 +/- 4.24e-16]*x^2 + [0.096225044864938 +/- 6.92e-16]*x^3 + [-0.058804194084128 +/- 7.16e-16]*x^4 + [0.040450157748779 +/- 4.91e-16]*x^5 + O(x^6)
+            [1.316957896924817 +/- 3.16e-16] + [0.577350269189626 +/- 4.54e-16]*x + [-0.192450089729875 +/- 4.24e-16]*x^2 + [0.096225044864938 +/- 6.92e-16]*x^3 + [-0.058804194084128 +/- 7.16e-16]*x^4 + [0.040450157748779 +/- 4.91e-16]*x^5 + O(x^6)
         """
         return ctx._unary_op(x, libgr.gr_acosh, "acosh($x)")
 
     def atanh(ctx, x):
         """
             >>> RR.atanh(0.5)
-            [0.549306144334055 +/- 3.32e-16]
+            [0.5493061443340549 +/- 6.45e-17]
             >>> CC.atanh(1+1j)
-            ([0.4023594781085251 +/- 8.52e-17] + [1.017221967897851 +/- 4.37e-16]*I)
+            ([0.4023594781085251 +/- 5.74e-17] + [1.017221967897851 +/- 4.65e-16]*I)
             >>> x = RRser.gen(); RRser.atanh(x)
             x + [0.3333333333333333 +/- 7.04e-17]*x^3 + [0.2000000000000000 +/- 4.45e-17]*x^5 + O(x^6)
 
@@ -2023,27 +2086,27 @@ class gr_ctx:
     def acoth(ctx, x):
         """
             >>> RR.acoth(2)
-            [0.549306144334055 +/- 3.32e-16]
+            [0.5493061443340549 +/- 6.45e-17]
             >>> CC.acoth(1+1j)
-            ([0.4023594781085251 +/- 8.52e-17] + [-0.553574358897045 +/- 3.16e-16]*I)
+            ([0.4023594781085251 +/- 5.74e-17] + [-0.5535743588970452 +/- 6.00e-17]*I)
         """
         return ctx._unary_op(x, libgr.gr_acoth, "acoth($x)")
 
     def asech(ctx, x):
         """
             >>> RR.asech(0.5)
-            [1.316957896924817 +/- 6.61e-16]
+            [1.316957896924817 +/- 3.16e-16]
             >>> CC.asech(1+1j)
-            ([0.530637530952518 +/- 9.50e-16] + [-1.118517879643706 +/- 9.45e-16]*I)
+            ([0.530637530952518 +/- 7.83e-16] + [-1.118517879643706 +/- 5.27e-16]*I)
         """
         return ctx._unary_op(x, libgr.gr_asech, "asech($x)")
 
     def acsch(ctx, x):
         """
             >>> RR.acsch(0.5)
-            [1.443635475178810 +/- 5.32e-16]
+            [1.443635475178810 +/- 4.13e-16]
             >>> CC.acsch(1+1j)
-            ([0.530637530952518 +/- 5.66e-16] + [-0.452278447151191 +/- 7.14e-16]*I)
+            ([0.530637530952518 +/- 5.75e-16] + [-0.452278447151191 +/- 5.85e-16]*I)
         """
         return ctx._unary_op(x, libgr.gr_acsch, "acsch($x)")
 
@@ -2054,7 +2117,7 @@ class gr_ctx:
             >>> CC.erf(1j)
             [1.650425758797543 +/- 4.58e-16]*I
             >>> RRser.erf(RRser("1+x", error=2))
-            [0.842700792949715 +/- 3.28e-16] + [0.415107497420595 +/- 6.47e-16]*x + O(x^2)
+            [0.842700792949715 +/- 3.28e-16] + [0.415107497420595 +/- 5.59e-16]*x + O(x^2)
             >>> RRser.erf(RRser("1+x", error=1))
             [0.842700792949715 +/- 3.28e-16] + O(x^1)
             >>> RRser.erf(RRser("1+x", error=0))
@@ -2073,7 +2136,7 @@ class gr_ctx:
             >>> CC.erfc(1j)
             (1.000000000000000 + [-1.650425758797543 +/- 2.45e-16]*I)
             >>> RRser.erfc(RRser("1+x", error=2))
-            [0.1572992070502851 +/- 3.71e-17] + [-0.415107497420595 +/- 6.47e-16]*x + O(x^2)
+            [0.1572992070502851 +/- 3.71e-17] + [-0.415107497420595 +/- 5.59e-16]*x + O(x^2)
         """
         return ctx._unary_op(x, libgr.gr_erfc, "erfc($x)")
 
@@ -2084,14 +2147,14 @@ class gr_ctx:
             >>> CC.erfi(1j)
             [0.842700792949715 +/- 3.28e-16]*I
             >>> RRser.erfi(RRser("1+x", error=2))
-            [1.650425758797543 +/- 4.58e-16] + [3.06725258552748 +/- 6.09e-15]*x + O(x^2)
+            [1.650425758797543 +/- 4.58e-16] + [3.06725258552748 +/- 5.83e-15]*x + O(x^2)
         """
         return ctx._unary_op(x, libgr.gr_erfi, "erfi($x)")
 
     def erfcx(ctx, x):
         """
             >>> RR.erfcx(100)
-            [0.00564161378298943 +/- 3.69e-18]
+            [0.00564161378298943 +/- 3.36e-18]
         """
         return ctx._unary_op(x, libgr.gr_erfcx, "erfcx($x)")
 
@@ -2120,11 +2183,11 @@ class gr_ctx:
             >>> CC.fresnel_s(1j, normalized=True)
             [-0.4382591473903548 +/- 9.24e-17]*I
             >>> RRser.fresnel_s(RRser("1+x", error=2))
-            [0.3102683017233811 +/- 2.67e-18] + [0.841470984807897 +/- 6.08e-16]*x + O(x^2)
+            [0.3102683017233811 +/- 2.67e-18] + [0.8414709848078965 +/- 6.04e-17]*x + O(x^2)
             >>> RRser.fresnel_s(RRser("1+x", error=2), normalized=True)
             [0.4382591473903548 +/- 9.24e-17] + x + O(x^2)
             >>> CCser.fresnel_s(CCser("I+x", error=2))
-            ([-0.3102683017233811 +/- 2.67e-18]*I) + [-0.841470984807897 +/- 6.08e-16]*x + O(x^2)
+            ([-0.3102683017233811 +/- 2.67e-18]*I) + [-0.8414709848078965 +/- 6.04e-17]*x + O(x^2)
             >>> CCser.fresnel_s(CCser("I+x", error=2), normalized=True)
             ([-0.4382591473903548 +/- 9.24e-17]*I) - x + O(x^2)
             >>> RRser.fresnel_c(1)
@@ -2143,11 +2206,11 @@ class gr_ctx:
             >>> CC.fresnel_c(1j, normalized=True)
             [0.779893400376823 +/- 3.59e-16]*I
             >>> RRser.fresnel_c(RRser("1+x", error=2))
-            [0.904524237900272 +/- 1.46e-16] + [0.540302305868140 +/- 4.59e-16]*x + O(x^2)
+            [0.904524237900272 +/- 1.46e-16] + [0.5403023058681398 +/- 9.06e-17]*x + O(x^2)
             >>> RRser.fresnel_c(RRser("1+x", error=2), normalized=True)
             [0.779893400376823 +/- 3.59e-16] + O(x^2)
             >>> CCser.fresnel_c(CCser("I+x", error=2))
-            ([0.904524237900272 +/- 1.46e-16]*I) + [0.540302305868140 +/- 4.59e-16]*x + O(x^2)
+            ([0.904524237900272 +/- 1.46e-16]*I) + [0.5403023058681398 +/- 9.06e-17]*x + O(x^2)
             >>> CCser.fresnel_c(CCser("I+x", error=2), normalized=True)
             ([0.779893400376823 +/- 3.59e-16]*I) + O(x^2)
         """
@@ -2165,36 +2228,60 @@ class gr_ctx:
     def gamma_upper(ctx, x, y, regularized=0):
         """
             >>> RR.gamma_upper(3, 4)
-            [0.476206611107089 +/- 5.30e-16]
+            [0.4762066111070887 +/- 8.87e-17]
             >>> RR.gamma_upper(3, 4, regularized=True)
-            [0.2381033055535443 +/- 8.24e-17]
+            [0.2381033055535443 +/- 6.75e-17]
             >>> CC.gamma_upper(3, 1)
-            [1.839397205857211 +/- 7.30e-16]
+            [1.839397205857211 +/- 6.79e-16]
             >>> CCser.gamma_upper(3, CCser("1+I*x", error=2))
-            [1.839397205857211 +/- 7.30e-16] + ([-0.3678794411714423 +/- 7.79e-17]*I)*x + O(x^2)
+            [1.839397205857211 +/- 6.79e-16] + ([-0.3678794411714423 +/- 6.18e-17]*I)*x + O(x^2)
 
+            >>> RR.gamma_upper(3.5, 20)
+            [4.18340225546085e-6 +/- 5.26e-21]
+            >>> RR.gamma_upper(1000, 1200)
+            [5.18339417845120e+2555 +/- 1.21e+2540]
+            >>> RealField_arb(512).gamma_upper(5.5, 300)
+            [7.33234036237337792978457544635230134632544996187060675688197871532769200827896694226057623035497789213858952923740635598992542965081056531710113667827564e-120 +/- 2.62e-273]
+            >>> ComplexField_acb(256).gamma_upper(0.25+500j, 800)
+            ([2.0222897446764864202776325275064023495028799199893258702206761382171168291311e-350 +/- 6.53e-427] + [4.2937095659741239660304814386162438758584289285391372836319959750850519775045e-351 +/- 8.27e-428]*I)
+            >>> RR.gamma_upper(RR("2.5 +/- 1e-10"), 30)
+            [1.615756051e-11 +/- 9.80e-21]
+
+            >>> RR.gamma_upper(1000000, 1200000)
+            [3.687403801213274e+5558022 +/- 9.71e+5558006]
+            >>> CC.gamma_upper(1000000+300000j, 1000000+100000j)
+            ([1.406340755759173e+5554875 +/- 4.88e+5554859] + [1.022429026389862e+5554875 +/- 4.89e+5554859]*I)
         """
         return ctx._binary_op_with_flag(x, y, regularized, libgr.gr_gamma_upper, "gamma_upper($x, $y)")
 
     def gamma_lower(ctx, x, y, regularized=0):
         """
             >>> RR.gamma_lower(3, 4)
-            [1.52379338889291 +/- 2.89e-15]
+            [1.523793388892911 +/- 3.83e-16]
             >>> RR.gamma_lower(3, 4, regularized=True)
-            [0.76189669444646 +/- 6.52e-15]
+            [0.761896694446456 +/- 5.31e-16]
             >>> RR.gamma_lower(3, 1)
-            [0.160602794142788 +/- 5.34e-16]
+            [0.1606027941427884 +/- 4.25e-17]
             >>> RRser.gamma_lower(RRser("3+x"), RRser("1+x", error=1))
-            [0.160602794142788 +/- 5.34e-16] + O(x^1)
+            [0.1606027941427884 +/- 4.25e-17] + O(x^1)
             >>> RRser.gamma_lower(RRser("3+x"), RRser("1+x", error=2))
             Traceback (most recent call last):
               ...
             FlintUnableError: failed to compute gamma_lower(x, y) in {Power series over Real numbers (arb, prec = 53) with precision O(x^6)} for {x = 3.000000000000000 + x}, {y = 1 + x + O(x^2)}
             >>> RRser.gamma_lower(RRser("3"), RRser("1+x", error=2))
-            [0.160602794142788 +/- 5.34e-16] + [0.3678794411714423 +/- 7.79e-17]*x + O(x^2)
+            [0.1606027941427884 +/- 4.25e-17] + [0.3678794411714423 +/- 6.18e-17]*x + O(x^2)
             >>> CCser.gamma_lower(3, CCser("1+I*x", error=2))
-            [0.160602794142788 +/- 5.34e-16] + ([0.3678794411714423 +/- 7.79e-17]*I)*x + O(x^2)
+            [0.1606027941427884 +/- 4.25e-17] + ([0.3678794411714423 +/- 6.18e-17]*I)*x + O(x^2)
 
+            >>> RR.gamma_lower(100, 120)
+            [9.07257980518474e+155 +/- 2.49e+140]
+            >>> RR.gamma_lower(RR("3 +/- 1e-12"), 2.5)
+            [0.9123737682 +/- 5.53e-11]
+
+            >>> RR.gamma_lower(1000000, 900000)
+            [2.990111070531928e+5563372 +/- 5.43e+5563356]
+            >>> CC.gamma_lower(1000000+300000j, 900000+100000j)
+            ([-8.84673548262914e+5551618 +/- 2.44e+5551603] + [1.301118150325418e+5551619 +/- 3.24e+5551603]*I)
         """
         return ctx._binary_op_with_flag(x, y, regularized, libgr.gr_gamma_lower, "gamma_lower($x, $y)")
 
@@ -2219,10 +2306,42 @@ class gr_ctx:
         """
         return ctx._ternary_op_with_flag(a, b, x, regularized, libgr.gr_beta_lower, "beta_lower($a, $b, $x)")
 
+    def gamma_lower_inv(ctx, s, p):
+        """
+            >>> RR.gamma_lower_inv(3, 0.25)
+            [1.727299417860519 +/- 4.38e-16]
+            >>> CC.gamma_lower_inv(3, 0.25+1j)
+            Traceback (most recent call last):
+              ...
+            FlintUnableError: failed to compute gamma_lower_inv(s, p) in {Complex numbers (acb, prec = 53)} for {s = 3.000000000000000}, {p = (0.2500000000000000 + 1.000000000000000*I)}
+        """
+        return ctx._binary_op(s, p, libgr.gr_gamma_lower_inv, "gamma_lower_inv($s, $p)")
+
+    def gamma_upper_inv(ctx, s, q):
+        """
+            >>> RR.gamma_upper(3, RR.gamma_upper_inv(3, 0.25), regularized=True)
+            [0.250000000000000 +/- 2.17e-16]
+        """
+        return ctx._binary_op(s, q, libgr.gr_gamma_upper_inv, "gamma_upper_inv($s, $q)")
+
+    def beta_lower_inv(ctx, a, b, p):
+        """
+            >>> RR.beta_lower_inv(2, 3, 0.5)
+            [0.3857275681323895 +/- 6.45e-17]
+        """
+        return ctx._ternary_op(a, b, p, libgr.gr_beta_lower_inv, "beta_lower_inv($a, $b, $p)")
+
+    def beta_upper_inv(ctx, a, b, q):
+        """
+            >>> RR.beta_lower(2, 3, RR.beta_upper_inv(2, 3, 0.25), regularized=True)
+            [0.75000000000000 +/- 2.11e-15]
+        """
+        return ctx._ternary_op(a, b, q, libgr.gr_beta_upper_inv, "beta_upper_inv($a, $b, $q)")
+
     def exp_integral(ctx, x, y):
         """
             >>> RR.exp_integral(1, 2)
-            [0.04890051070806 +/- 2.63e-15]
+            [0.04890051070806112 +/- 9.06e-18]
         """
         return ctx._binary_op(x, y, libgr.gr_exp_integral, "exp_integral($x, $y)")
 
@@ -2231,7 +2350,7 @@ class gr_ctx:
             >>> RR.exp_integral_ei(1)
             [1.895117816355937 +/- 6.91e-16]
             >>> RRser.exp_integral_ei(RRser("1+x", error=2))
-            [1.895117816355937 +/- 6.91e-16] + [2.718281828459045 +/- 5.41e-16]*x + O(x^2)
+            [1.895117816355937 +/- 6.91e-16] + [2.718281828459045 +/- 3.13e-16]*x + O(x^2)
         """
         return ctx._unary_op(x, libgr.gr_exp_integral_ei, "exp_integral_ei($x)")
 
@@ -2244,7 +2363,7 @@ class gr_ctx:
             >>> CC.sin_integral(CC("10 + (1 +/- 1e-10)*I"))
             ([1.7002629761 +/- 6.33e-11] + [-0.0667638998 +/- 2.17e-11]*I)
             >>> RRser.sin_integral(RRser("1+x", error=2))
-            [0.946083070367183 +/- 1.35e-16] + [0.8414709848078965 +/- 3.37e-17]*x + O(x^2)
+            [0.946083070367183 +/- 1.35e-16] + [0.8414709848078965 +/- 1.88e-17]*x + O(x^2)
         """
         return ctx._unary_op(x, libgr.gr_sin_integral, "sin_integral($x)")
 
@@ -2253,7 +2372,7 @@ class gr_ctx:
             >>> RR.cos_integral(1)
             [0.3374039229009681 +/- 5.63e-17]
             >>> RRser.cos_integral(RRser("1+x", error=2))
-            [0.3374039229009681 +/- 5.63e-17] + [0.540302305868140 +/- 4.59e-16]*x + O(x^2)
+            [0.3374039229009681 +/- 5.63e-17] + [0.5403023058681398 +/- 9.06e-17]*x + O(x^2)
         """
         return ctx._unary_op(x, libgr.gr_cos_integral, "cos_integral($x)")
 
@@ -2262,7 +2381,7 @@ class gr_ctx:
             >>> RR.sinh_integral(1)
             [1.057250875375728 +/- 6.29e-16]
             >>> RRser.sinh_integral(RRser("1+x", error=2))
-            [1.057250875375728 +/- 6.29e-16] + [1.175201193643801 +/- 6.61e-16]*x + O(x^2)
+            [1.057250875375728 +/- 6.29e-16] + [1.175201193643801 +/- 6.29e-16]*x + O(x^2)
         """
         return ctx._unary_op(x, libgr.gr_sinh_integral, "sinh_integral($x)")
 
@@ -2271,22 +2390,22 @@ class gr_ctx:
             >>> RR.cosh_integral(1)
             [0.837866940980208 +/- 3.15e-16]
             >>> RRser.cosh_integral(RRser("1+x", error=2))
-            [0.837866940980208 +/- 3.15e-16] + [1.543080634815244 +/- 5.28e-16]*x + O(x^2)
+            [0.837866940980208 +/- 3.15e-16] + [1.543080634815244 +/- 3.99e-16]*x + O(x^2)
         """
         return ctx._unary_op(x, libgr.gr_cosh_integral, "cosh_integral($x)")
 
     def log_integral(ctx, x, offset=False):
         """
             >>> RR.log_integral(2)
-            [1.045163780117493 +/- 9.71e-16]
+            [1.045163780117493 +/- 7.70e-16]
             >>> RR.log_integral(2, offset=True)
             0
             >>> RRser.log_integral(RRser("2+x", error=2))
-            [1.045163780117493 +/- 9.71e-16] + [1.442695040888963 +/- 8.70e-16]*x + O(x^2)
+            [1.045163780117493 +/- 7.70e-16] + [1.442695040888963 +/- 7.25e-16]*x + O(x^2)
             >>> CCser.log_integral(CCser("2+x", error=2))
-            [1.045163780117493 +/- 9.71e-16] + [1.442695040888963 +/- 8.70e-16]*x + O(x^2)
+            [1.045163780117493 +/- 7.70e-16] + [1.442695040888963 +/- 7.25e-16]*x + O(x^2)
             >>> CCser.log_integral(CCser("2+x", error=2), offset=True)
-            [1.442695040888963 +/- 8.70e-16]*x + O(x^2)
+            [1.442695040888963 +/- 7.25e-16]*x + O(x^2)
         """
         return ctx._unary_op_with_flag(x, offset, libgr.gr_log_integral, "log_integral($x)")
 
@@ -2300,27 +2419,68 @@ class gr_ctx:
     def bessel_j(ctx, x, y):
         """
             >>> RR.bessel_j(2, 3)
-            [0.486091260585891 +/- 4.75e-16]
+            [0.4860912605858910 +/- 8.31e-17]
             >>> sum(CC.bessel_j(0, k) for k in range(100))
-            [1.419207859380 +/- 2.35e-13]
+            [1.4192078593798 +/- 6.43e-14]
             >>> w = CC.exp_pi_i(QQ(1)/100); sum(CC.bessel_j(0, w*k) for k in range(101))
-            ([0.78030446659 +/- 2.44e-12] + [0.62756344686 +/- 5.49e-12]*I)
+            ([0.78030446659 +/- 1.67e-12] + [0.627563446856 +/- 9.23e-13]*I)
+
+        Large orders and arguments, at low and high precision:
+
+            >>> RR.bessel_j(50, 200)
+            [0.01569389897857308 +/- 6.46e-18]
+            >>> RR.bessel_j(1000, 1000.5)
+            [0.0467780330807124 +/- 1.26e-17]
+            >>> RealField_arb(256).bessel_j(100, 300)
+            [-0.014491227064785698861336845839380867243459752376951001537472389509035950224055 +/- 6.20e-79]
+            >>> ComplexField_acb(128).bessel_j(0.25+1000j, 1600)
+            ([5.1229574694966498142869466717001526684e+679 +/- 2.30e+641] + [1.10967661067048576169131564470196230074e+680 +/- 7.16e+641]*I)
+
+        Inexact (ball) orders and arguments:
+
+            >>> RR.bessel_j(RR("2 +/- 1e-9"), 50)
+            [-0.059712801 +/- 3.72e-10]
+            >>> RR.bessel_j(2, RR("100000 +/- 1e-3"))
+            [0.00172 +/- 2.61e-6]
+
+            >>> RR.bessel_j(1000000, 1200000)
+            [-0.000882149278209982 +/- 3.29e-19]
+            >>> CC.bessel_j(0.25+1000000j, 1600000)
+            ([-3.71526118503640e+682184 +/- 2.13e+682169] + [6.16857807310086e+682183 +/- 3.30e+682168]*I)
         """
         return ctx._binary_op(x, y, libgr.gr_bessel_j, "bessel_j($n, $x)")
 
     def bessel_y(ctx, x, y):
         """
             >>> RR.bessel_y(2, 3)
-            [-0.16040039348492 +/- 5.80e-15]
+            [-0.1604003934849237 +/- 4.24e-17]
+            >>> RR.bessel_y(50, 100)
+            [0.0765052639448030 +/- 4.53e-17]
+            >>> RealField_arb(333).bessel_y(0.5, 10000)
+            [0.00759710067819434589205625140674900498133210224076015498261844590045380052877516771761108834174625353 +/- 1.29e-102]
+            >>> ComplexField_acb(128).bessel_y(2.0000001, 20+9j)
+            ([-406.99975108921145253939937122281011306 +/- 2.09e-36] + [-528.89152589053764508685761599359053815 +/- 4.98e-36]*I)
+            >>> CC.bessel_y(CC("2.0000001 +/- 1e-9"), 20+9j)
+            ([-406.99975 +/- 2.64e-6] + [-528.89153 +/- 5.24e-6]*I)
+
+            >>> RR.bessel_y(1000000, 1200000)
+            [-0.0004260904466181696 +/- 6.16e-20]
         """
         return ctx._binary_op(x, y, libgr.gr_bessel_y, "bessel_y($n, $x)")
 
     def bessel_i(ctx, x, y, scaled=False):
         """
             >>> RR.bessel_i(2, 3)
-            [2.24521244092995 +/- 1.88e-15]
+            [2.245212440929951 +/- 6.86e-16]
             >>> RR.bessel_i(2, 3, scaled=True)
-            [0.111782545296958 +/- 2.09e-16]
+            [0.1117825452969581 +/- 6.35e-17]
+            >>> RealField_arb(256).bessel_i(200, 100)
+            [1.3954058601082615907666040083132978566109521979665245251773993928110844778342e-30 +/- 4.54e-107]
+            >>> RR.bessel_i(RR("10 +/- 1e-8"), 30)
+            [1.458318e+11 +/- 2.57e+4]
+
+            >>> RR.bessel_i(1000000, 1200000)
+            [6.720256496895146e+348979 +/- 9.73e+348963]
         """
         if scaled:
             return ctx._binary_op(x, y, libgr.gr_bessel_i_scaled, "bessel_i($n, $x, scaled=True)")
@@ -2330,9 +2490,16 @@ class gr_ctx:
     def bessel_k(ctx, x, y, scaled=False):
         """
             >>> RR.bessel_k(2, 3)
-            [0.06151045847174 +/- 8.87e-15]
+            [0.06151045847174203 +/- 8.31e-18]
             >>> RR.bessel_k(2, 3, scaled=True)
-            [1.235470584796 +/- 5.14e-13]
+            [1.235470584796376 +/- 5.04e-16]
+            >>> RR.bessel_k(100.25, 50)
+            [23502510995866.32 +/- 8.13e-3]
+            >>> ComplexField_acb(128).bessel_k(50j, 30+20j)
+            ([-1.26474166124413842895253333853411243665e-25 +/- 7.18e-64] + [9.5549416189929770706495245203363735138e-26 +/- 4.92e-64]*I)
+
+            >>> RR.bessel_k(1000000, 1200000)
+            [4.76309497978413e-348987 +/- 4.02e-349002]
         """
         if scaled:
             return ctx._binary_op(x, y, libgr.gr_bessel_k_scaled, "bessel_k($n, $x, scaled=True)")
@@ -2342,9 +2509,11 @@ class gr_ctx:
     def bessel_j_y(ctx, x, y):
         """
             >>> RR.bessel_j_y(1, 1)
-            ([0.4400505857449335 +/- 5.91e-17], [-0.78121282130029 +/- 4.55e-15])
+            ([0.4400505857449335 +/- 5.77e-17], [-0.781212821300289 +/- 4.28e-16])
             >>> CC.bessel_j_y(1, 1j)
-            ([0.565159103992485 +/- 1.89e-16]*I, ([-0.56515910399248 +/- 8.81e-15] + [0.38318604387456 +/- 8.19e-15]*I))
+            ([0.565159103992485 +/- 1.88e-16]*I, ([-0.565159103992485 +/- 1.90e-16] + [0.3831860438745648 +/- 9.86e-17]*I))
+            >>> RR.bessel_j_y(10, 30)
+            ([-0.1298768939985888 +/- 6.74e-17], [0.0750567021223971 +/- 2.42e-17])
         """
         return ctx._binary_binary_op(x, y, libgr.gr_bessel_j_y, "bessel_j_y($n, $x)")
 
@@ -2445,28 +2614,28 @@ class gr_ctx:
     def coulomb_f(ctx, x, y, z):
         """
             >>> CC.coulomb_f(2, 3, 4)
-            [0.101631502833431 +/- 8.03e-16]
+            [0.101631502833431 +/- 6.87e-16]
         """
         return ctx._ternary_op(x, y, z, libgr.gr_coulomb_f, "coulomb_f($x)")
 
     def coulomb_g(ctx, x, y, z):
         """
             >>> CC.coulomb_g(2, 3, 4)
-            [5.371722466 +/- 6.15e-10]
+            [5.3717224663358 +/- 4.06e-14]
         """
         return ctx._ternary_op(x, y, z, libgr.gr_coulomb_g, "coulomb_g($x)")
 
     def coulomb_hpos(ctx, x, y, z):
         """
             >>> CC.coulomb_hpos(2, 3, 4)
-            ([5.371722466 +/- 6.15e-10] + [0.101631502833431 +/- 8.03e-16]*I)
+            ([5.3717224663358 +/- 4.06e-14] + [0.101631502833431 +/- 6.87e-16]*I)
         """
         return ctx._ternary_op(x, y, z, libgr.gr_coulomb_hpos, "coulomb_hpos($x)")
 
     def coulomb_hneg(ctx, x, y, z):
         """
             >>> CC.coulomb_hneg(2, 3, 4)
-            ([5.371722466 +/- 6.15e-10] + [-0.101631502833431 +/- 8.03e-16]*I)
+            ([5.3717224663358 +/- 4.06e-14] + [-0.101631502833431 +/- 6.87e-16]*I)
         """
         return ctx._ternary_op(x, y, z, libgr.gr_coulomb_hneg, "coulomb_hneg($x)")
 
@@ -2477,7 +2646,7 @@ class gr_ctx:
             >>> [ZZ.chebyshev_t(n, 2) for n in range(5)]
             [1, 2, 7, 26, 97]
             >>> RR.chebyshev_t(0.5, 0.75)
-            [0.935414346693485 +/- 5.18e-16]
+            [0.935414346693485 +/- 4.33e-16]
             >>> ZZx.chebyshev_t(4, [0, 1])
             8*x^4-8*x^2+1
         """
@@ -2490,7 +2659,7 @@ class gr_ctx:
             >>> [ZZ.chebyshev_u(n, 2) for n in range(5)]
             [1, 4, 15, 56, 209]
             >>> RR.chebyshev_u(0.5, 0.75)
-            [1.33630620956212 +/- 2.68e-15]
+            [1.33630620956212 +/- 2.36e-15]
             >>> ZZx.chebyshev_u(4, [0, 1])
             16*x^4-12*x^2+1
         """
@@ -2565,7 +2734,7 @@ class gr_ctx:
         Spherical harmonic.
 
             >>> CC.spherical_y(4, 3, 0.5, 0.75)
-            ([0.076036396941350 +/- 2.18e-16] + [-0.094180781089734 +/- 4.96e-16]*I)
+            ([0.076036396941350 +/- 2.34e-16] + [-0.094180781089734 +/- 4.39e-16]*I)
         """
         n = ctx._as_si(n)
         m = ctx._as_si(m)
@@ -2626,9 +2795,9 @@ class gr_ctx:
         Hypergeometric function 1F1, optionally regularized.
 
             >>> RR.hypgeom_1f1(3, 4, 5)
-            [60.504568913851 +/- 3.82e-13]
+            [60.50456891385125 +/- 8.58e-15]
             >>> RR.hypgeom_1f1(3, 4, 5, regularized=True)
-            [10.0840948189752 +/- 3.31e-14]
+            [10.08409481897521 +/- 3.80e-15]
         """
         flags = int(regularized)
         return ctx._ternary_op_with_flag(a, b, z, flags, libgr.gr_hypgeom_1f1, rstr="hypgeom_1f1($a, $b, $x)")
@@ -2648,9 +2817,9 @@ class gr_ctx:
         Hypergeometric function 2F1, optionally regularized.
 
             >>> RR.hypgeom_2f1(1, 2, 3, -4)
-            [0.29882026094574 +/- 8.48e-15]
+            [0.2988202609457374 +/- 9.32e-17]
             >>> RR.hypgeom_2f1(1, 2, 3, -4, regularized=True)
-            [0.14941013047287 +/- 4.24e-15]
+            [0.1494101304728687 +/- 4.66e-17]
         """
         flags = int(regularized)
         return ctx._quaternary_op_with_flag(a, b, c, z, flags, libgr.gr_hypgeom_2f1, rstr="hypgeom_2f1($a, $b, $c, $x)")
@@ -2696,7 +2865,7 @@ class gr_ctx:
         Real and complex factorials extend using the gamma function:
 
             >>> RR.fac(10**20)
-            [1.93284951431010e+1956570551809674817245 +/- 3.03e+1956570551809674817230]
+            [1.932849514310098e+1956570551809674817245 +/- 9.93e+1956570551809674817229]
             >>> RR.fac(0.5)
             [0.886226925452758 +/- 1.78e-16]
             >>> CC.fac(1+1j)
@@ -2777,7 +2946,7 @@ class gr_ctx:
             >>> ZZx.rising(ZZx([0,1]), 5)
             x^5+10*x^4+35*x^3+50*x^2+24*x
             >>> RR.rising(1, 10**7)
-            [1.202423400515903e+65657059 +/- 5.57e+65657043]
+            [1.202423400515903e+65657059 +/- 5.47e+65657043]
         """
         return ctx._binary_op_with_overloads(x, n, libgr.gr_rising, op_ui=libgr.gr_rising_ui, rstr="rising($x, $n)")
 
@@ -2790,7 +2959,7 @@ class gr_ctx:
             >>> ZZx.falling(ZZx([0,1]), 5)
             x^5-10*x^4+35*x^3-50*x^2+24*x
             >>> RR.log(RR.falling(RR.pi(), 10**7))
-            [151180898.7174084 +/- 9.72e-8]
+            [151180898.717408 +/- 5.12e-7]
             >>> RR.falling(10.5, 3.5)
             [2360.99664364330 +/- 4.00e-12]
 
@@ -2804,7 +2973,7 @@ class gr_ctx:
             >>> [ZZ.bin(5, k) for k in range(7)]
             [1, 5, 10, 10, 5, 1, 0]
             >>> RR.bin(100000, 50000)
-            [2.52060836892200e+30100 +/- 5.36e+30085]
+            [2.52060836892200e+30100 +/- 5.33e+30085]
             >>> ZZmod(1000).bin(10000, 3000)
             200
             >>> ZZp64.bin(100000, 50000)
@@ -2866,7 +3035,7 @@ class gr_ctx:
             >>> RRser.gamma(RRser("1+x",error=2))
             1 + [-0.577215664901533 +/- 3.58e-16]*x + O(x^2)
             >>> CCser.gamma(CCser("1+I*x",error=2))
-            ([1.00000000000000 +/- 3.36e-16] + [+/- 3.63e-21]*I) + ([+/- 2.61e-20] + [-0.57721566490153 +/- 4.09e-15]*I)*x + O(x^2)
+            1 + ([-0.577215664901533 +/- 3.59e-16]*I)*x + O(x^2)
             >>> RRser("x").gamma()
             Traceback (most recent call last):
               ...
@@ -2881,9 +3050,9 @@ class gr_ctx:
     def lgamma(ctx, x):
         """
             >>> RR.lgamma(10)
-            [12.80182748008147 +/- 2.69e-15]
+            [12.80182748008147 +/- 1.80e-15]
             >>> CC.lgamma(10j)
-            ([-15.94031728124131 +/- 6.90e-15] + [12.23211664743500 +/- 4.89e-15]*I)
+            ([-15.94031728124131 +/- 6.87e-15] + [12.23211664743500 +/- 4.85e-15]*I)
             >>> RRser.lgamma(RRser("1+x",error=2))
             [-0.577215664901533 +/- 3.58e-16]*x + O(x^2)
             >>> CCser.lgamma(CCser("1+I*x",error=2))
@@ -2896,11 +3065,11 @@ class gr_ctx:
             >>> RR.rgamma(10)
             [2.755731922398589e-6 +/- 5.96e-22]
             >>> CC.rgamma(10+1j)
-            ([-1.83246026966323e-6 +/- 5.08e-21] + [-2.25314671311995e-6 +/- 5.78e-21]*I)
+            ([-1.832460269663227e-6 +/- 7.91e-22] + [-2.253146713119946e-6 +/- 8.32e-22]*I)
             >>> RRser.rgamma(RRser("1+x",error=2))
             1 + [0.577215664901533 +/- 3.58e-16]*x + O(x^2)
             >>> CCser.rgamma(CCser("1+I*x",error=2))
-            ([1.000000000000000 +/- 3.30e-16] + [+/- 3.63e-21]*I) + ([+/- 2.61e-20] + [0.57721566490153 +/- 4.16e-15]*I)*x + O(x^2)
+            1 + ([0.577215664901533 +/- 3.59e-16]*I)*x + O(x^2)
         """
         return ctx._unary_op(x, libgr.gr_rgamma, "lgamma($x)")
 
@@ -2909,11 +3078,11 @@ class gr_ctx:
             >>> RR.digamma(2)
             [0.4227843350984671 +/- 4.84e-17]
             >>> CC.digamma(2j)
-            ([0.714591515373977 +/- 6.06e-16] + [1.820807282642230 +/- 3.65e-16]*I)
+            ([0.714591515373977 +/- 6.02e-16] + [1.820807282642230 +/- 3.64e-16]*I)
             >>> RRser.digamma(RRser("1+x",error=2))
             [-0.5772156649015329 +/- 9.00e-17] + [1.644934066848226 +/- 4.71e-16]*x + O(x^2)
             >>> CCser.digamma(CCser("1+I*x",error=2))
-            ([-0.5772156649015329 +/- 5.63e-17] + [+/- 7.87e-20]*I) + ([+/- 1.44e-19] + [1.644934066848226 +/- 6.75e-16]*I)*x + O(x^2)
+            [-0.5772156649015329 +/- 4.15e-17] + ([1.644934066848226 +/- 6.32e-16]*I)*x + O(x^2)
         """
         return ctx._unary_op(x, libgr.gr_digamma, "digamma($x)")
 
@@ -2924,9 +3093,9 @@ class gr_ctx:
             >>> [ZZ.doublefac(n) for n in range(10)]
             [1, 1, 2, 3, 8, 15, 48, 105, 384, 945]
             >>> RR.doublefac(2.5)
-            [2.40706945611604 +/- 5.54e-15]
+            [2.40706945611604 +/- 4.94e-15]
             >>> CC.doublefac(1+1j)
-            ([0.250650779545753 +/- 7.56e-16] + [0.100474421235437 +/- 4.14e-16]*I)
+            ([0.250650779545753 +/- 5.61e-16] + [0.100474421235437 +/- 3.23e-16]*I)
         """
         return ctx._unary_op_with_fmpz_fmpq_overloads(x, libgr.gr_doublefac, op_ui=libgr.gr_doublefac_ui, rstr="doublefac($x)")
 
@@ -2937,13 +3106,13 @@ class gr_ctx:
             >>> [QQ.harmonic(n) for n in range(6)]
             [0, 1, 3/2, 11/6, 25/12, 137/60]
             >>> RR.harmonic(10**9)
-            [21.30048150234794 +/- 8.48e-15]
+            [21.30048150234794 +/- 8.45e-15]
             >>> ZZp64.harmonic(1000)
             6514760847963681162
             >>> RR.harmonic(10.5)
-            [2.97545479443731 +/- 5.16e-15]
+            [2.97545479443731 +/- 5.15e-15]
             >>> RR.harmonic(15092688622113788323693563264538101449859497)
-            [100.000000000000 +/- 4.35e-14]
+            [100.000000000000 +/- 4.34e-14]
         """
         return ctx._unary_op_with_fmpz_fmpq_overloads(x, libgr.gr_harmonic, op_ui=libgr.gr_harmonic_ui, rstr="harmonic($x)")
 
@@ -2965,7 +3134,7 @@ class gr_ctx:
             >>> RR.barnes_g(7)
             34560.00000000000
             >>> CC.barnes_g(1+2j)
-            ([0.54596949228965 +/- 7.69e-15] + [-3.98421873125106 +/- 8.76e-15]*I)
+            ([0.54596949228965 +/- 6.41e-15] + [-3.98421873125106 +/- 7.82e-15]*I)
         """
         return ctx._unary_op(x, libgr.gr_barnes_g, "barnes_g($x)")
 
@@ -2974,9 +3143,9 @@ class gr_ctx:
         Logarithmic Barnes G-function.
 
             >>> RR.log_barnes_g(100)
-            [15258.0613921488 +/- 3.87e-11]
+            [15258.0613921488 +/- 3.59e-11]
             >>> CC.log_barnes_g(10+20j)
-            ([-452.057343313397 +/- 6.85e-13] + [121.014356688943 +/- 2.52e-13]*I)
+            ([-452.057343313397 +/- 6.82e-13] + [121.014356688943 +/- 2.50e-13]*I)
         """
         return ctx._unary_op(x, libgr.gr_log_barnes_g, "log_barnes_g($x)")
 
@@ -2987,7 +3156,7 @@ class gr_ctx:
             >>> RR.zeta(2)
             [1.644934066848226 +/- 4.57e-16]
             >>> CC.zeta(1+1j)
-            ([0.5821580597520036 +/- 5.17e-17] + [-0.9268485643308071 +/- 2.75e-17]*I)
+            ([0.5821580597520036 +/- 5.06e-17] + [-0.9268485643308071 +/- 2.65e-17]*I)
         """
         return ctx._unary_op(s, libgr.gr_zeta, "zeta($s)")
 
@@ -3013,9 +3182,9 @@ class gr_ctx:
             >>> RR.hurwitz_zeta(2, 2)
             [0.6449340668482264 +/- 3.72e-17]
             >>> CC.hurwitz_zeta(1j, 1)
-            ([0.0033002236853241 +/- 2.42e-17] + [-0.4181554491413217 +/- 4.51e-17]*I)
+            ([0.0033002236853241 +/- 1.23e-17] + [-0.4181554491413217 +/- 3.38e-17]*I)
             >>> CCser.hurwitz_zeta(CCser("0.5+x", error=2), CCser("0.5"))
-            [-0.6048986434216304 +/- 3.21e-17] + [-3.056337630862498 +/- 5.73e-16]*x + O(x^2)
+            [-0.6048986434216304 +/- 3.15e-17] + [-3.056337630862498 +/- 5.71e-16]*x + O(x^2)
             >>> CCser.hurwitz_zeta(CCser("0.5+x", error=2), CCser("0.5+x"))
             Traceback (most recent call last):
               ...
@@ -3047,9 +3216,9 @@ class gr_ctx:
         Polylogarithm.
 
             >>> CC.polylog(2, -1)
-            [-0.822467033424113 +/- 3.22e-16]
+            [-0.822467033424113 +/- 3.21e-16]
             >>> CCser.polylog(CCser("0.5+x", error=2), CCser("0.5"))
-            [0.80612672304285 +/- 5.56e-15] + ([-0.2905212160378 +/- 4.15e-14] + [+/- 3.02e-14]*I)*x + O(x^2)
+            [0.80612672304285 +/- 4.67e-15] + ([-0.2905212160378 +/- 2.94e-14] + [+/- 1.97e-14]*I)*x + O(x^2)
             >>> CCser.polylog(CCser("0.5+x", error=2), CCser("0.5+x"))
             Traceback (most recent call last):
               ...
@@ -3063,14 +3232,14 @@ class gr_ctx:
         Polygamma function.
 
             >>> CC.polygamma(2, 3)
-            [-0.1541138063191886 +/- 7.16e-17]
+            [-0.1541138063191886 +/- 7.26e-17]
         """
         return ctx._binary_op(s, z, libgr.gr_polygamma, "polygamma($s, $z)")
 
     def lerch_phi(ctx, z, s, a):
         """
             >>> CC.lerch_phi(2, 3, 4)
-            ([-0.00213902437921 +/- 1.70e-15] + [-0.04716836434127 +/- 5.28e-15]*I)
+            ([-0.00213902437921 +/- 1.62e-15] + [-0.047168364341265 +/- 9.83e-16]*I)
         """
         return ctx._ternary_op(z, s, a, libgr.gr_lerch_phi, "lerch_phi($z, $s, $a)")
 
@@ -3102,8 +3271,8 @@ class gr_ctx:
         Riemann xi function.
 
             >>> s = 2+3j; CC.riemann_xi(s); CC.riemann_xi(1-s)
-            ([0.41627125989962 +/- 4.65e-15] + [0.08882330496564 +/- 1.43e-15]*I)
-            ([0.41627125989962 +/- 4.65e-15] + [0.08882330496564 +/- 1.43e-15]*I)
+            ([0.41627125989962 +/- 4.45e-15] + [0.08882330496564 +/- 1.35e-15]*I)
+            ([0.41627125989962 +/- 4.45e-15] + [0.08882330496564 +/- 1.35e-15]*I)
         """
         return ctx._unary_op(x, libgr.gr_riemann_xi, "riemann_xi($x)")
 
@@ -3112,7 +3281,7 @@ class gr_ctx:
             >>> RR.lambertw(1)
             [0.567143290409784 +/- 2.72e-16]
             >>> RR.lambertw(-0.25)
-            [-0.3574029561813889 +/- 5.91e-17]
+            [-0.3574029561813889 +/- 5.88e-17]
             >>> RR.lambertw(-0.25, -1)
             [-2.153292364110349 +/- 8.59e-16]
             >>> CC.lambertw(-1)
@@ -3495,11 +3664,11 @@ class gr_ctx:
             >>> RR.dirichlet_l(2, DirichletGroup(4)(3))
             [0.915965594177219 +/- 1.23e-16]
             >>> CC.dirichlet_l(2+3j, DirichletGroup(7)(3))
-            ([1.273313649440491 +/- 9.69e-16] + [-0.074323294425594 +/- 6.96e-16]*I)
+            ([1.273313649440491 +/- 8.76e-16] + [-0.074323294425594 +/- 6.88e-16]*I)
             >>> CC.dirichlet_l(2, DirichletGroup(4)(3))
             [0.915965594177219 +/- 1.23e-16]
             >>> CCser.dirichlet_l(CCser("2+x", error=2), DirichletGroup(4)(3))
-            [0.915965594177219 +/- 5.98e-16] + [0.08158073611659 +/- 4.36e-15]*x + O(x^2)
+            [0.915965594177219 +/- 4.20e-16] + [0.08158073611659 +/- 3.94e-15]*x + O(x^2)
             >>> QQser.dirichlet_l(2)
             Traceback (most recent call last):
               File "<stdin>", line 1, in <module>
@@ -3525,13 +3694,13 @@ class gr_ctx:
         Hardy theta function.
 
             >>> CC.hardy_theta(10)
-            [-3.06707439628989 +/- 6.66e-15]
+            [-3.06707439628990 +/- 6.55e-15]
             >>> RR.hardy_theta(2)
-            [-2.525910918816132 +/- 9.34e-16]
+            [-2.525910918816133 +/- 9.22e-16]
             >>> CC.hardy_theta(10, DirichletGroup(4)(3))
-            [4.64979557270698 +/- 4.41e-15]
+            [4.64979557270698 +/- 4.29e-15]
             >>> CCser.hardy_theta(CCser("10+x", error=2), DirichletGroup(4)(3))
-            [4.64979557270698 +/- 4.41e-15] + [0.925292493992482 +/- 5.80e-16]*x + O(x^2)
+            [4.64979557270698 +/- 4.29e-15] + [0.925292493992482 +/- 5.71e-16]*x + O(x^2)
         """
         s = ctx._as_elem(s)
         res = ctx._elem_type(context=ctx)
@@ -3552,15 +3721,15 @@ class gr_ctx:
         Hardy Z-function.
 
             >>> CC.hardy_z(2)
-            [-0.539633125646145 +/- 8.59e-16]
+            [-0.539633125646145 +/- 5.79e-16]
             >>> RR.hardy_z(2)
-            [-0.539633125646145 +/- 8.59e-16]
+            [-0.539633125646145 +/- 5.79e-16]
             >>> CC.hardy_z(2, DirichletGroup(4)(3))
-            [1.15107760668266 +/- 5.01e-15]
+            [1.15107760668266 +/- 4.33e-15]
             >>> CCser.hardy_z(CCser("2+x", error=2), DirichletGroup(4)(3))
-            [1.15107760668266 +/- 5.01e-15] + [0.36975256259156 +/- 6.01e-15]*x + O(x^2)
+            [1.15107760668266 +/- 4.32e-15] + [0.36975256259156 +/- 4.94e-15]*x + O(x^2)
             >>> CCser.hardy_z(CCser(2), DirichletGroup(4)(3))
-            [1.15107760668266 +/- 5.01e-15]
+            [1.15107760668266 +/- 4.33e-15]
 
         """
         s = ctx._as_elem(s)
@@ -3620,7 +3789,7 @@ class gr_ctx:
         j-invariant j(tau).
 
             >>> CC.modular_j(1j)
-            [1728.0000000000 +/- 5.10e-11]
+            [1728.0000000000 +/- 4.91e-11]
         """
         return ctx._unary_op(tau, libgr.gr_modular_j, "modular_j($tau)")
 
@@ -3629,7 +3798,7 @@ class gr_ctx:
         Modular lambda function lambda(tau).
 
             >>> CC.modular_lambda(1j)
-            [0.50000000000000 +/- 2.16e-15]
+            [0.50000000000000 +/- 2.05e-15]
         """
         return ctx._unary_op(tau, libgr.gr_modular_lambda, "modular_lambda($tau)")
 
@@ -3638,7 +3807,7 @@ class gr_ctx:
         Modular discriminant delta(tau).
 
             >>> CC.modular_delta(1j)
-            [0.0017853698506421 +/- 6.01e-17]
+            [0.0017853698506421 +/- 6.02e-17]
         """
         return ctx._unary_op(tau, libgr.gr_modular_delta, "modular_delta($tau)")
 
@@ -3647,7 +3816,7 @@ class gr_ctx:
         Dedekind eta function eta(tau).
 
             >>> CC.dedekind_eta(1j)
-            [0.768225422326057 +/- 9.03e-16]
+            [0.768225422326057 +/- 7.33e-16]
         """
         return ctx._unary_op(tau, libgr.gr_dedekind_eta, "dedekind_eta($tau)")
 
@@ -3660,8 +3829,8 @@ class gr_ctx:
             >>> RR.dedekind_eta_q(0.5)
             [0.2887880950866024 +/- 6.99e-17]
             >>> CC.dedekind_eta_q(CC.exp(-2*CC.pi())) * CC.exp(-CC.pi()/12); CC.dedekind_eta(1j)
-            [0.768225422326057 +/- 8.61e-16]
-            [0.768225422326057 +/- 9.03e-16]
+            [0.768225422326057 +/- 6.93e-16]
+            [0.768225422326057 +/- 7.33e-16]
         """
         return ctx._unary_op(q, libgr.gr_dedekind_eta_q, "dedekind_eta_q($q)")
 
@@ -3692,9 +3861,9 @@ class gr_ctx:
         Eisenstein series G_n(tau).
 
             >>> CC.eisenstein_g(2, 1j)
-            [3.14159265358979 +/- 8.71e-15]
+            [3.14159265358979 +/- 8.22e-15]
             >>> CC.eisenstein_g(4, 1j); RR.gamma(0.25)**8 / (960 * RR.pi()**2)
-            [3.1512120021539 +/- 3.41e-14]
+            [3.1512120021539 +/- 3.30e-14]
             [3.15121200215390 +/- 7.72e-15]
 
         """
@@ -3705,9 +3874,9 @@ class gr_ctx:
         Eisenstein series E_n(tau).
 
             >>> CC.eisenstein_e(2, 1j)
-            [0.95492965855137 +/- 3.85e-15]
+            [0.95492965855137 +/- 3.71e-15]
             >>> CC.eisenstein_e(4, 1j); 3*RR.gamma(0.25)**8/(64*RR.pi()**6)
-            [1.4557628922687 +/- 1.32e-14]
+            [1.4557628922687 +/- 1.31e-14]
             [1.45576289226871 +/- 3.76e-15]
 
         """
@@ -3719,7 +3888,7 @@ class gr_ctx:
         Note that G_2(tau) is omitted.
 
             >>> CC.eisenstein_g_vec(1j, 3)
-            [[3.1512120021539 +/- 3.41e-14], [+/- 4.40e-14], [4.2557730353652 +/- 9.85e-14]]
+            [[3.1512120021539 +/- 3.30e-14], [+/- 4.45e-14], [4.2557730353652 +/- 9.52e-14]]
         """
         return ctx._op_vec_arg_len(tau, n, libgr.gr_eisenstein_g_vec, "eisenstein_g_vec($tau, $n)")
 
@@ -3765,7 +3934,7 @@ class gr_ctx:
     def elliptic_pi_inc(ctx, n, phi, m, pi=0):
         """
             >>> CC.elliptic_pi_inc(0.25, 0.5, 0.75)
-            [0.527039554837693 +/- 6.29e-16]
+            [0.527039554837693 +/- 5.82e-16]
         """
         return ctx._ternary_op_with_flag(n, phi, m, pi, libgr.gr_elliptic_pi_inc, "elliptic_pi_inc($n, $phi, $m, $pi)")
 
@@ -3789,7 +3958,7 @@ class gr_ctx:
         Simultaneous computation of the four Jacobi theta functions.
 
             >>> CC.jacobi_theta(0.125, 1j)
-            ([0.347386687929454 +/- 3.21e-16], [0.843115469091413 +/- 8.18e-16], [1.061113709291166 +/- 5.74e-16], [0.938886290708834 +/- 3.52e-16])
+            ([0.347386687929454 +/- 1.92e-16], [0.843115469091413 +/- 7.03e-16], [1.061113709291166 +/- 5.37e-16], [0.938886290708834 +/- 3.15e-16])
         """
         return ctx._quaternary_binary_op(z, tau, libgr.gr_jacobi_theta, "jacobi_theta($z, $tau)")
 
@@ -3798,9 +3967,9 @@ class gr_ctx:
         Jacobi theta function.
 
             >>> CC.jacobi_theta_1(0.125, 1j)
-            [0.347386687929454 +/- 3.21e-16]
+            [0.347386687929454 +/- 1.92e-16]
             >>> CCser.jacobi_theta_1(CCser("0.125+x", error=2), CCser("I"))
-            ([0.347386687929454 +/- 3.21e-16] + [+/- 1.18e-16]*I) + ([2.64053630032731 +/- 2.35e-15] + [+/- 2.68e-16]*I)*x + O(x^2)
+            ([0.347386687929454 +/- 1.92e-16] + [+/- 5.44e-17]*I) + ([2.64053630032731 +/- 1.98e-15] + [+/- 1.02e-16]*I)*x + O(x^2)
 
         """
         return ctx._binary_op(z, tau, libgr.gr_jacobi_theta_1, "jacobi_theta_1($z, $tau)")
@@ -3810,9 +3979,9 @@ class gr_ctx:
         Jacobi theta function.
 
             >>> CC.jacobi_theta_2(0.125, 1j)
-            [0.843115469091413 +/- 8.18e-16]
+            [0.843115469091413 +/- 7.03e-16]
             >>> CCser.jacobi_theta_2(CCser("0.125+x", error=2), CCser("I"))
-            ([0.843115469091413 +/- 8.18e-16] + [+/- 7.86e-17]*I) + ([-1.11111761491452 +/- 5.95e-15] + [+/- 4.05e-16]*I)*x + O(x^2)
+            ([0.843115469091413 +/- 7.03e-16] + [+/- 2.77e-17]*I) + ([-1.11111761491452 +/- 5.71e-15] + [+/- 1.98e-16]*I)*x + O(x^2)
         """
         return ctx._binary_op(z, tau, libgr.gr_jacobi_theta_2, "jacobi_theta_2($z, $tau)")
 
@@ -3821,9 +3990,9 @@ class gr_ctx:
         Jacobi theta function.
 
             >>> CC.jacobi_theta_3(0.125, 1j)
-            [1.061113709291166 +/- 5.74e-16]
+            [1.061113709291166 +/- 5.37e-16]
             >>> CCser.jacobi_theta_3(CCser("0.125+x", error=2), CCser("I"))
-            ([1.061113709291166 +/- 5.74e-16] + [+/- 3.09e-17]*I) + ([-0.38407640677719 +/- 2.70e-15] + [+/- 2.18e-16]*I)*x + O(x^2)
+            ([1.061113709291166 +/- 5.37e-16] + [+/- 1.78e-17]*I) + ([-0.384076406777192 +/- 7.66e-16] + [+/- 1.28e-16]*I)*x + O(x^2)
         """
         return ctx._binary_op(z, tau, libgr.gr_jacobi_theta_3, "jacobi_theta_3($z, $tau)")
 
@@ -3832,9 +4001,9 @@ class gr_ctx:
         Jacobi theta function.
 
             >>> CC.jacobi_theta_4(0.125, 1j)
-            [0.938886290708834 +/- 3.52e-16]
+            [0.938886290708834 +/- 3.15e-16]
             >>> CCser.jacobi_theta_4(CCser("0.125+x", error=2), CCser("I"))
-            ([0.938886290708834 +/- 3.52e-16] + [+/- 3.09e-17]*I) + ([0.38390111383116 +/- 3.67e-15] + [+/- 2.18e-16]*I)*x + O(x^2)
+            ([0.938886290708834 +/- 3.15e-16] + [+/- 1.78e-17]*I) + ([0.383901113831163 +/- 8.48e-16] + [+/- 1.28e-16]*I)*x + O(x^2)
         """
         return ctx._binary_op(z, tau, libgr.gr_jacobi_theta_4, "jacobi_theta_4($z, $tau)")
 
@@ -3842,8 +4011,8 @@ class gr_ctx:
         """
             >>> g2, g3 = CC.elliptic_invariants(1j)
             >>> CC.weierstrass_p_prime(0.25, 1j)**2; 4*CC.weierstrass_p(0.25, 1j)**3 - g2*CC.weierstrass_p(0.25, 1j) - g3
-            [15152.862386715 +/- 7.03e-10]
-            [15152.862386715 +/- 9.62e-10]
+            [15152.862386715 +/- 6.83e-10]
+            [15152.862386715 +/- 8.96e-10]
         """
         return ctx._unary_unary_op(tau, libgr.gr_elliptic_invariants, "elliptic_invariants($tau)")
 
@@ -3852,20 +4021,20 @@ class gr_ctx:
             >>> e1, e2, e3 = CC.elliptic_roots(1j)
             >>> g2, g3 = CC.elliptic_invariants(1j)
             >>> 4*e1**3 - g2*e1 - g3
-            [+/- 3.12e-11]
+            [+/- 3.00e-11]
             >>> 4*e2**3 - g2*e2 - g3
-            [+/- 8.29e-12]
+            [+/- 8.20e-12]
             >>> 4*e3**3 - g2*e3 - g3
-            [+/- 3.14e-11]
+            [+/- 2.95e-11]
         """
         return ctx._ternary_unary_op(tau, libgr.gr_elliptic_roots, "elliptic_roots($tau)")
 
     def weierstrass_p(ctx, z, tau):
         """
             >>> CC.weierstrass_p(CC("0.5"), CC("I"))
-            [6.875185818020 +/- 4.48e-13]
+            [6.875185818020 +/- 4.42e-13]
             >>> CCser.weierstrass_p(CCser("0.5+x", error=3), CCser("I"))
-            [6.875185818020 +/- 4.53e-13] + [+/- 2.91e-19]*x + [94.53636006462 +/- 4.09e-12]*x^2 + O(x^3)
+            [6.875185818020 +/- 4.47e-13] + [+/- 2.91e-19]*x + [94.53636006462 +/- 4.03e-12]*x^2 + O(x^3)
 
         """
         return ctx._binary_op(z, tau, libgr.gr_weierstrass_p, "weierstrass_p($z, $tau)")
@@ -3878,7 +4047,7 @@ class gr_ctx:
         Inverse Weierstrass elliptic function.
 
             >>> CC.weierstrass_p(CC.weierstrass_p_inv(0.5, 1j), 1j)
-            ([0.50000000000 +/- 4.61e-12] + [+/- 6.98e-12]*I)
+            ([0.50000000000 +/- 4.32e-12] + [+/- 8.32e-12]*I)
         """
         return ctx._binary_op(z, tau, libgr.gr_weierstrass_p_inv, "weierstrass_p_inv($z, $tau)")
 
@@ -4207,6 +4376,89 @@ class gr_elem:
             if status & GR_UNABLE: raise Undecidable(f"unable to compare x = {self} and y = {other} in {self.parent()}")
             if status & GR_DOMAIN: raise ValueError(f"ordering not defined for x = {self} and y = {other} in {self.parent()}")
         return c[0]
+
+    def _cmp_fun(self, other, op, rstr):
+        self, other = gr_elem._binary_coercion(self, other)
+        c = (ctypes.c_int * 1)()
+        status = op(c, self._ref, other._ref, self._ctx)
+        if status:
+            if status & GR_UNABLE: raise Undecidable(f"unable to compare {rstr} for x = {self} and y = {other} in {self.parent()}")
+            if status & GR_DOMAIN: raise ValueError(f"{rstr} not defined for x = {self} and y = {other} in {self.parent()}")
+        return c[0]
+
+    def _sgn_fun(self, op, rstr):
+        c = (ctypes.c_int * 1)()
+        status = op(c, self._ref, self._ctx)
+        if status:
+            if status & GR_UNABLE: raise Undecidable(f"unable to decide {rstr} for x = {self} in {self.parent()}")
+            if status & GR_DOMAIN: raise ValueError(f"{rstr} not defined for x = {self} in {self.parent()}")
+        return c[0]
+
+    def cmpabs(self, other):
+        """
+        Compare the absolute values: -1, 0 or 1.
+
+            >>> QQbar(2).sqrt().cmpabs(QQbar(-3).sqrt())
+            -1
+            >>> C = ComplexField_tca(); (C.i() + 1).cmpabs(C(2).sqrt()), C.pi().cmpabs(-C.i() * 3)
+            (0, 1)
+        """
+        return gr_elem._cmp_fun(self, other, libgr.gr_cmpabs, "|x|, |y|")
+
+    def cmp_re(self, other):
+        """
+        Compare the real parts (``cmp_im``: the imaginary parts;
+        ``cmpabs_re``, ``cmpabs_im``: their absolute values): -1, 0 or 1.
+
+            >>> x = QQbar(2).sqrt() + QQbar(-3).sqrt(); y = QQbar(-1).sqrt() - 2
+            >>> x.cmp_re(y), x.cmp_im(y), x.cmpabs_re(y), x.cmpabs_im(y)
+            (1, 1, -1, 1)
+            >>> C = ComplexField_tca(); x = C.pi() + C.i() * C(1).exp(); y = C(1).exp() - C.i() * C.pi()
+            >>> x.cmp_re(y), x.cmp_im(y), x.cmpabs_re(y), x.cmpabs_im(y)
+            (1, 1, 1, -1)
+            >>> x.cmp_re(x.conj()), x.cmp_im(x.conj()), x.cmpabs_im(x.conj())
+            (0, 1, 0)
+            >>> I = ZZi.i(); (3 - 4*I).cmp_re(2 + 5*I), (3 - 4*I).cmp_im(2 + 5*I), (3 - 4*I).cmpabs_im(2 + 4*I)
+            (1, -1, 0)
+        """
+        return gr_elem._cmp_fun(self, other, libgr.gr_cmp_re, "Re(x), Re(y)")
+
+    def cmp_im(self, other):
+        return gr_elem._cmp_fun(self, other, libgr.gr_cmp_im, "Im(x), Im(y)")
+
+    def cmpabs_re(self, other):
+        return gr_elem._cmp_fun(self, other, libgr.gr_cmpabs_re, "|Re(x)|, |Re(y)|")
+
+    def cmpabs_im(self, other):
+        return gr_elem._cmp_fun(self, other, libgr.gr_cmpabs_im, "|Im(x)|, |Im(y)|")
+
+    def sgn_re(self):
+        """
+        The sign of the real part (``sgn_im``: of the imaginary part) as
+        an integer -1, 0 or 1.
+
+            >>> x = QQbar(-3).sqrt() - 1; x.sgn_re(), x.sgn_im()
+            (-1, 1)
+            >>> C = ComplexField_tca(); x = (C.i() * C(2).sqrt()).exp(); x.sgn_re(), x.sgn_im(), (x + 1 / x).sgn_im()
+            (1, 1, 0)
+            >>> (CC(2) - 3 * CC.i()).sgn_re(), (CC(2) - 3 * CC.i()).sgn_im()
+            (1, -1)
+        """
+        return gr_elem._sgn_fun(self, libgr.gr_sgn_re, "the sign of Re(x)")
+
+    def sgn_im(self):
+        return gr_elem._sgn_fun(self, libgr.gr_sgn_im, "the sign of Im(x)")
+
+    def is_real(self):
+        """
+        Whether the element is a real number.
+
+            >>> QQbar(2).sqrt().is_real(), QQbar(-2).sqrt().is_real(), ZZi(3).is_real(), QQ(2).is_real()
+            (True, False, True, True)
+            >>> C = ComplexField_tca(); x = (C.i() * C(2).sqrt()).exp(); x.is_real(), (x + 1 / x).is_real()
+            (False, True)
+        """
+        return self._unary_predicate(self, libgr.gr_is_real, "is_real")
 
     def __lt__(self, other):
         return gr_elem._cmp(self, other) < 0
@@ -4617,7 +4869,7 @@ class gr_elem:
             >>> QQbar.i().conj()
             Root a = -1.00000*I of a^2+1
             >>> CC(-2).log().conj()
-            ([0.693147180559945 +/- 4.12e-16] + [-3.141592653589793 +/- 3.39e-16]*I)
+            ([0.6931471805599453 +/- 6.93e-17] + [-3.141592653589793 +/- 3.39e-16]*I)
             >>> QQ(3).conj()
             3
         """
@@ -4706,7 +4958,7 @@ class gr_elem:
         Exponential function.
 
             >>> RR(1).exp()
-            [2.718281828459045 +/- 5.41e-16]
+            [2.718281828459045 +/- 3.13e-16]
             >>> RR_ca(1).exp()
             2.71828 {a where a = 2.71828 [Exp(1)]}
             >>> QQ(0).exp()
@@ -4726,9 +4978,9 @@ class gr_elem:
         Exponential function minus 1.
 
             >>> RR("1e-10").expm1()
-            [1.000000000050000e-10 +/- 1.69e-26]
+            [1.000000000050000e-10 +/- 1.04e-26]
             >>> CC(RR("1e-10")).expm1()
-            [1.000000000050000e-10 +/- 1.69e-26]
+            [1.000000000050000e-10 +/- 1.04e-26]
             >>> RF("1e-10").expm1()
             1.000000000050000e-10
             >>> CF(RF("1e-10")).expm1()
@@ -4742,7 +4994,7 @@ class gr_elem:
             >>> PowerSeriesModRing(RR, 4).gen().expm1()
             x + 0.5000000000000000*x^2 + [0.1666666666666667 +/- 7.04e-17]*x^3 (mod x^4)
             >>> (PowerSeriesModRing(RR, 2).gen() + 1).expm1()
-            [1.718281828459045 +/- 5.41e-16] + [2.718281828459045 +/- 5.41e-16]*x (mod x^2)
+            [1.718281828459045 +/- 3.13e-16] + [2.718281828459045 +/- 3.13e-16]*x (mod x^2)
 
         """
         return self._unary_op(self, libgr.gr_expm1, "expm1($x)")
@@ -4803,7 +5055,7 @@ class gr_elem:
             >>> RF(-0.5).log1p()
             -0.6931471805599453
             >>> RR(1).log1p()
-            [0.693147180559945 +/- 4.12e-16]
+            [0.6931471805599453 +/- 6.93e-17]
         """
         return self._unary_op(self, libgr.gr_log1p, "log1p($x)")
 
@@ -5502,6 +5754,783 @@ class ComplexExtended_ca(gr_ctx_ca):
         self._elem_type = ca
         self._set_options(kwargs)
 
+GR_TOWER_MERGE_EXPRESS = 1
+TCA_REAL = 2
+TCA_ALGEBRAIC = 4
+
+GR_TOWER_PRINT_NUMERIC = 1
+GR_TOWER_PRINT_SYMBOLIC = 2
+GR_TOWER_PRINT_DEFS = 4
+GR_TOWER_PRINT_REDUCED = 8
+GR_TOWER_GENS_SPLIT_IMAGINARY = 1
+GR_TOWER_GENS_COMPOSITE_ROOTS = 2
+GR_TOWER_GENS_COMPOSITE_RADICALS = 4
+
+# tuning options of tca fields (GR_TOWER_OPT_*, in order), from the library
+def _gr_tower_option_names():
+    names = []
+    k = 0
+    while True:
+        name = libgr.gr_tower_option_name(k)
+        if name is None:
+            return names
+        names.append(name.decode('ascii'))
+        k += 1
+GR_TOWER_OPTION_NAMES = _gr_tower_option_names()
+GR_TOWER_TRIG_EXPONENTIAL = 0
+GR_TOWER_TRIG_TANGENT = 1
+GR_TOWER_TRIG_EXPONENTIAL_REAL = 2
+
+class gr_ctx_tca(gr_ctx):
+    r"""
+    Base class of the tca fields (``gr_ctx_init_tca``):
+    elements live in towers of algebraic and transcendental extensions
+    of QQ which grow as needed, with complete zero tests (Richardson's
+    algorithm, assuming Schanuel's conjecture for termination).
+
+    Every extension element created during the lifetime of the context
+    gets a unique symbol (``a1``, ``a2``, ... for algebraic definitions,
+    ``t1``, ``t2``, ... for exponentials and logarithms, and ``pi``,
+    ``i``), listed by :meth:`gens`:
+
+        >>> C = ComplexField_tca()
+        >>> [C(2).sqrt(), C(3).sqrt(), C(1).exp().exp(), C(2).log().log()]
+        [a1 {a1 = sqrt(2)}, a2 {a2 = sqrt(3)}, t2 {t1 = exp(1); t2 = exp(t1)}, t4 {t3 = log(2); t4 = log(t3)}]
+        >>> C.gens()
+        [a1 {a1 = sqrt(2)}, a2 {a2 = sqrt(3)}, t1 {t1 = exp(1)}, t2 {t1 = exp(1); t2 = exp(t1)}, t3 {t3 = log(2)}, t4 {t3 = log(2); t4 = log(t3)}]
+
+    The printing of elements is controlled by :meth:`set_print`: a
+    numerical value, the expression in the generators, and the
+    definitions of the generators involved, in any combination:
+
+        >>> x = 2 + C(2).exp() + 3*C(2).exp().exp()
+        >>> x
+        3*t6+t5+2 {t5 = exp(2); t6 = exp(t5)}
+        >>> C.set_print(numeric=True, symbolic=True, defs=False); x
+        4863.92 {3*t6+t5+2}
+        >>> C.set_print(numeric=True, symbolic=False); x
+        4863.92
+        >>> C.set_print(numeric=True, symbolic=True, defs=True, digits=10); x
+        4863.923032 {3*t6+t5+2 where t5 = exp(2); t6 = exp(t5)}
+        >>> C.set_print(); x
+        3*t6+t5+2 {t5 = exp(2); t6 = exp(t5)}
+
+    The printed form (with the definitions) can be read back, in the
+    same context or in another one -- the definitions are evaluated in
+    order, and the names are local to the string -- which is also how
+    elements convert between tca contexts:
+
+        >>> D = ComplexField_tca()
+        >>> D("3*t2+t1+2 {t1 = exp(2); t2 = exp(t1)}") == 2 + D(2).exp() + 3*D(2).exp().exp()
+        True
+        >>> D(x)
+        3*t2+t1+2 {t1 = exp(2); t2 = exp(t1)}
+        >>> r = PolynomialRing(C)([-1, -1, 0, 0, 0, 1]).roots()[0][1]; r     # doctest: +ELLIPSIS
+        a... {a... = root(-1 - a... + a...^5, 0.181232 + 1.08395*i)}
+        >>> D(str(r)) == D(r), D(r) ** 5 - D(r) - 1
+        (True, 0)
+        >>> RealField_tca()(C(2).sqrt()), RealAlgebraicField_tca()(C(2).sqrt() + C(3).sqrt())
+        (a1 {a1 = sqrt(2)}, a1+a2 {a1 = sqrt(2); a2 = sqrt(3)})
+
+    Symbolic expressions (:meth:`gr_elem.fexpr`) and LaTeX are available
+    for elements:
+
+        >>> x.fexpr()
+        Where(Add(Mul(3, t_6), t_5, 2), Def(t_5, Exp(2)), Def(t_6, Exp(t_5)))
+        >>> C(2).sqrt().latex()
+        'a_{1}\\; \\text{ where } a_{1} = \\sqrt{2}'
+        >>> C.acos(C(1)/2), C.log((C(3).sqrt() + C.i())/2)
+        (pi/3, pi*i/6)
+
+    Special functions apply their functional equations and special
+    values before creating generators (for canonical arguments only),
+    and Lambert W values take part in the relation search:
+
+        >>> C = ComplexField_tca()
+        >>> (C(1)/3).gamma() * (C(2)/3).gamma() == 2*C.pi()/C(3).sqrt()
+        True
+        >>> C(2).sqrt().gamma()
+        t2*a2-t2 {a2 = sqrt(2); t2 = gamma(a2-1)}
+        >>> (C(1)/4).digamma()
+        (-pi-6*t4-2*t3)/2 {t3 = euler; t4 = log(2)}
+        >>> C.lambertw(3*C(3).exp()), C.polylog(2, C(1)/2)
+        (3, (-6*t4^2+pi^2)/12 {t4 = log(2)})
+        >>> C.lambertw(C(1)).exp() * C.lambertw(C(1))
+        1
+        >>> C.polygamma(1, C(3)/4), C.polylog(2, C.i())
+        (pi^2-8*t10 {t10 = catalan}, (-pi^2+48*t10*i)/48 {t10 = catalan})
+    """
+    _flags = GR_TOWER_MERGE_EXPRESS
+
+    def __init__(self, flags=None, parent=None, **options):
+        """
+        With *parent* (a tca field), the new field is a view of it: it
+        shares its towers and elements (conversions between the two are
+        free) and restricts it further to the real or algebraic
+        subfield. Keyword arguments set tuning options (``set_option``).
+        """
+        gr_ctx.__init__(self)
+        self._base = QQ
+        if flags is None:
+            flags = self._flags
+        if parent is None:
+            libgr.gr_ctx_init_tca(self._ref, QQ._ref, flags)
+        else:
+            libgr.gr_ctx_init_tca_view(self._ref, parent._ref, flags & (TCA_REAL | TCA_ALGEBRAIC))
+            self._parent = parent
+        self._elem_type = tca
+        assert libgr.gr_ctx_sizeof_elem(self._ref) <= ctypes.sizeof(tca_struct)
+        for name, value in options.items():
+            self.set_option(name, value)
+
+    def _view_class(self, flags):
+        return {0: ComplexField_tca, TCA_REAL: RealField_tca,
+                TCA_ALGEBRAIC: ComplexAlgebraicField_tca,
+                TCA_REAL | TCA_ALGEBRAIC: RealAlgebraicField_tca}[flags]
+
+    def real_field(self):
+        """
+        The real subfield of this field, as a view sharing its elements.
+
+            >>> C = ComplexField_tca(); R = C.real_field(); R
+            Real numbers (tca)
+            >>> x = C(2).sqrt() + C.pi()
+            >>> R(x)
+            pi+a1 {a1 = sqrt(2)}
+            >>> R(C.i())     # doctest: +IGNORE_EXCEPTION_DETAIL
+            Traceback (most recent call last):
+              ...
+            FlintDomainError
+        """
+        flags = libgr.tca_ctx_field_flags(self._ref) | TCA_REAL
+        return self._view_class(flags)(parent=self)
+
+    def algebraic_field(self):
+        """
+        The algebraic subfield of this field, as a view sharing its
+        elements.
+        """
+        flags = libgr.tca_ctx_field_flags(self._ref) | TCA_ALGEBRAIC
+        return self._view_class(flags)(parent=self)
+
+    def stats(self):
+        """
+        Prints statistics about the towers of the context (with the
+        environment variable ``GR_TOWER_STATS_VERBOSE``, the sizes of
+        their moduli).
+        """
+        libgr.tca_ctx_stats(self._ref)
+
+    def num_towers(self):
+        """
+        The number of towers of the context. Towers in which no element
+        lives any more are collected (except those holding canonical
+        definitions: pi, roots of unity, radicals of integers), so this
+        stays bounded in long sessions:
+
+            >>> C = ComplexField_tca()
+            >>> x = PolynomialRing(C).gen()
+            >>> for k in range(200):
+            ...     r = (x**3 - C(2).sqrt()*x - k).roots()
+            >>> C.num_towers() < 20
+            True
+        """
+        return libgr.tca_ctx_num_towers(self._ref)
+
+    def set_print(self, numeric=False, symbolic=True, defs=True, digits=6, reduced=False):
+        """
+        Sets the printing of elements: a numerical value with the
+        given number of digits, the symbolic expression in the
+        generators, and the definitions of the generators involved.
+        With reduced=True, an element computed before its tower was
+        simplified is printed in the current form of the tower (from a
+        reduced copy) rather than as stored.
+        Called without arguments, restores the default (expression with
+        definitions, as stored).
+        """
+        flags = 0
+        if numeric: flags |= GR_TOWER_PRINT_NUMERIC
+        if symbolic: flags |= GR_TOWER_PRINT_SYMBOLIC
+        if defs: flags |= GR_TOWER_PRINT_DEFS
+        if reduced: flags |= GR_TOWER_PRINT_REDUCED
+        libgr.tca_ctx_set_print(self._ref, flags, digits)
+
+    @property
+    def print_flags(self):
+        return libgr.tca_ctx_print_flags(self._ref)
+
+    def set_gens(self, split_imaginary=False, composite_roots=False, composite_radicals=False):
+        """
+        Sets how new generators are chosen. By default, the square
+        root of a negative rational number is a single generator
+        sqrt(-A) (except sqrt(-1) = i and sqrt(-3) = 2*exp(2*pi*i/3)+1).
+        With ``split_imaginary=True``, it is instead i*sqrt(A), whose
+        generators are shared with the real square roots:
+
+            >>> C = ComplexField_tca()
+            >>> C(-163).sqrt(), C(-12).sqrt()
+            (a1 {a1 = sqrt(-163)}, 4*a2+2 {a2 = exp(2*pi*i/3)})
+            >>> C.set_gens(split_imaginary=True)
+            >>> C(-163).sqrt()
+            a3*i {a3 = sqrt(163)}
+
+        By default, roots of unity of composite orders are products of
+        roots of unity of prime power orders, and square roots of
+        positive rationals are products of square roots of primes. With
+        ``composite_roots=True``, a root of unity is a power of one
+        generator exp(2*pi*i/N) for N the least common multiple of the
+        orders requested (Calcium's choice: faster arithmetic within one
+        cyclotomic field, slower when many orders occur; the same as
+        ``set_option("cyclotomic_degree_limit", 128)``), and with ``composite_radicals=True`` the square root of
+        A B^2 (A squarefree) is B sqrt(A):
+
+            >>> C = ComplexField_tca()
+            >>> C.set_gens(composite_roots=True, composite_radicals=True)
+            >>> C.i() * C("exp(2*pi*i/15)")
+            a1^15+a1^13-a1^7-a1^5+a1 {a1 = exp(2*pi*i/60)}
+            >>> C(24).sqrt()
+            2*a2 {a2 = sqrt(6)}
+
+        Elements created before the change are unaffected (and remain
+        compatible with those created after it).
+        """
+        flags = 0
+        if split_imaginary: flags |= GR_TOWER_GENS_SPLIT_IMAGINARY
+        if composite_roots: flags |= GR_TOWER_GENS_COMPOSITE_ROOTS
+        if composite_radicals: flags |= GR_TOWER_GENS_COMPOSITE_RADICALS
+        libgr.tca_ctx_set_gen_flags(self._ref, flags)
+
+    @property
+    def gen_flags(self):
+        return libgr.tca_ctx_gen_flags(self._ref)
+
+    @staticmethod
+    def _option_index(name):
+        if isinstance(name, int):
+            return name
+        try:
+            return GR_TOWER_OPTION_NAMES.index(name)
+        except ValueError:
+            raise ValueError("unknown option: %s" % name)
+
+    def set_option(self, name, value):
+        r"""
+        Sets a tuning option, shared with the views of this field (see
+        ``options`` for the names). It affects elements created
+        afterwards. For example, ``cyclotomic_degree_limit`` (default 0)
+        is the largest degree phi(N) of a root of unity exp(2*pi*i/N)
+        of composite order N used as one generator (the roots of unity
+        requested are its powers); beyond it, roots of unity of prime
+        power orders are used. ``trig_form`` selects the form of sin,
+        cos and tan of real arguments in the complex field:
+        GR_TOWER_TRIG_EXPONENTIAL (through exp) or GR_TOWER_TRIG_TANGENT
+        (through tangents, as in the real field);
+        GR_TOWER_TRIG_EXPONENTIAL_REAL (experimental) makes the real
+        field use the forms of the complex field. Elements of number
+        fields of one generator of degree up to ``dense_form_degree_limit``
+        (default 2^20) also have a dense form (a polynomial in the
+        generator, multiplied with FLINT's polynomial arithmetic), on which
+        arithmetic needs no lock; polynomials longer than 256 with fewer
+        than one nonzero coefficient in ``dense_form_sparsity`` (default 8)
+        stay sparse. With ``primitive_degree_limit`` (default 0), merged
+        number fields of several steps up to that degree become
+        QQ(theta) for a primitive element (worthwhile for small degrees
+        only):
+
+            >>> C = ComplexField_tca(cyclotomic_degree_limit=16)
+            >>> C.i() * C("exp(2*pi*i/15)")
+            a1^15+a1^13-a1^7-a1^5+a1 {a1 = exp(2*pi*i/60)}
+            >>> C.get_option("cyclotomic_degree_limit")
+            16
+            >>> C.set_option("trig_form", GR_TOWER_TRIG_TANGENT)
+            >>> C.cos(C.pi() / 5)
+            (-a2^2+7)/8 {a2 = tan(pi/5)}
+            >>> D = ComplexField_tca(primitive_degree_limit=4)
+            >>> D.sqrt(2) + D.sqrt(3)
+            a3 {a3 = root(1 - 10*a3^2 + a3^4, 3.14626)}
+        """
+        if libgr.tca_ctx_set_option(self._ref, self._option_index(name), value) != GR_SUCCESS:
+            raise ValueError("value %s out of range for option %s" % (value, name))
+
+    def get_option(self, name):
+        return libgr.tca_ctx_get_option(self._ref, self._option_index(name))
+
+    @property
+    def options(self):
+        r"""
+        The tuning options and their values:
+
+            >>> C = ComplexField_tca()
+            >>> C.options["cyclotomic_degree_limit"], C.options["prec_limit"]
+            (0, 256)
+        """
+        return {name: self.get_option(k) for k, name in enumerate(GR_TOWER_OPTION_NAMES)}
+
+
+class ComplexField_tca(gr_ctx_tca):
+    r"""
+    Field of exactly represented complex numbers (algebraic numbers,
+    exponentials and logarithms and what is built from them), with
+    specific embeddings in the complex numbers.
+
+        >>> C = ComplexField_tca()
+        >>> C
+        Complex numbers (tca)
+        >>> C.exp(C.pi() * C.i()) + 1
+        0
+        >>> C.sqrt(2) * C.sqrt(3) == C.sqrt(6)
+        True
+        >>> (C.log(3) - C.log(2)) - C.log(C(3)/2)
+        0
+        >>> C.sqrt(C(1)/2)
+        a1/2 {a1 = sqrt(2)}
+        >>> C.sqrt(C(1)/2) ** 2
+        1/2
+        >>> C(-1).sqrt(), C.i()
+        (i, i)
+    """
+    _flags = GR_TOWER_MERGE_EXPRESS
+
+class RealField_tca(gr_ctx_tca):
+    r"""
+    The real subfield of :class:`ComplexField_tca`: an operation whose
+    result is not real fails with a domain error.
+
+        >>> R = RealField_tca()
+        >>> R
+        Real numbers (tca)
+        >>> R(2).sqrt() + R(2).exp()
+        t1+a1 {a1 = sqrt(2); t1 = exp(2)}
+        >>> R(-2).sqrt()
+        Traceback (most recent call last):
+          ...
+        FlintDomainError: sqrt(x) is not an element of {Real numbers (tca)} for {x = -2}
+        >>> R.i()
+        Traceback (most recent call last):
+          ...
+        FlintDomainError: i is not an element of {Real numbers (tca)}
+        >>> R.log(-1)
+        Traceback (most recent call last):
+          ...
+        FlintDomainError: log(x) is not an element of {Real numbers (tca)} for {x = -1}
+        >>> R.asin(2)
+        Traceback (most recent call last):
+          ...
+        FlintDomainError: asin(x) is not an element of {Real numbers (tca)} for {x = 2}
+        >>> R.acos(R(1)/2)
+        pi/3
+        >>> R(QQbar(-1).sqrt())
+        Traceback (most recent call last):
+          ...
+        FlintDomainError: Root a = 1.00000*I of a^2+1 is not defined in Real numbers (tca)
+        >>> (R.pi().sqrt() - 1).sgn()
+        1
+
+    Values are computed through the complex numbers where that is the
+    natural way (the representation may then involve nonreal
+    generators, as for ``cos(1)`` below); values involving roots of unity
+    are rewritten in real terms, and read back only when they are real.
+    The real trigonometric constants at rational multiples of pi are
+    polynomials in one generator tan(pi/M) per level (the tangent normal
+    form; square roots when it is quadratic):
+
+        >>> R = ComplexField_tca().real_field()
+        >>> R.cos(R.pi() / 5), R.sin(R.pi() / 12)
+        ((-a1^2+7)/8 {a1 = tan(pi/5)}, (a2^2+8*a2+1)/8 {a2 = tan(pi/24)})
+        >>> R.tan(R.pi() / 12)
+        -a3+2 {a3 = sqrt(3)}
+        >>> PolynomialRing(R, "x")([1, 0, 0, 0, 1]).factor()
+        (1, [1 + (-a5 {a5 = sqrt(2)})*x + x^2, 1 + (a5 {a5 = sqrt(2)})*x + x^2], [1, 1])
+        >>> R("a1 {a1 = exp(2*pi*i/8)}")     # doctest: +IGNORE_EXCEPTION_DETAIL
+        Traceback (most recent call last):
+          ...
+        FlintDomainError
+        >>> R("a1^2+a1^6 {a1 = exp(2*pi*i/8)}")
+        0
+
+    The trigonometric functions of real arguments (other than rational
+    multiples of pi) are expressed through the real generators tan and
+    atan, whose relations Richardson's algorithm finds on their angles:
+
+        >>> R.cos(R(1)), R.atan(R(2))
+        ((-t1^2+1)/(t1^2+1) {t1 = tan(1/2)}, t2 {t2 = atan(2)})
+        >>> 4 * R.atan(R(1)/5) - R.atan(R(1)/239) == R.pi() / 4
+        True
+        >>> R.atan(R.tan(R(2))), R.tan(R.atan(R(2)))
+        (-pi+2, 2)
+        >>> R.sin(R(1) + R(2).sqrt()) == R.sin(1) * R.cos(R(2).sqrt()) + R.cos(1) * R.sin(R(2).sqrt())
+        True
+    """
+    _flags = GR_TOWER_MERGE_EXPRESS | TCA_REAL
+
+class ComplexAlgebraicField_tca(gr_ctx_tca):
+    r"""
+    The algebraic numbers, represented in towers: exponentials,
+    logarithms, trigonometric functions and pi are available only at
+    the arguments where their values are algebraic (which is decided by
+    the Lindemann-Weierstrass and Gelfond-Schneider theorems).
+
+        >>> A = ComplexAlgebraicField_tca()
+        >>> A
+        Complex algebraic numbers (tca)
+        >>> A(-2).sqrt(), A(2)**(QQ(1)/3)
+        (a1 {a1 = sqrt(-2)}, a2 {a2 = root(2, 3)})
+        >>> A.exp(0), A.log(1), A.cos(0), A(1) ** A(2).sqrt()
+        (1, 0, 1, 1)
+        >>> A.exp(1)
+        Traceback (most recent call last):
+          ...
+        FlintDomainError: exp(x) is not an element of {Complex algebraic numbers (tca)} for {x = 1}
+        >>> A.pi()
+        Traceback (most recent call last):
+          ...
+        FlintDomainError: pi is not an element of {Complex algebraic numbers (tca)}
+        >>> A(2).sqrt() ** A(2).sqrt()
+        Traceback (most recent call last):
+          ...
+        FlintDomainError: x ** y is not an element of {Complex algebraic numbers (tca)} for {x = a3 {a3 = sqrt(2)}}, {y = a3 {a3 = sqrt(2)}}
+        >>> A(QQbar(2).sqrt() + QQbar(3).sqrt()) == A(2).sqrt() + A(3).sqrt()
+        True
+    """
+    _flags = GR_TOWER_MERGE_EXPRESS | TCA_ALGEBRAIC
+
+class RealAlgebraicField_tca(gr_ctx_tca):
+    r"""
+    The real algebraic numbers, represented in towers.
+
+        >>> A = RealAlgebraicField_tca()
+        >>> A
+        Real algebraic numbers (tca)
+        >>> (1 + A(5).sqrt()) / 2
+        (a1+1)/2 {a1 = sqrt(5)}
+        >>> A(-2).sqrt()
+        Traceback (most recent call last):
+          ...
+        FlintDomainError: sqrt(x) is not an element of {Real algebraic numbers (tca)} for {x = -2}
+        >>> PolynomialRing(A)([-1, -1, 0, 0, 0, 1]).roots()
+        ([a2 {a2 = root(-1 - a2 + a2^5, 1.16730)}], [1])
+    """
+    _flags = GR_TOWER_MERGE_EXPRESS | TCA_REAL | TCA_ALGEBRAIC
+
+
+class gr_tower:
+    r"""
+    A fixed tower of fields `\mathbb{Q}(t_1, \ldots)(a_1)(a_2)\cdots`
+    (``gr_tower_t``), built step by step by adjoining square roots,
+    roots, algebraic numbers, exponentials, logarithms and pi, and the
+    field of its top level (:meth:`field`), a ``gr`` context with
+    complete zero tests (dynamic evaluation refines the tower when a
+    defining polynomial turns out to be reducible). Elements of the field
+    are polynomials in the last generator over the field below, printed
+    in nested form.
+
+        >>> T = gr_tower()
+        >>> a1 = T.adjoin_sqrt(2); a1
+        a1
+        >>> a2 = T.adjoin_sqrt(3); a2
+        a2
+        >>> K = T.field(); K
+        Tower field Rational field (fmpq)(a1, a2)
+        >>> a1, a2 = K.gens()
+        >>> (a1 + a2) ** 2
+        5 + (2*a1)*a2
+        >>> 1 / (a1 + a2)
+        -a1 + a2
+        >>> a3 = T.adjoin_sqrt(a1 + a2)
+        >>> a3 ** 4
+        (5 + (2*a1)*a2)
+        >>> a3 + a1      # elements of the earlier field convert to the new one
+        a1 + a3
+        >>> T
+        Tower of degree 8 over Rational field (fmpq)
+          a1 = 1.414213562  root_2(2)  =  root of  -2 + a1^2  (irreducible)
+          a2 = 1.732050808  root_2(3)  =  root of  -3 + a2^2  (irreducible)
+          a3 = 1.773771228  root_2(a2+a1)  =  root of  (-a1 - a2) + a3^2  (irreducible)
+
+    A step adjoined with a polynomial which is not irreducible is
+    refined when an operation exposes the factorization (the field
+    context always represents a field):
+
+        >>> T = gr_tower()
+        >>> a1 = T.adjoin_sqrt(2)
+        >>> K = T.field()
+        >>> a2 = T.adjoin_algebraic(PolynomialRing(K)([-2, 0, 1]), CC(1.4142))    # x^2 - 2 again, dynamic
+        >>> T.degree()
+        4
+        >>> a2 == a1     # the zero test exposes the factorization
+        True
+        >>> T.degree()   # and the tower was refined
+        2
+        >>> a2 - a1
+        0
+
+    Transcendental generators make the base a rational function field
+    (the tower is rebuilt: field objects and elements created before
+    become stale):
+
+        >>> T = gr_tower()
+        >>> pi = T.adjoin_pi(); pi
+        pi
+        >>> a1 = T.adjoin_sqrt(2)
+        >>> t2 = T.adjoin_exp(a1)
+        >>> t2.parent()
+        Tower field Fraction field of multivariate polynomials over Integer ring (fmpz) in 2 variables, lex order(a1)
+        >>> T
+        Tower of degree 2 over Fraction field of multivariate polynomials over Integer ring (fmpz) in 2 variables, lex order
+          pi = 3.141592654  pi  (transcendental)
+          a1 = 1.414213562  root_2(2)  =  root of  -2 + a1^2  (irreducible)
+          t2 = 4.113250379  exp(a1)  (independence not certified)
+        >>> a1.parent()(1)
+        Traceback (most recent call last):
+          ...
+        ValueError: this field object is stale: the tower was rebuilt (transcendental generator adjoined); use tower.field() again
+        >>> pi, a1, t2 = T.gens()
+        >>> (t2 - pi) * a1
+        (-pi+t2)*a1
+
+    Polynomials over the field of a tower factor into irreducibles
+    (Trager's method), and their roots in the field are the linear
+    factors:
+
+        >>> T = gr_tower()
+        >>> a1 = T.adjoin_sqrt(2); a2 = T.adjoin_sqrt(3)
+        >>> R = PolynomialRing(T.field(), "x"); x = R.gen()
+        >>> (x**4 + 1).factor()
+        (1, [1 + a1*x + x^2, 1 - a1*x + x^2], [1, 1])
+        >>> (x**4 - 10*x**2 + 1).roots()
+        ([-a1 + a2, -a1 - a2, a1 - a2, a1 + a2], [1, 1, 1, 1])
+        >>> (x**3 - 2).factor()
+        (1, [-2 + x^3], [1])
+
+    Over the tca fields, polynomials split into linear factors (and
+    quadratic factors for the pairs of nonreal roots over the real
+    fields):
+
+        >>> x = PolynomialRing(RR_tca, "x").gen()
+        >>> ((x**2 - 2) * (x**2 + 1)).factor()
+        (1, [(-a1 {a1 = sqrt(2)}) + x, (a1 {a1 = sqrt(2)}) + x, 1 + x^2], [1, 1, 1])
+
+    The tower of an element of a tca field can be inspected the same way:
+
+        >>> x = CC_tca(2).sqrt() + CC_tca(3).sqrt()
+        >>> x.tower()      # doctest: +ELLIPSIS
+        Tower of degree 4 over Rational field (fmpq)
+          a... = 1.414213562  root_2(2)  =  root of  -2 + a...^2  (irreducible)
+          a... = 1.732050808  root_2(3)  =  root of  -3 + a...^2  (irreducible)
+    """
+
+    def __init__(self, _ptr=None, _owned=True):
+        if _ptr is None:
+            self._ptr = libgr.gr_tower_heap_init(QQ._ref)
+            self._owned = True
+        else:
+            self._ptr = _ptr
+            self._owned = _owned
+        self._fields = []
+        # (the field contexts of the tower hold references to it: the
+        # tower is freed when the Python object and all of them are gone,
+        # whatever the order of finalization at interpreter shutdown)
+        self._refcount = 1
+
+    def _decrement_refcount(self):
+        self._refcount -= 1
+        if not self._refcount and getattr(self, "_owned", False):
+            libgr.gr_tower_heap_clear(self._ptr)
+
+    def __del__(self):
+        if hasattr(self, "_refcount"):
+            self._decrement_refcount()
+
+    def __repr__(self):
+        arr = ctypes.c_char_p()
+        libgr.gr_tower_get_str(ctypes.byref(arr), self._ptr)
+        try:
+            s = ctypes.cast(arr, ctypes.c_char_p).value.decode("ascii")
+        finally:
+            libflint.flint_free(arr)
+        return s.rstrip("\n")
+
+    def field(self):
+        """
+        The field of the top level of the tower, as a context object.
+        A field object remains valid when algebraic generators are
+        adjoined afterwards (its elements then lie in a subfield of the
+        new top field, and convert to it), but not when a transcendental
+        generator is adjoined, which rebuilds the tower over a new base
+        field: field objects created before are then stale, and their
+        elements unusable.
+        """
+        K = TowerField(self)
+        self._fields.append(weakref.ref(K))
+        return K
+
+    def _rebuilt(self):
+        for r in self._fields:
+            K = r()
+            if K is not None:
+                K._stale = True
+        self._fields = []
+
+    def degree(self):
+        return libgr.gr_tower_degree(self._ptr)
+
+    def length(self):
+        """
+        The number of algebraic generators.
+        """
+        return libgr.gr_tower_length_si(self._ptr)
+
+    def num_gens(self):
+        return libgr.gr_tower_num_gens_si(self._ptr)
+
+    def gen_names(self):
+        return [ctypes.cast(libgr.gr_tower_gen_name(self._ptr, d), ctypes.c_char_p).value.decode("ascii") for d in range(self.num_gens())]
+
+    def gen(self, d):
+        """
+        The generator with definition order *d* (0-based, in the order
+        of adjunction), as an element of the current top field.
+        """
+        K = self.field()
+        x = K(0)
+        status = libgr.gr_tower_gen_get(x._ref, self._ptr, d)
+        if status:
+            raise FlintUnableError("unable to get the generator")
+        return x
+
+    def gens(self):
+        """
+        All generators (algebraic and transcendental) in the order of
+        adjunction, as elements of the current top field.
+        """
+        return [self.gen(d) for d in range(self.num_gens())]
+
+    def _last_gen(self):
+        return self.gen(self.num_gens() - 1)
+
+    def _element(self, x):
+        return self.field()(x)
+
+    def _check(self, status, what):
+        if status:
+            if status & GR_DOMAIN: raise FlintDomainError(f"cannot adjoin {what}")
+            raise FlintUnableError(f"unable to adjoin {what}")
+
+    def adjoin_sqrt(self, x, name=None):
+        """
+        Adjoins the principal square root of *x* (an element of the top
+        field, or something convertible to it) and returns its name.
+        """
+        K = self.field()
+        x = K(x)
+        self._check(libgr.gr_tower_adjoin_root_ui(self._ptr, x._ref, 2, _name_arg(name)), "sqrt(%s)" % x)
+        return self._last_gen()
+
+    def adjoin_root(self, x, n, name=None):
+        """
+        Adjoins the principal *n*-th root of *x*.
+        """
+        K = self.field()
+        x = K(x)
+        self._check(libgr.gr_tower_adjoin_root_ui(self._ptr, x._ref, n, _name_arg(name)), "root(%s, %s)" % (x, n))
+        return self._last_gen()
+
+    def adjoin_qqbar(self, x, name=None):
+        """
+        Adjoins the algebraic number *x* (a ``qqbar``, or something
+        convertible to one) through its minimal polynomial over QQ.
+        """
+        x = QQbar(x)
+        self._check(libgr.gr_tower_adjoin_qqbar(self._ptr, x._ref, _name_arg(name)), "%s" % x)
+        return self._last_gen()
+
+    def adjoin_root_of_unity(self, n, name=None):
+        self._check(libgr.gr_tower_adjoin_root_of_unity(self._ptr, n, _name_arg(name)), "exp(2 pi i / %s)" % n)
+        return self._last_gen()
+
+    def adjoin_algebraic(self, poly, z, proven=False, name=None):
+        """
+        Adjoins the root of the polynomial *poly* (over the top field)
+        isolated by the complex enclosure *z* (an ``acb``, or something
+        convertible). The polynomial need not be known irreducible
+        (``proven=False``): the tower is refined later if it is not.
+        """
+        K = self.field()
+        poly = PolynomialRing(K)(poly)
+        z = CC(z)
+        status = GR_TOWER_STATUS_PROVEN if proven else GR_TOWER_STATUS_DYNAMIC
+        self._check(libgr.gr_tower_adjoin_algebraic(self._ptr, poly._ref, z._ref, status, _name_arg(name)), "root of %s near %s" % (poly, z))
+        return self._last_gen()
+
+    def adjoin_pi(self, name=None):
+        """
+        Adjoins pi as a transcendental generator (this rebuilds the
+        tower: see :meth:`field`).
+        """
+        self._check(libgr.gr_tower_adjoin_pi(self._ptr, _name_arg(name)), "pi")
+        self._rebuilt()
+        return self._last_gen()
+
+    def adjoin_exp(self, x, name=None):
+        """
+        Adjoins exp(*x*) as a transcendental generator (conjecturally
+        transcendental over the tower unless a relation is found; this
+        rebuilds the tower: see :meth:`field`).
+        """
+        K = self.field()
+        x = K(x)
+        status = libgr.gr_tower_adjoin_exp(self._ptr, x._ref, _name_arg(name))
+        self._rebuilt()
+        self._check(status, "exp(...)")
+        return self._last_gen()
+
+    def adjoin_log(self, x, name=None):
+        """
+        Adjoins log(*x*) as a transcendental generator (see :meth:`adjoin_exp`).
+        """
+        K = self.field()
+        x = K(x)
+        status = libgr.gr_tower_adjoin_log(self._ptr, x._ref, _name_arg(name))
+        self._rebuilt()
+        self._check(status, "log(...)")
+        return self._last_gen()
+
+GR_TOWER_STATUS_PROVEN = 0
+GR_TOWER_STATUS_DYNAMIC = 1
+
+def _name_arg(name):
+    if name is None:
+        return ctypes.c_char_p(None)
+    return ctypes.c_char_p(name.encode("ascii"))
+
+class TowerField(gr_ctx):
+    r"""
+    The field of the top level of a :class:`gr_tower`
+    (``gr_ctx_init_tower_field``). See :class:`gr_tower`.
+    """
+    def __init__(self, tower):
+        gr_ctx.__init__(self)
+        self._tower = tower
+        self._stale = False
+        libgr.gr_ctx_init_tower_field(self._ref, tower._ptr)
+        tower._refcount += 1
+        self._elem_type = gr_tower_field_elem
+        assert libgr.gr_ctx_sizeof_elem(self._ref) <= ctypes.sizeof(gr_tower_field_struct)
+
+    def _decrement_refcount(self):
+        self._refcount -= 1
+        if not self._refcount:
+            libgr.gr_ctx_clear(self._ref)
+            self._tower._decrement_refcount()
+
+    def __call__(self, *args, **kwargs):
+        if self._stale:
+            raise ValueError("this field object is stale: the tower was rebuilt (transcendental generator adjoined); use tower.field() again")
+        return gr_ctx.__call__(self, *args, **kwargs)
+
+    def tower(self):
+        return self._tower
+
 
 
 
@@ -6089,7 +7118,7 @@ class RealField_decball(gr_decimal_ctx):
         >>> R.pi()
         [3.141592654 +/- 4.104e-10]
         >>> R.pi().sin()
-        [-4.102067611e-10 +/- 4.106e-10]
+        [-4.102067612e-10 +/- 4.106e-10]
         >>> R(10) ** 20 + 1
         [100000000000000000000 +/- 1]
         >>> RealField_decball(21)(10) ** 20 + 1
@@ -6449,9 +7478,9 @@ class ComplexField_deccball(gr_decimal_ctx):
         >>> C.i().exp(), C(1).exp(), C(-1).log(), C("1 + I").gamma()
         (([0.5403023059 +/- 3.188e-11] + [0.8414709848 +/- 7.898e-12]*I), [2.718281828 +/- 4.592e-10], [3.141592654 +/- 4.104e-10]*I, ([0.4980156681 +/- 1.837e-11] + [-0.1549498283 +/- 1.812e-12]*I))
         >>> C.gamma(5), C.zeta(C("0.5 + 14.13472514*I"))
-        (24, ([2.163160215e-10 +/- 1.056e-17] + [-1.358779596e-9 +/- 1.226e-17]*I))
+        (24, ([2.163160215e-10 +/- 1.047e-17] + [-1.358779596e-9 +/- 1.211e-17]*I))
         >>> ComplexField_deccball(30).zeta(ComplexField_deccball(30)("0.5 + 14.134725141734693790*I"))
-        ([5.70192445022535683266896974805e-20 +/- 2.741e-37] + [-3.58163883768763925565723762546e-19 +/- 3.021e-37]*I)
+        ([5.70192445022535683266907568621e-20 +/- 2.714e-37] + [-3.58163883768763925565722151053e-19 +/- 2.988e-37]*I)
 
     The parts, midpoints and radii are available separately:
 
@@ -6537,8 +7566,13 @@ class PolynomialRing_gr_poly(gr_ctx):
         if var is not None:
             self._set_gen_name(var)
 
-    def __del__(self):
-        self._coefficient_ring._decrement_refcount()
+    def _decrement_refcount(self):
+        # (the base context is released when this context is cleared,
+        # after its last element, not when the Python object dies)
+        self._refcount -= 1
+        if not self._refcount:
+            libgr.gr_ctx_clear(self._ref)
+            self._coefficient_ring._decrement_refcount()
 
 
 class PowerSeriesRing_gr_series(gr_ctx):
@@ -6557,8 +7591,13 @@ class PowerSeriesRing_gr_series(gr_ctx):
         if var is not None:
             self._set_gen_name(var)
 
-    def __del__(self):
-        self._coefficient_ring._decrement_refcount()
+    def _decrement_refcount(self):
+        # (the base context is released when this context is cleared,
+        # after its last element, not when the Python object dies)
+        self._refcount -= 1
+        if not self._refcount:
+            libgr.gr_ctx_clear(self._ref)
+            self._coefficient_ring._decrement_refcount()
 
 class PowerSeriesModRing_gr_poly(gr_ctx):
     """
@@ -6570,7 +7609,7 @@ class PowerSeriesModRing_gr_poly(gr_ctx):
         >>> Rxy = PowerSeriesModRing(PowerSeriesModRing(RR, 2, "x"), 2, "y")
         >>> x, y = Rxy.gens(recursive=True)
         >>> (1+x+y).exp().log() - (1+x+y)
-        ([+/- 3.89e-16] + [+/- 3.32e-16]*x (mod x^2)) + ([+/- 3.32e-16] + [+/- 6.63e-16]*x (mod x^2))*y (mod y^2)
+        ([+/- 1.38e-16] + [+/- 1.64e-16]*x (mod x^2)) + ([+/- 1.64e-16] + [+/- 3.27e-16]*x (mod x^2))*y (mod y^2)
     """
 
     def __init__(self, coefficient_ring, mod, var=None):
@@ -6583,8 +7622,13 @@ class PowerSeriesModRing_gr_poly(gr_ctx):
         if var is not None:
             self._set_gen_name(var)
 
-    def __del__(self):
-        self._coefficient_ring._decrement_refcount()
+    def _decrement_refcount(self):
+        # (the base context is released when this context is cleared,
+        # after its last element, not when the Python object dies)
+        self._refcount -= 1
+        if not self._refcount:
+            libgr.gr_ctx_clear(self._ref)
+            self._coefficient_ring._decrement_refcount()
 
 
 
@@ -6737,6 +7781,32 @@ class ca(gr_elem):
     def _default_context():
         return CC_ca
 
+class tca(gr_elem):
+    _struct_type = tca_struct
+
+    @staticmethod
+    def _default_context():
+        return CC_tca
+
+    def tower(self):
+        """
+        The tower (a :class:`gr_tower`, owned by the context) in which
+        this element is represented. (The tower object keeps the element
+        alive: the context collects towers in which no element lives.)
+        """
+        level = c_slong()
+        ptr = libgr.tca_get_tower(ctypes.byref(level), self._ref, self._ctx)
+        t = gr_tower(_ptr=ptr, _owned=False)
+        t._keep = self
+        return t
+
+class gr_tower_field_elem(gr_elem):
+    _struct_type = gr_tower_field_struct
+
+    @staticmethod
+    def _default_context():
+        return None
+
 class arb(gr_elem):
     _struct_type = arb_struct
 
@@ -6771,7 +7841,6 @@ class acb(gr_elem):
 
             >>> for n in range(10):
             ...     print(CC(-2*n).secondary_zeta())
-            ... 
             0.8750000000000000
             -0.2812500000000000
             0.02343750000000000
@@ -7441,7 +8510,7 @@ class gr_poly(gr_elem):
             >>> QQx([1,1]).log_series(8)
             x + (-1/2)*x^2 + (1/3)*x^3 + (-1/4)*x^4 + (1/5)*x^5 + (-1/6)*x^6 + (1/7)*x^7
             >>> RRx([2,1]).log_series(3)
-            [0.693147180559945 +/- 4.12e-16] + 0.5000000000000000*x - 0.1250000000000000*x^2
+            [0.6931471805599453 +/- 6.93e-17] + 0.5000000000000000*x - 0.1250000000000000*x^2
             >>> RRx([0,0]).log_series(3)
             Traceback (most recent call last):
               ...
@@ -7461,9 +8530,9 @@ class gr_poly(gr_elem):
               ...
             FlintDomainError: f.exp_series(n) is not an element of {Ring of polynomials over Rational field (fmpq)} for {f = 1 + x}, {n = 2}
             >>> RRx([1,1]).exp_series(2)
-            [2.718281828459045 +/- 5.41e-16] + [2.718281828459045 +/- 5.41e-16]*x
+            [2.718281828459045 +/- 3.13e-16] + [2.718281828459045 +/- 3.13e-16]*x
             >>> RRx([2,3]).log_series(3).exp_series(3)
-            [2.000000000000000 +/- 6.97e-16] + [3.00000000000000 +/- 1.61e-15]*x + [+/- 1.49e-15]*x^2
+            [2.000000000000000 +/- 2.23e-16] + [3.000000000000000 +/- 3.34e-16]*x + [+/- 5.00e-16]*x^2
         """
         return self._series_op(n, libgr.gr_poly_exp_series, "$f.exp_series($n)")
 
@@ -7747,8 +8816,13 @@ class Mat(gr_ctx):
         self._elem_type = gr_mat
         self._element_ring._refcount += 1
 
-    def __del__(self):
-        self._element_ring._decrement_refcount()
+    def _decrement_refcount(self):
+        # (the base context is released when this context is cleared,
+        # after its last element, not when the Python object dies)
+        self._refcount -= 1
+        if not self._refcount:
+            libgr.gr_ctx_clear(self._ref)
+            self._element_ring._decrement_refcount()
 
 
 def MatrixRing(element_ring, n):
@@ -8663,8 +9737,13 @@ class Vec(gr_ctx):
         self._elem_type = gr_vec
         self._element_ring._refcount += 1
 
-    def __del__(self):
-        self._element_ring._decrement_refcount()
+    def _decrement_refcount(self):
+        # (the base context is released when this context is cleared,
+        # after its last element, not when the Python object dies)
+        self._refcount -= 1
+        if not self._refcount:
+            libgr.gr_ctx_clear(self._ref)
+            self._element_ring._decrement_refcount()
 
 
 
@@ -8842,20 +9921,6 @@ ZZx_fmpz_poly = PolynomialRing_fmpz_poly()
 QQx_fmpq_poly = PolynomialRing_fmpq_poly()
 
 
-class fmpz_poly(gr_poly):
-    _struct_type = fmpz_poly_struct
-
-    @staticmethod
-    def _default_context():
-        return ZZx_fmpz_poly
-
-    def __init__(self, val=None, context=None):
-        if isinstance(val, (list, tuple)):
-            gr_elem.__init__(self, ZZx_gr_poly(val), context)
-        else:
-            gr_elem.__init__(self, val, context)
-
-
 class fmpz_mpoly(gr_elem):
     _struct_type = fmpz_mpoly_struct
 
@@ -8917,8 +9982,13 @@ class PolynomialRing_gr_mpoly(gr_ctx):
             assert len(vars) == nvars
             self._set_gen_names(vars)
 
-    def __del__(self):
-        self._coefficient_ring._decrement_refcount()
+    def _decrement_refcount(self):
+        # (the base context is released when this context is cleared,
+        # after its last element, not when the Python object dies)
+        self._refcount -= 1
+        if not self._refcount:
+            libgr.gr_ctx_clear(self._ref)
+            self._coefficient_ring._decrement_refcount()
 
 
 
@@ -9036,8 +10106,13 @@ class Fraction_gr_fraction(gr_ctx):
         self._base_ring = base_ring
         self._elem_type = gr_fraction
 
-    def __del__(self):
-        self._base_ring._decrement_refcount()
+    def _decrement_refcount(self):
+        # (the base context is released when this context is cleared,
+        # after its last element, not when the Python object dies)
+        self._refcount -= 1
+        if not self._refcount:
+            libgr.gr_ctx_clear(self._ref)
+            self._base_ring._decrement_refcount()
 
 
 
@@ -9100,8 +10175,13 @@ class Complex_gr_complex(gr_ctx):
         self._real_ctx = real_ctx
         self._elem_type = gr_complex
 
-    def __del__(self):
-        self._real_ctx._decrement_refcount()
+    def _decrement_refcount(self):
+        # (the base context is released when this context is cleared,
+        # after its last element, not when the Python object dies)
+        self._refcount -= 1
+        if not self._refcount:
+            libgr.gr_ctx_clear(self._ref)
+            self._real_ctx._decrement_refcount()
 
 
 class padic_radix(gr_elem):
@@ -10292,6 +11372,10 @@ RR = RR_arb = RealField_arb()
 CC = CC_acb = ComplexField_acb()
 RR_ca = RealField_ca()
 CC_ca = ComplexField_ca()
+CC_tca = ComplexField_tca()
+RR_tca = CC_tca.real_field()
+QQbar_tca = ComplexAlgebraicField_tca()
+AA_tca = QQbar_tca.real_field()
 
 RF = RealFloat_arf()
 CF = ComplexFloat_acf()
@@ -10402,6 +11486,12 @@ def test_psl2z():
     assert raises(lambda: PSL2Z(M([[1, 2], [3, 4]])), ValueError)
 
 def test_polynomial():
+    p = ZZx([1, 2])
+    assert type(p) is fmpz_poly
+    product = p * fmpz_poly([0, 1])
+    assert type(product) is fmpz_poly
+    assert product == ZZx([0, 1, 2])
+
     poly_types = [ZZx_fmpz_poly, ZZx_gr_poly, QQx_fmpq_poly, QQx_gr_poly]
     for A in poly_types:
         for B in poly_types + [VecZZ, VecQQ]:
@@ -11264,6 +12354,436 @@ def test_ca_trigonometric():
     assert xtan((a+b)/2) == (xsin(a) + xsin(b)) / (xcos(a) + xcos(b))
     assert xtan(a)*xtan(b) == ((xcos(a-b)-xcos(a+b))/(xcos(a-b)+xcos(a+b)))
 
+
+def test_tca():
+    """
+    The ca test cases, run against the tca field (gamma, erf and
+    the extended values are not available there).
+    """
+    C = ComplexField_tca()
+    sqrt = C.sqrt
+    exp = C.exp
+    log = C.log
+    tan = C.tan
+    sin = C.sin
+    cos = C.cos
+    acos = C.acos
+    arg = C.arg
+    atan = C.atan
+    re = C.re
+    im = C.im
+    floor = C.floor
+    ceil = C.ceil
+    pi = C.pi()
+    i = C.i()
+    e = C.exp(1)
+
+    def gd(x):
+        return 2*atan(exp(x))-pi/2
+
+    def cosh(x):
+        y = exp(x)
+        return (y + 1/y)/2
+
+    def sinh(x):
+        y = exp(x)
+        return (y - 1/y)/2
+
+    def tanh(x):
+        return sinh(x)/cosh(x)
+
+    assert floor(sqrt(2)) == 1
+    assert ceil(sqrt(2)) == 2
+    assert C.nint(C(5)/2) == 2
+    assert C.trunc(-sqrt(2)) == -1
+
+    assert (sqrt(2)**sqrt(2))**sqrt(2) == 2
+    assert (sqrt(-2)**sqrt(2))**sqrt(2) == -2
+    assert (sqrt(3)**sqrt(3))**sqrt(3) == 3*sqrt(3)
+    assert sqrt(-pi)**2 == -pi
+
+    assert log(1+pi) - log(pi) - log(1+1/pi) == 0
+    assert log(log(-log(log(exp(exp(-exp(exp(3)))))))) == 3
+
+    assert exp(pi*i) + 1 == 0
+    assert exp(pi*i) == -1
+    assert exp(log(2)*log(3)) > 2
+    assert e**2 == exp(2)
+
+    assert sin(gd(1)) == tanh(1)
+    assert tan(gd(1)) == sinh(1)
+    assert sin(gd(sqrt(2))) == tanh(sqrt(2))
+    assert tan(gd(1)/2) - tanh(C(1)/2) == 0
+
+    assert C(qqbar(sqrt(2))) == sqrt(2)
+    assert C(QQbar(2).sqrt()) == sqrt(2)
+
+    assert sqrt(2)*(1+i)/2 * pi - exp(pi*i/4) * pi == 0
+    assert (sqrt(3) + i)/2  * pi - exp(pi*i/6) * pi == 0
+    assert arg(sqrt(-pi*i)) == -pi/4
+    assert (pi + sqrt(2) + sqrt(3)) / (pi + sqrt(5 + 2*sqrt(6))) == 1
+    assert log(1/exp(sqrt(2)+1)) == -sqrt(2)-1
+    assert abs(exp(sqrt(1+i))) == exp(re(sqrt(1+i)))
+    assert tan(pi*sqrt(2))*tan(pi*sqrt(3)) == (cos(pi*sqrt(5-2*sqrt(6))) - cos(pi*sqrt(5+2*sqrt(6))))/(cos(pi*sqrt(5-2*sqrt(6))) + cos(pi*sqrt(5+2*sqrt(6))))
+    assert log(exp(i) / exp(-i)) == 2*i
+
+    v = cos(acos(sqrt(2) - sqrt(3))/3)
+    assert 1 - 90*v**2 + 321*v**4 - 592*v**6 + 864*v**8 - 768*v**10 + 256*v**12 == 0
+
+    # the tower field decides these (ca does not)
+    assert acos(cos(1)) == 1
+    assert acos(cos(sqrt(2) - 1)) == sqrt(2) - 1
+    assert tan(sqrt(pi*2))*tan(sqrt(pi*3)) == \
+        (cos(sqrt(pi*(5-2*sqrt(6)))) - cos(sqrt(pi*(5+2*sqrt(6)))))/(cos(sqrt(pi*(5-2*sqrt(6)))) + cos(sqrt(pi*(5+2*sqrt(6)))))
+    assert sqrt(exp(2*sqrt(2)) + exp(-2*sqrt(2)) - 2) == (exp(2*sqrt(2))-1)/sqrt(exp(2*sqrt(2)))
+
+    # Some examples from Stoutemyer
+    z = pi
+    assert i*((3-5*i)*z+1)/(((5+3*i)*z+i)*z) == 1/pi
+    assert C(-1)**(C(1)/8) * sqrt(i+1) / C(2)**(C(3)/4) + i*exp(i*pi/2) == (i-1)/2
+    assert sin(2*atan(z)) + (15*sqrt(3)+26)**(C(1)/3) == 2*z/(z**2+1) + sqrt(3) + 2
+
+    # roots of unity and radicals
+    assert exp(2*pi*i/3) * exp(2*pi*i/5) == exp(16*pi*i/15)
+    assert C(6)**(C(1)/6) == sqrt(2) / C(2)**(C(1)/3) * C(3)**(C(1)/6)
+    assert sqrt(-2) == i*sqrt(2)
+    assert log(1+i) == log(2)/2 + pi*i/4
+    assert log(-1) == pi*i
+    assert log(3-4*i) == log(5) - 2*i*atan(C(1)/2)
+
+    # polynomial roots: symmetric functions of the roots of an irreducible
+    # polynomial reduce to the coefficients
+    x = PolynomialRing(C).gen()
+    f = x**5 - x - 1
+    roots = f.roots()
+    assert len(roots[0]) == 5
+    assert sum(r for r in roots[0]) == 0
+    prod = C(1)
+    for r in roots[0]:
+        prod = prod * r
+    assert prod == 1
+    assert sum(r**2 for r in roots[0]) == 0
+    assert sum(1/r for r in roots[0]) == -1
+    assert (x**2 - 2).roots()[0] == [sqrt(2), -sqrt(2)]
+
+    # radicals of primes over fields unramified at them are new steps
+    # (no search); over Q(zeta_12), sqrt(3) is found
+    z16 = exp(2*pi*i/16)
+    u = z16 + sqrt(2) + sqrt(3) + sqrt(5) + sqrt(7)
+    v = sqrt(11) * u
+    assert v**2 == 11 * u**2
+    assert v != u * sqrt(13)
+    z12 = exp(2*pi*i/12)
+    assert sqrt(3) == z12 + 1/z12
+    assert sqrt(3) * z12 == z12**2 + 1
+
+    # square roots of written-out squares, without searching the tower
+    assert sqrt((1-pi)**2) == pi-1
+    assert sqrt(-(pi+1)**2) == i*(pi+1)
+    assert sqrt((i*pi - C.exp(1))**2) == C.exp(1) - i*pi
+
+    # roots over the field of the coefficients only, even when the towers
+    # of the coefficients are shared with unrelated generators (the roots
+    # of other polynomials, other radicals): a splitting tower of degree
+    # 240 for x^5 - sqrt(2) x - 1, rather than a tower of degree 5760
+    s = sum(sqrt(p) for p in [3,5,7,11,13]) + C(2)**(C(1)/3)
+    c = (s + sqrt(2)) - s
+    for f, n in [(x**4 - c*x - 1, 4), (x**3 - (1+c)*x**2 + 1, 3), (x**5 - c*x - 1, 5)]:
+        rts = f.roots()[0]
+        assert len(rts) == n
+        assert all(f(r) == 0 for r in rts)
+        assert sum(rts) == -f[n-1]
+        # the roots live in a splitting tower over the small field of the
+        # generators of c (of degree at most n! over it): Q(sqrt(2)), or
+        # Q(zeta_16) when sqrt(2) is written through the roots of unity
+        # of the shared tower, not over the tower of s (the last root, by
+        # Vieta's formula, may involve the latter)
+        assert sum(r.tower().degree() <= 8 * math.factorial(n) for r in rts) >= n - 1
+
+def test_tca_trigonometric():
+    C = ComplexField_tca()
+    sqrt = C.sqrt
+    pi = C.pi()
+    xsin = C.sin
+    xcos = C.cos
+    xtan = C.tan
+
+    a = 1+sqrt(2)
+    b = 2+sqrt(2)
+
+    assert xsin(a)**2 + xcos(a)**2 == 1
+    assert xsin(-a)**2 + xcos(a)**2 == 1
+    assert xsin(a) == -xsin(-a)
+    assert xcos(a) == xcos(-a)
+    assert xtan(a) == -xtan(-a)
+    assert xsin(a+2*pi) == xsin(a)
+    assert xcos(a+2*pi) == xcos(a)
+    assert xtan(a+pi) == xtan(a)
+    assert xsin(a+pi) == -xsin(a)
+    assert xcos(a+pi) == -xcos(a)
+    assert xtan(a+pi/2) == -1/xtan(a)
+    assert xsin(a+pi/2) == xcos(a)
+    assert xcos(a+pi/2) == -xsin(a)
+    assert xsin(a-pi/2) == -xcos(a)
+    assert xcos(a-pi/2) == xsin(a)
+    assert xtan(a+pi/4) == (xtan(a)+1)/(1-xtan(a))
+    assert xtan(a-pi/4) == (xtan(a)-1)/(1+xtan(a))
+    assert xsin(pi/2 - a) == xcos(a)
+    assert xcos(pi/2 - a) == xsin(a)
+    assert xtan(pi/2 - a) == 1 / xtan(a)
+    assert xsin(pi - a) == xsin(a)
+    assert xcos(pi - a) == -xcos(a)
+    assert xtan(pi - a) == -xtan(a)
+    assert xsin(2*pi - a) == -xsin(a)
+    assert xcos(2*pi - a) == xcos(a)
+    assert xsin(a+b) == xsin(a)*xcos(b) + xcos(a)*xsin(b)
+    assert xsin(a-b) == xsin(a)*xcos(b) - xcos(a)*xsin(b)
+    assert xcos(a+b) == xcos(a)*xcos(b) - xsin(a)*xsin(b)
+    assert xcos(a-b) == xcos(a)*xcos(b) + xsin(a)*xsin(b)
+    assert xtan(a+b) == (xtan(a)+xtan(b)) / (1 - xtan(a)*xtan(b))
+    assert xtan(a-b) == (xtan(a)-xtan(b)) / (1 + xtan(a)*xtan(b))
+    assert xsin(2*a) == 2*xsin(a)*xcos(a)
+    assert xsin(2*a) == 2*xtan(a)/(1+xtan(a)**2)
+    assert xcos(2*a) == xcos(a)**2 - xsin(a)**2
+    assert xcos(2*a) == 2*xcos(a)**2 - 1
+    assert xcos(2*a) == 1 - 2*xsin(a)**2
+    assert xcos(2*a) == (1 - xtan(a)**2) / (1 + xtan(a)**2)
+    assert xtan(2*a) == (2*xtan(a)) / (1 - xtan(a)**2)
+
+    assert xsin(3*a) == 3*xsin(a) - 4*xsin(a)**3
+    assert xcos(3*a) == 4*xcos(a)**3 - 3*xcos(a)
+    assert xtan(3*a) == (3*xtan(a) - xtan(a)**3) / (1 - 3*xtan(a)**2)
+    assert xsin(a/2)**2 == (1-xcos(a))/2
+    assert xcos(a/2)**2 == (1+xcos(a))/2
+    assert xtan((a-b)/2) == (xsin(a) - xsin(b)) / (xcos(a) + xcos(b))
+
+    assert 2*xcos(a)*xcos(b) == xcos(a-b) + xcos(a+b)
+    assert 2*xsin(a)*xsin(b) == xcos(a-b) - xcos(a+b)
+    assert 2*xsin(a)*xcos(b) == xsin(a+b) + xsin(a-b)
+    assert 2*xcos(a)*xsin(b) == xsin(a+b) - xsin(a-b)
+
+    assert xsin(a) + xsin(b) == 2*xsin((a+b)/2)*xcos((a-b)/2)
+    assert xsin(a) - xsin(b) == 2*xsin((a-b)/2)*xcos((a+b)/2)
+
+    assert xcos(a) + xcos(b) == 2*xcos((a+b)/2)*xcos((a-b)/2)
+    assert xcos(a) - xcos(b) == -2*xsin((a+b)/2)*xsin((a-b)/2)
+    assert xsin(a) == sqrt(1 - xcos(a)**2)
+
+    for N in range(1,17):
+        assert sum(xcos(n*a) for n in range(1,N+1)) == xsin((N+C(1)/2)*a)/(2*xsin(a/2)) - C(1)/2
+
+    assert xcos(a) == -sqrt(1 - xsin(a)**2)
+    assert xsin(a/2) == sqrt((1-xcos(a))/2)
+
+    assert xsin(3*a) == 4*xsin(a)*xsin(pi/3-a)*xsin(pi/3+a)
+    assert xtan((a+b)/2) == (xsin(a) + xsin(b)) / (xcos(a) + xcos(b))
+    assert xtan(a)*xtan(b) == ((xcos(a-b)-xcos(a+b))/(xcos(a-b)+xcos(a+b)))
+
+
+def test_tca_trigonometric_real():
+    # the same identities in the real field, where the trigonometric
+    # functions of real arguments are tangents and arctangents
+
+    C = ComplexField_tca().real_field()
+    sqrt = C.sqrt
+    pi = C.pi()
+    xsin = C.sin
+    xcos = C.cos
+    xtan = C.tan
+
+    a = 1+sqrt(2)
+    b = 2+sqrt(2)
+
+    assert xsin(a)**2 + xcos(a)**2 == 1
+    assert xsin(-a)**2 + xcos(a)**2 == 1
+    assert xsin(a) == -xsin(-a)
+    assert xcos(a) == xcos(-a)
+    assert xtan(a) == -xtan(-a)
+    assert xsin(a+2*pi) == xsin(a)
+    assert xcos(a+2*pi) == xcos(a)
+    assert xtan(a+pi) == xtan(a)
+    assert xsin(a+pi) == -xsin(a)
+    assert xcos(a+pi) == -xcos(a)
+    assert xtan(a+pi/2) == -1/xtan(a)
+    assert xsin(a+pi/2) == xcos(a)
+    assert xcos(a+pi/2) == -xsin(a)
+    assert xsin(a-pi/2) == -xcos(a)
+    assert xcos(a-pi/2) == xsin(a)
+    assert xtan(a+pi/4) == (xtan(a)+1)/(1-xtan(a))
+    assert xtan(a-pi/4) == (xtan(a)-1)/(1+xtan(a))
+    assert xsin(pi/2 - a) == xcos(a)
+    assert xcos(pi/2 - a) == xsin(a)
+    assert xtan(pi/2 - a) == 1 / xtan(a)
+    assert xsin(pi - a) == xsin(a)
+    assert xcos(pi - a) == -xcos(a)
+    assert xtan(pi - a) == -xtan(a)
+    assert xsin(2*pi - a) == -xsin(a)
+    assert xcos(2*pi - a) == xcos(a)
+    assert xsin(a+b) == xsin(a)*xcos(b) + xcos(a)*xsin(b)
+    assert xsin(a-b) == xsin(a)*xcos(b) - xcos(a)*xsin(b)
+    assert xcos(a+b) == xcos(a)*xcos(b) - xsin(a)*xsin(b)
+    assert xcos(a-b) == xcos(a)*xcos(b) + xsin(a)*xsin(b)
+    assert xtan(a+b) == (xtan(a)+xtan(b)) / (1 - xtan(a)*xtan(b))
+    assert xtan(a-b) == (xtan(a)-xtan(b)) / (1 + xtan(a)*xtan(b))
+    assert xsin(2*a) == 2*xsin(a)*xcos(a)
+    assert xsin(2*a) == 2*xtan(a)/(1+xtan(a)**2)
+    assert xcos(2*a) == xcos(a)**2 - xsin(a)**2
+    assert xcos(2*a) == 2*xcos(a)**2 - 1
+    assert xcos(2*a) == 1 - 2*xsin(a)**2
+    assert xcos(2*a) == (1 - xtan(a)**2) / (1 + xtan(a)**2)
+    assert xtan(2*a) == (2*xtan(a)) / (1 - xtan(a)**2)
+
+    assert xsin(3*a) == 3*xsin(a) - 4*xsin(a)**3
+    assert xcos(3*a) == 4*xcos(a)**3 - 3*xcos(a)
+    assert xtan(3*a) == (3*xtan(a) - xtan(a)**3) / (1 - 3*xtan(a)**2)
+    assert xsin(a/2)**2 == (1-xcos(a))/2
+    assert xcos(a/2)**2 == (1+xcos(a))/2
+    assert xtan((a-b)/2) == (xsin(a) - xsin(b)) / (xcos(a) + xcos(b))
+
+    assert 2*xcos(a)*xcos(b) == xcos(a-b) + xcos(a+b)
+    assert 2*xsin(a)*xsin(b) == xcos(a-b) - xcos(a+b)
+    assert 2*xsin(a)*xcos(b) == xsin(a+b) + xsin(a-b)
+    assert 2*xcos(a)*xsin(b) == xsin(a+b) - xsin(a-b)
+
+    assert xsin(a) + xsin(b) == 2*xsin((a+b)/2)*xcos((a-b)/2)
+    assert xsin(a) - xsin(b) == 2*xsin((a-b)/2)*xcos((a+b)/2)
+
+    assert xcos(a) + xcos(b) == 2*xcos((a+b)/2)*xcos((a-b)/2)
+    assert xcos(a) - xcos(b) == -2*xsin((a+b)/2)*xsin((a-b)/2)
+    assert xsin(a) == sqrt(1 - xcos(a)**2)
+
+    for N in range(1,17):
+        assert sum(xcos(n*a) for n in range(1,N+1)) == xsin((N+C(1)/2)*a)/(2*xsin(a/2)) - C(1)/2
+
+    assert xcos(a) == -sqrt(1 - xsin(a)**2)
+    assert xsin(a/2) == sqrt((1-xcos(a))/2)
+
+    assert xsin(3*a) == 4*xsin(a)*xsin(pi/3-a)*xsin(pi/3+a)
+    assert xtan((a+b)/2) == (xsin(a) + xsin(b)) / (xcos(a) + xcos(b))
+    assert xtan(a)*xtan(b) == ((xcos(a-b)-xcos(a+b))/(xcos(a-b)+xcos(a+b)))
+
+def test_tca_calcium_issues():
+    """
+    Open issues from the Calcium issue tracker
+    (https://github.com/flintlib/calcium/issues), on the tca field.
+    """
+    C = ComplexField_tca()
+    sqrt = C.sqrt
+    exp = C.exp
+    log = C.log
+    cos = C.cos
+    acos = C.acos
+    pi = C.pi()
+    i = C.i()
+
+    # #38: cancellation of powers with a large denominator
+    a = 417 / (962 * pi + 80808)
+    assert a**50 - a**51 * a**-1 == 0
+
+    # #24: exp((log(2i) - pi i/2)/2) = sqrt(2)
+    assert exp((log(2*i) - pi*i/2)/2) == sqrt(2)
+
+    # #33: cos(acos(sqrt2-sqrt3)/3) is an algebraic number of degree 12
+    v = cos(acos(sqrt(2) - sqrt(3))/3)
+    assert 1 - 90*v**2 + 321*v**4 - 592*v**6 + 864*v**8 - 768*v**10 + 256*v**12 == 0
+    assert str(QQbar(v)).endswith("256*a^12-768*a^10+864*a^8-592*a^6+321*a^4-90*a^2+1")
+
+    # #23: identities that ca cannot decide
+    a = exp(2*sqrt(2)); b = exp(-2*sqrt(2))
+    assert sqrt(a + b - 2) - (a-1)/sqrt(a) == 0
+    assert (pi-1) / (sqrt(pi) - 1) == sqrt(pi) + 1
+    M = Mat(C)([[1,-1],[-1,-1]])
+    assert M.exp().log() == M
+
+    # #25: normalization of sqrt(-3) and roots of unity
+    z = (-1 + sqrt(-3))/2
+    assert z**3 == 1 and z != 1 and sqrt(-3) == i*sqrt(3)
+
+def test_tca_sage_examples():
+    """
+    Examples from the documentation of Sage's QQbar (sage.rings.qqbar)
+    and related tickets, on the tca field and on qqbar.
+    """
+    for R in [ComplexField_tca(), ComplexAlgebraicField_qqbar()]:
+        sqrt = R.sqrt
+        i = R.i()
+        Rx = PolynomialRing(R)
+        x = Rx.gen()
+
+        # golden ratio
+        s5 = sqrt(5); phi = (1 + s5)/2; tau = (1 - s5)/2
+        assert phi**2 == phi + 1 and tau**2 == tau + 1 and phi + tau == 1
+
+        # nested radicals
+        assert (sqrt(5 + 2*sqrt(6)) - sqrt(3))**2 == 2
+        assert sqrt(R(2)/3) * sqrt(R(3)/5) == sqrt(R(2)/5)
+
+        # (-8)^(1/3): principal branch, absolute value, norm
+        r = R(-8)**(R(1)/3)
+        assert r**3 == -8 and abs(r) == 2 and r * r.conj() == 4
+        assert r != -2
+
+        # a cube root of unity
+        z = -R(1)/2 + i*sqrt(3)/2
+        assert z**3 == 1 and z**2 != 1
+
+        # the roots of x^5 - x - 1
+        f = x**5 - x - 1
+        rts = f.roots()[0]
+        assert len(rts) == 5
+        assert all(r**5 - r - 1 == 0 for r in rts)
+        assert sum(rts, R(0)) == 0
+
+        # (sqrt2 + sqrt3)^5
+        assert (sqrt(2) + sqrt(3))**5 == 109*sqrt(2) + 89*sqrt(3)
+
+        # |3/5 + 4i/5| = 1
+        assert abs(R(3)/5 + 4*i/5) == 1
+
+        # a symbolic identity: (2/(3 sqrt3) + 10/27)^(1/3) - 2/(9 t) + 1/3 = 1
+        s3 = sqrt(3)
+        t = (2/(3*s3) + R(10)/27)**(R(1)/3)
+        assert t - 2/(9*t) + R(1)/3 == 1
+
+        # discriminant of a cubic: formula versus roots
+        def disc1(b, c, d): return b**2*c**2 - 4*b**3*d - 4*c**3 + 18*b*c*d - 27*d**2
+        def disc2(s1, s2, s3): return ((s1-s2)*(s1-s3)*(s2-s3))**2
+        polys = [x*(x-2)*(x-4), x*(x-2)*(x-4) + 1]
+        if not isinstance(R, ComplexAlgebraicField_qqbar):   # takes ~40 seconds with qqbar
+            polys.append((x - sqrt(2))*(x - R(2)**(R(1)/3))*(x - sqrt(3)))
+        for p in polys:
+            rts = p.roots()[0]
+            assert disc1(p[2], p[1], p[0]) == disc2(rts[0], rts[1], rts[2])
+
+        # the regular 34-gon: rotating (1,0) 34 times by the angle 2pi/34,
+        # expressed in radicals, gives (1,0) back
+        rt17 = sqrt(17); rt2 = sqrt(2)
+        eps = sqrt(17 + rt17); epss = sqrt(17 - rt17)
+        delta = rt17 - 1
+        alpha = sqrt(34 + 6*rt17 + rt2*delta*epss - 8*rt2*eps)
+        cx = rt2*sqrt(15 + rt17 + rt2*(alpha + epss))/8
+        cy = rt2*sqrt(epss**2 - rt2*(alpha + epss))/8
+        px, py = R(1), R(0)
+        for n in range(34):
+            px, py = cx*px - cy*py, cx*py + cy*px
+        assert px == 1 and py == 0
+
+        # the same cos(2pi/34) as a root of a polynomial
+        p = 256*x**8 - 128*x**7 - 448*x**6 + 192*x**5 + 240*x**4 - 80*x**3 - 40*x**2 + 8*x + 1
+        cx2 = [r for r in p.roots()[0] if abs(complex(r) - 0.98297) < 1e-3][0]
+        assert cx == cx2 and cy == sqrt(1 - cx2**2)
+
+    # an identity from the ARPREC documentation: alpha^630 - 1 as a product
+    # of cyclotomic-like factors, alpha the largest real root of a
+    # degree-10 polynomial (Lehmer's polynomial)
+    C = ComplexField_tca()
+    x = PolynomialRing(C).gen()
+    p = x**10 + x**9 - x**7 - x**6 - x**5 - x**4 - x**3 + x + 1
+    a = [r for r in p.roots()[0] if abs(complex(r) - 1.17628) < 1e-3][0]
+    lhs = a**630 - 1
+    num = (a**315 - 1) * (a**210 - 1) * (a**126 - 1)**2 * (a**90 - 1) * (a**3 - 1)**3 * (a**2 - 1)**5 * (a - 1)**3
+    den = (a**35 - 1) * (a**15 - 1)**2 * (a**14 - 1)**2 * (a**5 - 1)**6 * a**68
+    assert lhs == num / den
 
 def test_arb():
     a = arb(2.5)
@@ -12257,9 +13777,9 @@ def test_gr_series():
 
     # regression test
     assert CCser(1).cos_pi() == -1
-    assert str(CCser(1).cos()) == "[0.540302305868140 +/- 4.59e-16]"
+    assert str(CCser(1).cos()) == "[0.5403023058681398 +/- 9.06e-17]"
     assert CCser(1).sin_pi() == 0
-    assert str(CCser(1).sin()) == "[0.841470984807897 +/- 6.08e-16]"
+    assert str(CCser(1).sin()) == "[0.8414709848078965 +/- 6.04e-17]"
 
 
 def test_integers_mod():
@@ -13022,7 +14542,7 @@ def test_decimal():
     assert B(2).zeta().overlaps(B.pi() ** 2 / 6) and B(-1).zeta().contains(QQ(-1) / 12) and B(0).zeta().contains(QQ(-1) / 2)
     assert str(B(1).tan()) == "[1.557407725 +/- 3.452e-10]" and str(B(1).tanh()) == "[0.761594156 +/- 4.425e-11]"
     assert str(B(1).cosh()) == "[1.543080635 +/- 1.849e-10]" and str(B(1).sinh()) == "[1.175201194 +/- 3.563e-10]"
-    assert str(B("1e-20").expm1()) == "[1e-20 +/- 3.339e-39]" and str(B("1e-20").log1p()) == "[1e-20 +/- 4.802e-39]"
+    assert str(B("1e-20").expm1()) == "[1e-20 +/- 2.599e-39]" and str(B("1e-20").log1p()) == "[1e-20 +/- 4.802e-39]"
     assert str(B(2) ** B("0.5")) == "[1.414213562 +/- 3.732e-10]" and str(B(2) ** 10) == "1024" and str(B(2) ** -1) == "0.5"
     assert str(B(2) ** (QQ(1) / 2)) == "[1.414213562 +/- 3.731e-10]" and str(B(4) ** (QQ(1) / 2)) == "2"
     assert str(B(9) ** (B(1) / 2)) == "3" and raises(lambda: B(-8) ** (QQ(1) / 3), FlintDomainError) and str(B(-8) ** 3) == "-512"

@@ -45,6 +45,24 @@ Computing this branch requires more than a logarithm of $\Gamma(z)$:
   the lines where $\operatorname{Im}\log\Gamma$ crosses $(k +
   \tfrac12)\pi$.
 
+## Inexact input {#inexact}
+
+For an inexact $z$ that is not narrow (radius above $2^{-24}$ of the
+distance to the nearest pole), the functions evaluate the exact
+midpoint $m$ at the accuracy of the input plus 20 bits and add a bound
+for the propagated error computed from bounds for $|\psi|$ on the ball
+(for wide balls, separate bounds for the real and imaginary parts of
+$\log\Gamma(z) - \log\Gamma(m)$), so that the radius of the result is
+close to the smallest one the input allows; for real parts below $-5$
+the reflection formula is evaluated in ball arithmetic with a tightly
+computed value at $1 - z$. Narrow balls go through the Taylor or
+Stirling series in ball arithmetic as usual below 512 bits, and through
+the midpoint evaluation above. For $\log\Gamma$, balls that straddle the
+branch cut $(-\infty, 0]$ are evaluated in ball arithmetic, which gives
+a result containing the values on both sides of the cut (often an
+indeterminate one). The bounds are described in
+[](algorithms/special-functions/gamma#inexact).
+
 ## Example {#example}
 
 At $z = -10.25 + 0.5i$ the principal branch of $\log\Gamma$ and the
@@ -95,7 +113,7 @@ int main(void)
 gamma(z)      = [7.08331784482241e-8 +/- 3.66e-23] + [-1.88626361829666e-7 +/- 2.32e-22]*I
 lgamma(z)     = [-15.4175381117796 +/- 4.86e-15] + [-32.6274954179361 +/- 2.24e-14]*I
 log(gamma(z)) = [-15.4175381117796 +/- 4.86e-15] + [-1.21156888203815 +/- 4.69e-15]*I
-difference / (2 pi) = [+/- 2.62e-19] + [-5.00000000000000 +/- 1.09e-18]*I
+difference / (2 pi) = [+/- 1.58e-19] + [-5.00000000000000 +/- 1.36e-18]*I
 rgamma(z)     = [1744778.02581992 +/- 4.92e-9] + [4646284.95319217 +/- 4.09e-9]*I
 ```
 

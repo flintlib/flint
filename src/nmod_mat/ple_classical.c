@@ -57,7 +57,12 @@ _ple_noinv_update(ulong * row, const ulong * prow, slong len, ulong d,
 {
     slong j;
 
-    if (mod.norm > 0)
+    if (NMOD_CAN_USE_FMMA_BOUNDED(mod))
+    {
+        for (j = 0; j < len; j++)
+            row[j] = _nmod_fmma_bounded(d, row[j], ne, prow[j], mod);
+    }
+    else if (mod.norm > 0)
     {
         /* the sum of the two products is below n 2^FLINT_BITS */
         for (j = 0; j < len; j++)
@@ -77,7 +82,9 @@ _ple_noinv_update(ulong * row, const ulong * prow, slong len, ulong d,
     }
 }
 
-/* out of line, so that it does not weigh on the other function */
+/* out of line, so that it does not weigh on the other function; its row
+   updates stay open-coded: rows have at most PLE_NOINV_MAX = 8 entries, where
+   _nmod_vec_scalar_mul_nmod and _nmod_vec_mul were slower (Nov 2026) */
 FLINT_STATIC_NOINLINE slong
 _ple_classical_noinv(slong * P, slong * Q, nmod_mat_t A, slong max_nonpivots)
 {

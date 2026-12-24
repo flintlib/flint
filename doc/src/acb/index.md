@@ -572,6 +572,41 @@ versions take two-limb integers (unsigned, respectively signed in two's
 complement) stored as pairs of `ulong`, low limb first.
 :::
 
+::: function
+slong acb_lindep(fmpz_mat_t rel, acb_srcptr vec, slong len, slong prec)
+
+Searches for integer linear relations between the entries of the real or
+complex vector `vec` of length `len`, using LLL. `rel` must have `len`
+rows and `len` columns; the relations found are stored in its first
+rows (the others are set to zero) and their number is returned. The
+result is a heuristic candidate set, to be verified by exact means.
+
+::: details
+The working precision is the minimum of `prec` and the relative accuracy
+of `vec` (the difference between the largest magnitude and the largest
+error magnitude among the entries). The lattice spanned by the identity
+matrix extended with the scaled real parts (and imaginary parts, for a
+nonreal vector) rounded to integers is LLL-reduced with 95% of the bits
+of the working precision, the remaining bits validating the relations:
+the rows of the reduced basis whose linear combination of `vec` contains
+zero are returned in order. The combinations are evaluated with
+`acb_dot_fmpz`, exactly (only the radii of `vec` contribute to the
+radius) when the midpoints of `vec` span at most about $16 \cdot
+\mathit{prec}$ bits of binary exponents, so that rounding errors cannot
+make a row with a nonzero residual pass the validation, and otherwise at
+a precision exceeding the working precision by the size of the
+coefficients and of `len`.
+
+The validation does not prove the existence or nonexistence of a
+relation, and relations whose coefficients are large relative to the
+precision may be missed. The first row is the relation that
+`_qqbar_acb_lindep` would find; the further rows are the other
+independent relations of the reduced basis, useful when the relation
+lattice has dimension larger than one. An infinite or NaN entry gives no
+relations; if all midpoints are zero, the unit vectors are returned.
+:::
+:::
+
 ## Powers and roots {#powers}
 
 ::: function
@@ -663,6 +698,21 @@ Sets `res` to the root of unity $\exp(2\pi i / \mathit{order})$.
 void acb_exp(acb_t r, const acb_t z, slong prec)
 
 Sets `r` to $e^z = e^a (\cos b + i \sin b)$ for $z = a + bi$.
+
+::: details
+The exponential, $\exp(\pi i z)$, the logarithm and the trigonometric
+functions (of $z$ and of $\pi z$) share a fast path at precisions up to
+two limbs (64-bit): for midpoints of at most two limbs with radii
+below $2^{-8}$, the parts come from the register compositions of the
+kernels of the real functions shared with `acf` (`acf/elem.h`), each
+part rounded with the error of its frame as the radius, plus the
+propagation of the input radii through the partial derivatives of the
+parts over the ball (the parts of the other function of the pair, for
+the sine and cosine; the gradients $(a, b)/|z|^2$ and $(-b, a)/|z|^2$
+for the logarithm, whose ball must stay off the branch cut). Wider
+balls, zero parts and larger arguments take the compositions of the
+real functions of `arb`.
+:::
 :::
 
 ::: function
@@ -926,6 +976,20 @@ determined.
 void acb_digamma(acb_t y, const acb_t x, slong prec)
 
 Sets `y` to the digamma function $\psi(x) = \Gamma'(x)/\Gamma(x)$.
+
+::: details
+Real input is passed to `arb_digamma`. Otherwise the function uses the
+Stirling series for $\psi$ (Horner's rule up to 300 bits, otherwise the
+algorithm of `acb_hypgeom_gamma_stirling_sum_improved` for the first
+derivative) after argument reduction by the sum $\sum_{k<r} 1/(x+k)$,
+computed from a jet of the rising factorial (with the baby-step
+giant-step algorithm at high precision), and for real part below $-5$
+the reflection formula (see
+[](algorithms/special-functions/gamma#stirling-derivatives)). Inexact $x$ whose radius is not small compared to both the distance
+to the nearest pole and $2^{-\mathit{prec}}$ times it is evaluated at the
+midpoint with a bound for the propagated error (see
+[](algorithms/special-functions/gamma#inexact)).
+:::
 :::
 
 ::: function
@@ -935,9 +999,12 @@ Sets `res` to the generalised polygamma function $\psi(s, z)$.
 
 ::: details
 For a nonnegative integer $s$ this is the $s$-th derivative of the
-digamma function: $s = 0$ calls `acb_digamma` and integers $s \ge 1$ the
-Hurwitz zeta function (for small $s$, reading the coefficients of
-`acb_poly_digamma_series` can be faster). Other $s$ use the
+digamma function. For $s \le \max(5, \mathit{prec}/16)$,
+`acb_hypgeom_polygamma_ui` is used (the Stirling series for the
+derivatives of $\log\Gamma$, or for real $z$ `arb_hypgeom_polygamma_ui`,
+which also uses the factorial series for exact $z$ of moderate height
+at high precision). Larger integers $s$ use the Hurwitz zeta function.
+Other $s$ use the
 generalisation of Espinosa and Moll [@EM2004],
 $$
 \psi(s, z) = \frac{\zeta'(s+1, z) + (\gamma + \psi(-s)) \zeta(s+1,

@@ -112,7 +112,7 @@ TEST_FUNCTION_START(fmpz_mod_mpoly_degree, state)
             else
             {
                 fmpz_add(gdeg, gdeg, fdeg);
-                if (fmpz_is_prime(fmpz_mod_mpoly_ctx_modulus(ctx)))
+                if (fmpz_is_probabprime(fmpz_mod_mpoly_ctx_modulus(ctx)))
                 {
                     ok = fmpz_equal(hdeg, gdeg);
                 }

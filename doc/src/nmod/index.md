@@ -133,6 +133,8 @@ ulong nmod_fmma(ulong a, ulong b, ulong c, ulong d, nmod_t mod)
 
 Return $s + ab$ and $ab + cd$ modulo $n$, for reduced operands.
 `nmod_addmul` forms $s + ab$ as a two-word integer and reduces it once.
+`nmod_fmma` does the same with $ab + cd$ when $n < 2^{\bits - 1}$ (the
+sum is then below $2n^2 < nB$); for larger $n$ it reduces $ab$ first.
 :::
 
 ::: macro
@@ -140,6 +142,36 @@ NMOD_ADDMUL(r, a, b, mod)
 
 Sets `r` to $(r + ab) \bmod n$, for reduced `r`, `a` and `b`. This is
 `r = nmod_addmul(r, a, b, mod)`.
+:::
+
+::: function
+ulong _nmod_mul_bounded(ulong a, ulong b, nmod_t mod)
+ulong _nmod_addmul_bounded(ulong s, ulong a, ulong b, nmod_t mod)
+ulong _nmod_fmma_bounded(ulong a, ulong b, ulong c, ulong d, nmod_t mod)
+
+Return $ab$, $s + ab$ and $ab + cd$ modulo $n$, for reduced operands, with
+one reduction by `NMOD_RED2_BOUNDED` ([](nmod#reduction)), which is
+cheaper than the reductions of `nmod_mul`, `nmod_addmul` and `nmod_fmma`.
+The first two require `NMOD_CAN_USE_MUL_BOUNDED(mod)`, that is
+$3 \le \nu \le \bits - 2$ where $\nu$ is the number of bits of $n$; the
+third requires `NMOD_CAN_USE_FMMA_BOUNDED(mod)`, that is
+$3 \le \nu \le \bits - 3$. For other $n$ the result is wrong. As for
+`_nmod_mul_halflimb`, test the modulus once and write two loops rather than
+testing it at each product: a test inside `nmod_mul` was measured to make
+some compilers evaluate both reductions, or branch, at each product.
+For $n \le 2^{\bits / 2}$, $ab$ and $s + ab$ fit in one word, and
+`_nmod_mul_halflimb`, or `NMOD_RED` of $s + ab$, is cheaper still; so is
+`NMOD_RED` of $ab + cd$ for $n \le 2^{\bits / 2 - 1}$. The loops of FLINT
+test for these moduli first.
+:::
+
+::: macro
+NMOD_CAN_USE_MUL_BOUNDED(mod)
+NMOD_CAN_USE_FMMA_BOUNDED(mod)
+
+Whether $3 \le \nu \le \bits - 2$, respectively $3 \le \nu \le \bits - 3$,
+where $\nu$ is the number of bits of $n$: the conditions of the bounded
+variants above.
 :::
 
 ::: function
@@ -628,7 +660,8 @@ These macros are the building blocks of the arithmetic functions above
 and of the vector, polynomial and matrix modules. Most reduce two or
 three words modulo $n$ with one or two steps of
 [Möller–Granlund division](algorithms/arithmetic/moller-granlund);
-`NMOD_RED` reduces one word by [Barrett reduction](algorithms/arithmetic/barrett#nmod).
+`NMOD_RED` reduces one word, and `NMOD_RED2_BOUNDED` two words below a
+bound, by [Barrett reduction](algorithms/arithmetic/barrett#nmod).
 Unless stated otherwise, the first argument
 receives the result and `mod` is an `nmod_t`. A pair `a_hi, a_lo` stands
 for the two-word integer $a_{hi} B + a_{lo}$.
@@ -657,10 +690,83 @@ $a_{hi}$. It reduces $a_{hi}$ first with `NMOD_RED`, then applies
 :::
 
 ::: macro
+NMOD_RED2_BOUNDED(r, a_hi, a_lo, mod)
+
+Sets `r` to $(a_{hi} B + a_{lo}) \bmod n$. Requires
+$a_{hi} B + a_{lo} < 2^{\nu + \bits - 2}$, where $\nu$ is the number of
+bits of $n$, and $3 \le \nu < \bits$: for instance a product of two
+residues if $\nu \le \bits - 2$, or a sum of $k$ such products if
+$\nu + \lceil \log_2 k \rceil \le \bits - 2$. It costs one high and one
+low product and one correction, with the constant of `NMOD_RED`
+([](algorithms/arithmetic/barrett#bounded)), and is cheaper than
+`NMOD_RED2`.
+:::
+
+::: macro
+NMOD_DIVREM2_BOUNDED(q, r, a_hi, a_lo, mod)
+
+Sets `q` and `r` to the quotient and the remainder of $a_{hi} B + a_{lo}$ by
+$n$, under the same conditions as `NMOD_RED2_BOUNDED`. The quotient is less
+than $2^{\bits - 1}$, and the correction is branch-free.
+:::
+
+::: macro
 NMOD_RED3(r, a_hi, a_me, a_lo, mod)
 
 Sets `r` to $(a_{hi} B^2 + a_{me} B + a_{lo}) \bmod n$. Requires
 $a_{hi} < n$.
+:::
+
+::: macro
+NMOD_RED3_BOUNDED(r, a_hi, a_me, a_lo, mod)
+
+Sets `r` to $(a_{hi} B^2 + a_{me} B + a_{lo}) \bmod n$. Requires
+$a_{hi} B^2 + a_{me} B + a_{lo} < 2^{\nu + 2\bits - 2}$, where $\nu$ is the
+number of bits of $n$, and $3 \le \nu < \bits$: for instance a sum of fewer
+than $2^{2\bits - 2 - \nu}$ products of two residues. The top two words are
+then below $2^{\nu + \bits - 2}$ and are reduced by `NMOD_RED2_BOUNDED`
+($a_{hi}$ needs no reduction first), and one `NMOD_RED2` finishes.
+:::
+
+::: macro
+NMOD_RED3_FOLD_FULLWORD(r, a_hi, a_me, a_lo, b1, b2, mod)
+NMOD_RED3_FOLD_FULLWORD_NOSUB(r, a_hi, a_me, a_lo, b1, b2, mod)
+
+Set `r` to $(a_{hi} B^2 + a_{me} B + a_{lo}) \bmod n$ for any words and
+`mod.norm` $= 0$, given $b_1 = B \bmod n$ and $b_2 = B^2 \bmod n$ (as
+computed by `n_ll_barrett_precomp_preinv`). They fold the input into the
+two words of $a_{hi} b_2 + a_{me} b_1 + a_{lo}$, then take one
+`NMOD_RED2_FULLWORD` step
+([](algorithms/arithmetic/barrett#fold)). The first subtracts $n$ from
+the high word of the fold when needed; the second skips that subtraction
+and requires $a_{hi} \le Y$ for a bound $Y$ such that
+`_nmod_red3_fold_can_skip_sub(Y, b1, b2, mod)` is nonzero. For
+$n < 2^{\bits - 1}$, use `n_lll_mod_barrett`.
+:::
+
+::: type
+nmod_red3_precomp_struct
+
+Data for reducing three words modulo $n \ge 2$: the fields `qhi`, `qlo`,
+`b1` and `b2` set by `n_ll_barrett_precomp_preinv`, and a flag `nosub`.
+:::
+
+::: function
+int _nmod_red3_fold_can_skip_sub(ulong ymax, ulong b1, ulong b2, nmod_t mod)
+void _nmod_red3_precomp_init(nmod_red3_precomp_struct * P, ulong ymax, nmod_t mod)
+ulong _nmod_red3_precomp(ulong a_hi, ulong a_me, ulong a_lo, const nmod_red3_precomp_struct * P, nmod_t mod)
+
+`_nmod_red3_fold_can_skip_sub` returns whether
+$Y b_2 + (B - 1)(b_1 + 1) < nB$ with $Y$ = `ymax`, the exact condition for
+`NMOD_RED3_FOLD_FULLWORD_NOSUB` on inputs with $a_{hi} \le Y$.
+`_nmod_red3_precomp_init` sets `P` for $n \ge 2$ and inputs with
+$a_{hi} \le$ `ymax` (pass `UWORD_MAX` if no bound is known), and
+`_nmod_red3_precomp` returns $(a_{hi} B^2 + a_{me} B + a_{lo}) \bmod n$
+for such inputs: by `n_lll_mod_barrett` for $n < 2^{\bits - 1}$, and by
+one of the two folds above otherwise. In a loop, testing `P->nosub` before
+the loop and calling `NMOD_RED3_FOLD_FULLWORD_NOSUB` directly when it is
+set is faster with clang, which leaves the tests of `_nmod_red3_precomp`
+in the loop and then compiles the reductions with branches.
 :::
 
 ::: macro

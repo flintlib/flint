@@ -877,8 +877,6 @@ void nmod_evals_mul(
     slong len,
     nmod_t ctx)
 {
-    slong i;
-
     if (b->length == 0 || c->length == 0)
     {
         a->length = 0;
@@ -887,8 +885,7 @@ void nmod_evals_mul(
 
     n_poly_fit_length(a, len);
 
-    for (i = 0; i < len; i++)
-        a->coeffs[i] = nmod_mul(b->coeffs[i], c->coeffs[i], ctx);
+    _nmod_vec_mul(a->coeffs, b->coeffs, c->coeffs, len, ctx);
 
     a->length = _nmod_vec_is_zero(a->coeffs, len) ? 0 : len;
 }
@@ -943,11 +940,24 @@ void nmod_evals_fmma(
 
     n_poly_fit_length(a, len);
 
-    for (i = 0; i < len; i++)
+    if (ctx.norm > FLINT_BITS / 2)
     {
-        ulong t = nmod_mul(b->coeffs[i], c->coeffs[i], ctx);
-        NMOD_ADDMUL(t, d->coeffs[i], e->coeffs[i], ctx);
-        a->coeffs[i] = t;
+        /* n < 2^(FLINT_BITS / 2 - 1): b c + d e < 2 n^2 fits one word */
+        for (i = 0; i < len; i++)
+            NMOD_RED(a->coeffs[i], b->coeffs[i] * c->coeffs[i]
+                                   + d->coeffs[i] * e->coeffs[i], ctx);
+    }
+    else if (NMOD_CAN_USE_FMMA_BOUNDED(ctx))
+    {
+        for (i = 0; i < len; i++)
+            a->coeffs[i] = _nmod_fmma_bounded(b->coeffs[i], c->coeffs[i],
+                                              d->coeffs[i], e->coeffs[i], ctx);
+    }
+    else
+    {
+        for (i = 0; i < len; i++)
+            a->coeffs[i] = nmod_fmma(b->coeffs[i], c->coeffs[i],
+                                     d->coeffs[i], e->coeffs[i], ctx);
     }
 
     a->length = _nmod_vec_is_zero(a->coeffs, len) ? 0 : len;

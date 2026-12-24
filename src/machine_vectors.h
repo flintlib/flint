@@ -66,6 +66,16 @@
 extern "C" {
 #endif
 
+/*
+    muladd returns a b + c for code that needs speed rather than a single
+    rounding. On AVX2, AVX-512 and NEON it is fmadd (an FMA instruction);
+    on the generic backends it is a * b + c, which the compiler may or may
+    not contract into an FMA, whereas fmadd calls fma lane by lane, which
+    is slow where the target has no FMA instruction.
+*/
+#define FLINT_MV_MULADD_IS_FMADD(V) \
+FLINT_FORCE_INLINE V V##_muladd(V a, V b, V c) { return V##_fmadd(a, b, c); }
+
 #if defined(__AVX2__) && !defined(FLINT_MACHINE_VECTORS_GENERIC)
 /*
     In general the machine vector types should either be passed by const ref or
@@ -484,9 +494,6 @@ FLINT_FORCE_INLINE vec4d vec4d_cmp_gt(vec4d a, vec4d b) {
     (~a) & b.
     vec4d_bits_* view each lane as a uint64_t: add and sub are modulo
     2^64 and the shifts are logical.
-    vec4d_fmadd_fused, vec4d_fmsub_fused and vec4d_fnmadd_fused round
-    a*b+c, a*b-c and -a*b+c once on every backend (unlike vec4d_fmadd
-    etc., which the generic backends compute unfused).
     vec4di holds 4 table indices: vec4d_to_index(a) converts lanes
     holding integers in [0, 2^31), and vec4d_gather(t, i) returns
     {t[i0], t[i1], t[i2], t[i3]}.
@@ -567,40 +574,6 @@ FLINT_FORCE_INLINE vec4d vec4d_bits_shl(vec4d a, int n) {
 FLINT_FORCE_INLINE vec4d vec4d_bits_shr(vec4d a, int n) {
     return _mm256_castsi256_pd(_mm256_srli_epi64(_mm256_castpd_si256(a), n));
 }
-
-#if defined(__FMA__) || defined(_MSC_VER)
-FLINT_FORCE_INLINE vec4d vec4d_fmadd_fused(vec4d a, vec4d b, vec4d c) {
-    return _mm256_fmadd_pd(a, b, c);
-}
-
-FLINT_FORCE_INLINE vec4d vec4d_fmsub_fused(vec4d a, vec4d b, vec4d c) {
-    return _mm256_fmsub_pd(a, b, c);
-}
-
-FLINT_FORCE_INLINE vec4d vec4d_fnmadd_fused(vec4d a, vec4d b, vec4d c) {
-    return _mm256_fnmadd_pd(a, b, c);
-}
-#else
-/* AVX2 without FMA (e.g. -mavx2 without -mfma): the library fma() */
-FLINT_FORCE_INLINE vec4d _vec4d_fma_lanes(vec4d a, vec4d b, vec4d c) {
-    double x[4], y[4], z[4];
-    _mm256_storeu_pd(x, a); _mm256_storeu_pd(y, b); _mm256_storeu_pd(z, c);
-    return _mm256_set_pd(fma(x[3], y[3], z[3]), fma(x[2], y[2], z[2]),
-                         fma(x[1], y[1], z[1]), fma(x[0], y[0], z[0]));
-}
-
-FLINT_FORCE_INLINE vec4d vec4d_fmadd_fused(vec4d a, vec4d b, vec4d c) {
-    return _vec4d_fma_lanes(a, b, c);
-}
-
-FLINT_FORCE_INLINE vec4d vec4d_fmsub_fused(vec4d a, vec4d b, vec4d c) {
-    return _vec4d_fma_lanes(a, b, _mm256_xor_pd(c, _mm256_set1_pd(-0.0)));
-}
-
-FLINT_FORCE_INLINE vec4d vec4d_fnmadd_fused(vec4d a, vec4d b, vec4d c) {
-    return _vec4d_fma_lanes(_mm256_xor_pd(a, _mm256_set1_pd(-0.0)), b, c);
-}
-#endif
 
 typedef __m128i vec4di;
 
@@ -741,6 +714,14 @@ FLINT_FORCE_INLINE vec4n vec4n_addmod_limited(vec4n a, vec4n b, vec4n n)
     return _mm256_blendv_epi8(t, s, m);
 }
 
+/* for n <= 2^31: a + b < 2^32 fits in the low halves of the lanes, and is
+   reduced by a minimum on 32-bit lanes (the high halves stay zero) */
+FLINT_FORCE_INLINE vec4n vec4n_addmod_31(vec4n a, vec4n b, vec4n n)
+{
+    vec4n s = vec4n_add(a, b);
+    return _mm256_min_epu32(s, _mm256_sub_epi32(s, n));
+}
+
 FLINT_FORCE_INLINE vec4n vec4n_addmod(vec4n a, vec4n b, vec4n n)
 {
     vec4n tt = vec4n_set_n(0x8000000000000000);
@@ -759,9 +740,17 @@ FLINT_FORCE_INLINE vec4n vec4n_addmod(vec4n a, vec4n b, vec4n n)
 #endif
 }
 
+/* the products of the low 32 bits of the lanes, as unsigned 64-bit integers
+ * (vec4n_mul) or as signed ones, modulo 2^64 (vec4n_mul_signed); AVX2 and
+ * NEON only */
 FLINT_FORCE_INLINE vec4n vec4n_mul(vec4n u, vec4n v)
 {
     return _mm256_mul_epu32(u, v);
+}
+
+FLINT_FORCE_INLINE vec4n vec4n_mul_signed(vec4n u, vec4n v)
+{
+    return _mm256_mul_epi32(u, v);
 }
 
 // compilers accept non-(compile-time-)constant b with srli
@@ -1497,7 +1486,17 @@ FLINT_FORCE_INLINE vec16fz vec16fz_fnmadd(vec16fz a, vec16fz b, vec16fz c) {
 FLINT_FORCE_INLINE vec16fz vec16fz_floor(vec16fz a) {
     return _mm512_floor_ps(a);
 }
+
+FLINT_MV_MULADD_IS_FMADD(vec8dz)
+FLINT_MV_MULADD_IS_FMADD(vec16fz)
 #endif
+
+FLINT_MV_MULADD_IS_FMADD(vec1d)
+FLINT_MV_MULADD_IS_FMADD(vec4d)
+FLINT_MV_MULADD_IS_FMADD(vec8d)
+FLINT_MV_MULADD_IS_FMADD(vec1f)
+FLINT_MV_MULADD_IS_FMADD(vec4f)
+FLINT_MV_MULADD_IS_FMADD(vec8f)
 
 #elif (defined(__ARM_NEON) || defined(_M_ARM64)) \
         && !defined(FLINT_MACHINE_VECTORS_GENERIC)
@@ -1881,9 +1880,11 @@ FLINT_FORCE_INLINE vec2d vec2d_fnmadd(vec2d a, vec2d b, vec2d c) {
     return vfmsq_f64(c, a, b);
 }
 
-/* these two might be slow due to the extra negation */
+/* these two might be slow due to the extra negation; fmsub computes
+   a b + (-c), as fma(a, b, -c) and the other backends, rather than
+   -(c - a b), which has the other sign for an exact zero */
 FLINT_FORCE_INLINE vec2d vec2d_fmsub(vec2d a, vec2d b, vec2d c) {
-    return vnegq_f64(vfmsq_f64(c, a, b));
+    return vfmaq_f64(vnegq_f64(c), a, b);
 }
 
 FLINT_FORCE_INLINE vec2d vec2d_fnmsub(vec2d a, vec2d b, vec2d c) {
@@ -2171,21 +2172,6 @@ FLINT_FORCE_INLINE vec4d vec4d_bits_shr(vec4d a, int n) {
     return vec4d_set_vec2d2(vec2d_bits_shr(a.e1, n), vec2d_bits_shr(a.e2, n));
 }
 
-FLINT_FORCE_INLINE vec4d vec4d_fmadd_fused(vec4d a, vec4d b, vec4d c) {
-    return vec4d_fmadd(a, b, c);
-}
-
-/* (a b + (-c), unlike vec2d_fmsub, which is -(c - a b) and differs
-   in the sign of an exact zero) */
-FLINT_FORCE_INLINE vec4d vec4d_fmsub_fused(vec4d a, vec4d b, vec4d c) {
-    return vec4d_set_vec2d2(vfmaq_f64(vnegq_f64(c.e1), a.e1, b.e1),
-                            vfmaq_f64(vnegq_f64(c.e2), a.e2, b.e2));
-}
-
-FLINT_FORCE_INLINE vec4d vec4d_fnmadd_fused(vec4d a, vec4d b, vec4d c) {
-    return vec4d_fnmadd(a, b, c);
-}
-
 FLINT_FORCE_INLINE vec4d vec4d_permute_0_1_1_0(vec4d a) {
     return vec4d_set_vec2d2(a.e1, vextq_f64(a.e1, a.e1, 1));
 }
@@ -2422,6 +2408,25 @@ FLINT_FORCE_INLINE vec2n vec2n_addmod_limited(vec2n a, vec2n b, vec2n n) {
     return vec2n_sub(s, vandq_u64(n, mask));
 }
 
+/* (a + b) % n for n <= 2^31, as vec4n_addmod_31 on AVX2 */
+FLINT_FORCE_INLINE vec2n vec2n_addmod_31(vec2n a, vec2n b, vec2n n) {
+    uint32x4_t s = vreinterpretq_u32_u64(vaddq_u64(a, b));
+
+    return vreinterpretq_u64_u32(vminq_u32(s, vsubq_u32(s, vreinterpretq_u32_u64(n))));
+}
+
+/* the products of the low 32 bits of the lanes, unsigned or signed, as
+   vec4n_mul and vec4n_mul_signed (xtn, then umull or smull) */
+FLINT_FORCE_INLINE vec2n vec2n_mul(vec2n a, vec2n b) {
+    return vmull_u32(vmovn_u64(a), vmovn_u64(b));
+}
+
+FLINT_FORCE_INLINE vec2n vec2n_mul_signed(vec2n a, vec2n b) {
+    return vreinterpretq_u64_s64(vmull_s32(
+                vreinterpret_s32_u32(vmovn_u64(a)),
+                vreinterpret_s32_u32(vmovn_u64(b))));
+}
+
 /* vec4n -- NEON/ARM64 *********************************************/
 
 FLINT_FORCE_INLINE vec4d vec4n_convert_limited_vec4d(vec4n a) {
@@ -2527,6 +2532,9 @@ EXTEND_VEC_DEF2(vec2n, vec4n, _add)
 EXTEND_VEC_DEF2(vec2n, vec4n, _sub)
 EXTEND_VEC_DEF3(vec2n, vec4n, _addmod)
 EXTEND_VEC_DEF3(vec2n, vec4n, _addmod_limited)
+EXTEND_VEC_DEF3(vec2n, vec4n, _addmod_31)
+EXTEND_VEC_DEF2(vec2n, vec4n, _mul)
+EXTEND_VEC_DEF2(vec2n, vec4n, _mul_signed)
 
 /* vec8n -- NEON/ARM64 *********************************************/
 
@@ -2726,6 +2734,14 @@ FLINT_FORCE_INLINE void vec8f_store(float* z, vec8f a) {
 #undef EXTEND_VEC_DEF1
 #undef EXTEND_VEC_DEF0
 
+FLINT_MV_MULADD_IS_FMADD(vec1d)
+FLINT_MV_MULADD_IS_FMADD(vec2d)
+FLINT_MV_MULADD_IS_FMADD(vec4d)
+FLINT_MV_MULADD_IS_FMADD(vec8d)
+FLINT_MV_MULADD_IS_FMADD(vec1f)
+FLINT_MV_MULADD_IS_FMADD(vec4f)
+FLINT_MV_MULADD_IS_FMADD(vec8f)
+
 
 #else
 
@@ -2746,14 +2762,21 @@ FLINT_FORCE_INLINE void vec8f_store(float* z, vec8f a) {
 
     These tiers currently implement the subset of the interface needed by
     flint_sgemm/flint_dgemm: load/store (plain, aligned, unaligned), zero,
-    set_d/set_f, add, sub, mul, fmadd, fnmadd, floor, for
+    set_d/set_f, add, sub, mul, muladd, fmadd, fnmadd, floor, for
     vec1d/vec2d/vec4d/vec8d and vec1f/vec4f/vec8f/vec16f, and for vec4d
     also the operations used by dfloat (masks, bitwise operations,
     integer lanes, fused multiply-adds, permutes, gathers; see the AVX2
-    section). Note that fmadd and fnmadd round twice here, whereas the
-    _fused variants always round once. Other operations are deliberately
-    absent rather than emulated badly; add them here as callers need
-    them.
+    section). Other operations are deliberately absent rather than
+    emulated badly; add them here as callers need them.
+
+    fmadd, fnmadd and vec4d_fmsub round once, as on the other backends:
+    code written for AVX2 or NEON, such as the error-free product
+    h = a*b, l = fmsub(a, b, h) of the modular arithmetic, relies on it,
+    and the same code must not silently compute something else when it
+    is compiled for another target. They are computed lane by lane with
+    fma and fmaf, which is slow where the target has no FMA instruction.
+    muladd computes a * b + c, which the compiler may or may not contract
+    into a single FMA (see the comment on muladd at the top).
 */
 
 typedef double vec1d;
@@ -2788,7 +2811,7 @@ typedef double vec4d __attribute__((vector_size(32)));
 typedef float vec4f __attribute__((vector_size(16)));
 typedef float vec8f __attribute__((vector_size(32)));
 
-# define VEC_GENERIC_DEF(V, S, N, SUF, FLOOR1) \
+# define VEC_GENERIC_DEF(V, S, N, SUF, FLOOR1, FMA1) \
 FLINT_FORCE_INLINE V V##_load_unaligned(const S* a) { \
     V z; memcpy(&z, a, sizeof(z)); return z; \
 } \
@@ -2814,8 +2837,15 @@ FLINT_FORCE_INLINE V V##_set_##SUF(S a) { \
 FLINT_FORCE_INLINE V V##_add(V a, V b) { return a + b; } \
 FLINT_FORCE_INLINE V V##_sub(V a, V b) { return a - b; } \
 FLINT_FORCE_INLINE V V##_mul(V a, V b) { return a * b; } \
-FLINT_FORCE_INLINE V V##_fmadd(V a, V b, V c) { return a * b + c; } \
-FLINT_FORCE_INLINE V V##_fnmadd(V a, V b, V c) { return c - a * b; } \
+FLINT_FORCE_INLINE V V##_muladd(V a, V b, V c) { return a * b + c; } \
+FLINT_FORCE_INLINE V V##_fmadd(V a, V b, V c) { \
+    for (int i = 0; i < N; i++) a[i] = FMA1(a[i], b[i], c[i]); \
+    return a; \
+} \
+FLINT_FORCE_INLINE V V##_fnmadd(V a, V b, V c) { \
+    for (int i = 0; i < N; i++) a[i] = FMA1(-a[i], b[i], c[i]); \
+    return a; \
+} \
 FLINT_FORCE_INLINE V V##_floor(V a) { \
     for (int i = 0; i < N; i++) a[i] = FLOOR1(a[i]); \
     return a; \
@@ -2849,10 +2879,9 @@ typedef struct {float v[8];} vec8f;
 # define VEC_SC_ADD(i) z.v[i] = a.v[i] + b.v[i];
 # define VEC_SC_SUB(i) z.v[i] = a.v[i] - b.v[i];
 # define VEC_SC_MUL(i) z.v[i] = a.v[i] * b.v[i];
-# define VEC_SC_FMADD(i) z.v[i] = a.v[i] * b.v[i] + c.v[i];
-# define VEC_SC_FNMADD(i) z.v[i] = c.v[i] - a.v[i] * b.v[i];
+# define VEC_SC_MULADD(i) z.v[i] = a.v[i] * b.v[i] + c.v[i];
 
-# define VEC_GENERIC_DEF(V, S, N, SUF, FLOOR1) \
+# define VEC_GENERIC_DEF(V, S, N, SUF, FLOOR1, FMA1) \
 FLINT_FORCE_INLINE V V##_load_unaligned(const S* a) { \
     V z; VEC_SC_EACH##N(VEC_SC_LOAD) return z; \
 } \
@@ -2886,11 +2915,20 @@ FLINT_FORCE_INLINE V V##_sub(V a, V b) { \
 FLINT_FORCE_INLINE V V##_mul(V a, V b) { \
     V z; VEC_SC_EACH##N(VEC_SC_MUL) return z; \
 } \
+FLINT_FORCE_INLINE V V##_muladd(V a, V b, V c) { \
+    V z; VEC_SC_EACH##N(VEC_SC_MULADD) return z; \
+} \
 FLINT_FORCE_INLINE V V##_fmadd(V a, V b, V c) { \
-    V z; VEC_SC_EACH##N(VEC_SC_FMADD) return z; \
+    int i; \
+    for (i = 0; i < N; i++) \
+        a.v[i] = FMA1(a.v[i], b.v[i], c.v[i]); \
+    return a; \
 } \
 FLINT_FORCE_INLINE V V##_fnmadd(V a, V b, V c) { \
-    V z; VEC_SC_EACH##N(VEC_SC_FNMADD) return z; \
+    int i; \
+    for (i = 0; i < N; i++) \
+        a.v[i] = FMA1(-a.v[i], b.v[i], c.v[i]); \
+    return a; \
 } \
 FLINT_FORCE_INLINE V V##_floor(V a) { \
     int i; \
@@ -2917,6 +2955,9 @@ FLINT_FORCE_INLINE vec1d vec1d_set_d(double a) { return a; }
 FLINT_FORCE_INLINE vec1d vec1d_add(vec1d a, vec1d b) { return a + b; }
 FLINT_FORCE_INLINE vec1d vec1d_sub(vec1d a, vec1d b) { return a - b; }
 FLINT_FORCE_INLINE vec1d vec1d_mul(vec1d a, vec1d b) { return a * b; }
+FLINT_FORCE_INLINE vec1d vec1d_muladd(vec1d a, vec1d b, vec1d c) {
+    return a * b + c;
+}
 FLINT_FORCE_INLINE vec1d vec1d_fmadd(vec1d a, vec1d b, vec1d c) {
     return fma(a, b, c);
 }
@@ -2936,6 +2977,9 @@ FLINT_FORCE_INLINE vec1f vec1f_set_f(float a) { return a; }
 FLINT_FORCE_INLINE vec1f vec1f_add(vec1f a, vec1f b) { return a + b; }
 FLINT_FORCE_INLINE vec1f vec1f_sub(vec1f a, vec1f b) { return a - b; }
 FLINT_FORCE_INLINE vec1f vec1f_mul(vec1f a, vec1f b) { return a * b; }
+FLINT_FORCE_INLINE vec1f vec1f_muladd(vec1f a, vec1f b, vec1f c) {
+    return a * b + c;
+}
 FLINT_FORCE_INLINE vec1f vec1f_fmadd(vec1f a, vec1f b, vec1f c) {
     return fmaf(a, b, c);
 }
@@ -2946,10 +2990,10 @@ FLINT_FORCE_INLINE vec1f vec1f_floor(vec1f a) { return floorf(a); }
 
 /* vec4d, vec4f, vec8f -- generic ******************************************/
 
-VEC_GENERIC_DEF(vec2d, double, 2, d, floor)
-VEC_GENERIC_DEF(vec4d, double, 4, d, floor)
-VEC_GENERIC_DEF(vec4f, float, 4, f, floorf)
-VEC_GENERIC_DEF(vec8f, float, 8, f, floorf)
+VEC_GENERIC_DEF(vec2d, double, 2, d, floor, fma)
+VEC_GENERIC_DEF(vec4d, double, 4, d, floor, fma)
+VEC_GENERIC_DEF(vec4f, float, 4, f, floorf, fmaf)
+VEC_GENERIC_DEF(vec8f, float, 8, f, floorf, fmaf)
 
 #undef VEC_GENERIC_DEF
 
@@ -2988,6 +3032,10 @@ FLINT_FORCE_INLINE V V##_sub(V a, V b) { \
 } \
 FLINT_FORCE_INLINE V V##_mul(V a, V b) { \
     V z = {U##_mul(a.e1, b.e1), U##_mul(a.e2, b.e2)}; return z; \
+} \
+FLINT_FORCE_INLINE V V##_muladd(V a, V b, V c) { \
+    V z = {U##_muladd(a.e1, b.e1, c.e1), U##_muladd(a.e2, b.e2, c.e2)}; \
+    return z; \
 } \
 FLINT_FORCE_INLINE V V##_fmadd(V a, V b, V c) { \
     V z = {U##_fmadd(a.e1, b.e1, c.e1), U##_fmadd(a.e2, b.e2, c.e2)}; \
@@ -3085,10 +3133,7 @@ VEC4D_GEN1(round, nearbyint(x))
 VEC4D_GEN2(div, x / y)
 VEC4D_GEN2(min, x < y ? x : y)
 VEC4D_GEN2(max, x > y ? x : y)
-VEC4D_GEN3(fmsub, x * y - w)
-VEC4D_GEN3(fmadd_fused, fma(x, y, w))
-VEC4D_GEN3(fmsub_fused, fma(x, y, -w))
-VEC4D_GEN3(fnmadd_fused, fma(-x, y, w))
+VEC4D_GEN3(fmsub, fma(x, y, -w))
 VEC4D_GEN3(blendv, (_vec4d_d2u(w) >> 63) ? y : x)
 
 VEC4D_GEN2(cmp_eq, x == y ? VEC4D_TRUE : 0.0)
@@ -3319,6 +3364,8 @@ void flint_dgemm_fallback(slong m, slong k, slong n,
                           const double * A, slong lda,
                           const double * B, slong ldb,
                           double * C, slong ldc);
+
+#undef FLINT_MV_MULADD_IS_FMADD
 
 #ifdef __cplusplus
 }

@@ -344,7 +344,14 @@ void acb_poly_mul(acb_poly_t res, const acb_poly_t poly1,
 
 void _acb_poly_mulmid_transpose(acb_ptr z, acb_srcptr x, slong xlen, acb_srcptr y, slong ylen, slong nlo, slong nhi, slong prec);
 int _acb_poly_mulmid_fmpzi(acb_ptr z, acb_srcptr x, slong xlen, acb_srcptr y, slong ylen, slong nlo, slong nhi, slong prec);
-int _acb_poly_mulmid_use_fmpzi(slong len1, slong len2, slong nlo, slong nhi, slong prec, int squaring);
+#define ACB_POLY_MULMID_CLASSICAL 0
+#define ACB_POLY_MULMID_TRANSPOSE 1
+#define ACB_POLY_MULMID_FMPZI 2
+void _acb_poly_get_scale(fmpz_t scale, acb_srcptr x, slong xlen, acb_srcptr y, slong ylen);
+void _acb_vec_block_stats(slong * nblocks, double * sum_height, double * sum_len_height,
+    acb_srcptr x, slong len, const fmpz_t scale, slong prec);
+int _acb_poly_mulmid_method(int * fallback, acb_srcptr poly1, slong len1,
+    acb_srcptr poly2, slong len2, slong nlo, slong nhi, slong prec);
 void acb_poly_mulmid_transpose(acb_poly_t res, const acb_poly_t poly1, const acb_poly_t poly2, slong nlo, slong nhi, slong prec);
 void _acb_poly_mulmid_classical(acb_ptr z, acb_srcptr x, slong xlen, acb_srcptr y, slong ylen, slong nlo, slong nhi, slong prec);
 void acb_poly_mulmid_classical(acb_poly_t res, const acb_poly_t poly1, const acb_poly_t poly2, slong nlo, slong nhi, slong prec);

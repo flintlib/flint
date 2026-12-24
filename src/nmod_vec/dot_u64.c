@@ -31,17 +31,11 @@
 
 #include "nmod.h"
 #include "nmod_vec.h"
+#include "impl_simd.h"
 
 #if NMOD_VEC_HAVE_DOT_U64
 
 #include <immintrin.h>
-
-/* the smaller of the minimal lengths of the two bands */
-#if NMOD_VEC_DOT3_U64_MIN_LEN <= NMOD_VEC_DOT_U64_MIN_LEN
-# define U64_DIRECT_MIN_LEN NMOD_VEC_DOT3_U64_MIN_LEN
-#else
-# define U64_DIRECT_MIN_LEN NMOD_VEC_DOT_U64_MIN_LEN
-#endif
 
 /* iterations between two dumps: 250 + 1 (masked tail) halves per lane,
    so that the sums of two accumulators stay below 2^61 */
@@ -134,21 +128,12 @@ u64_dot_acc_dump(ulong * t2, ulong * t1, ulong * t0, const u64_dot_acc * a)
     }                                                                       \
                                                                             \
     u64_dot_acc_dump(&t2, &t1, &t0, &acc);                                  \
-    NMOD_RED(t2, t2, mod);                                                  \
-    NMOD_RED3(res, t2, t1, t0, mod);                                        \
+    _NMOD_VEC_DOT3_RED(res, t2, t1, t0, mod);                               \
     return res;
 
 ulong
-_nmod_vec_dot_u64(nn_srcptr vec1, nn_srcptr vec2, slong len, nmod_t mod)
+_nv_dot_u64(nn_srcptr vec1, nn_srcptr vec2, slong len, nmod_t mod)
 {
-    /* the parameters may come from a longer length: short products are
-       faster with the scalar code, chosen for this length (_DOT2 when the
-       sum fits two limbs, _DOT3_ACC when the modulus allows it); below
-       U64_DIRECT_MIN_LEN _nmod_vec_dot_params never returns u64, so this
-       cannot come back here */
-    if (len < U64_DIRECT_MIN_LEN)
-        return _nmod_vec_dot(vec1, vec2, len, mod, _nmod_vec_dot_params(len, mod));
-
 #define LOAD2(k) _mm512_loadu_si512((const void *) (vec2 + (k)))
 #define LOAD2_MASKED(k, m) _mm512_maskz_loadu_epi64(m, (const void *) (vec2 + (k)))
     U64_DOT_BODY(LOAD2, LOAD2_MASKED)
@@ -157,11 +142,8 @@ _nmod_vec_dot_u64(nn_srcptr vec1, nn_srcptr vec2, slong len, nmod_t mod)
 }
 
 ulong
-_nmod_vec_dot_u64_rev(nn_srcptr vec1, nn_srcptr vec2, slong len, nmod_t mod)
+_nv_dot_u64_rev(nn_srcptr vec1, nn_srcptr vec2, slong len, nmod_t mod)
 {
-    if (len < U64_DIRECT_MIN_LEN)
-        return _nmod_vec_dot_rev(vec1, vec2, len, mod, _nmod_vec_dot_params(len, mod));
-
     /* as in dot_u52.c */
     const __m512i rev = _mm512_set_epi64(0, 1, 2, 3, 4, 5, 6, 7);
 #define LOAD2(k) _mm512_permutexvar_epi64(rev, \
@@ -175,13 +157,24 @@ _nmod_vec_dot_u64_rev(nn_srcptr vec1, nn_srcptr vec2, slong len, nmod_t mod)
 #undef LOAD2_MASKED
 }
 
+/* exported, for t-dot_simd and callers outside FLINT; the functions of the
+   bands call the hidden functions above (impl_simd.h) */
+ulong
+_nmod_vec_dot_u64(nn_srcptr vec1, nn_srcptr vec2, slong len, nmod_t mod)
+{
+    return _nv_dot_u64(vec1, vec2, len, mod);
+}
+
+ulong
+_nmod_vec_dot_u64_rev(nn_srcptr vec1, nn_srcptr vec2, slong len, nmod_t mod)
+{
+    return _nv_dot_u64_rev(vec1, vec2, len, mod);
+}
+
 ulong
 _nmod_vec_dot_u64_ptr(nn_srcptr vec1, const nn_ptr * vec2, slong offset,
                       slong len, nmod_t mod)
 {
-    if (len < U64_DIRECT_MIN_LEN)
-        return _nmod_vec_dot_ptr(vec1, vec2, offset, len, mod, _nmod_vec_dot_params(len, mod));
-
     const void * base = (const void *) (offset * (slong) sizeof(ulong));
 #define LOAD2(k) _mm512_i64gather_epi64( \
         _mm512_loadu_si512((const void *) (vec2 + (k))), base, 1)
@@ -195,7 +188,7 @@ _nmod_vec_dot_u64_ptr(nn_srcptr vec1, const nn_ptr * vec2, slong offset,
 
 #else
 
-/* never selected by _nmod_vec_dot_params without AVX512-IFMA */
+/* never chosen by _nmod_vec_dot2 and _nmod_vec_dot3(_acc) without AVX512-IFMA */
 ulong
 _nmod_vec_dot_u64(nn_srcptr vec1, nn_srcptr vec2, slong len, nmod_t mod)
 {

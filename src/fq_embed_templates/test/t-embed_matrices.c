@@ -77,9 +77,10 @@ TEST_TEMPLATE_FUNCTION_START(T, embed_matrices, state)
             TEMPLATE(B, mat_t) embed, project, comp, one;
             slong m, n;
 
+            /* (degrees n = m j up to 150 cost seconds; up to 40 suffice) */
             while (TEMPLATE(T, ctx_init_randtest)(ctx1, state, 3),
                     m = TEMPLATE(T, ctx_degree)(ctx1),
-                    m == 1)
+                    m == 1 || m * j > 40)
             {
                 TEMPLATE(T, ctx_clear)(ctx1);
             }

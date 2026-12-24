@@ -62,11 +62,73 @@ extern "C" {
     NMOD_RED2(r, v_hi, a_lo, mod); \
   } while (0)
 
+/* (a_hi B + a_lo) mod n for a_hi B + a_lo < 2^(nu + FLINT_BITS - 2), where nu = FLINT_BITS - norm
+ * satisfies 3 <= nu <= FLINT_BITS - 1, see doc/src/algorithms/arithmetic/barrett.md */
+#define NMOD_RED2_BOUNDED(r, a_hi, a_lo, mod) \
+  do { \
+    const ulong hxx = (a_hi); \
+    const ulong lxx = (a_lo); \
+    const ulong mxx = ((mod).ninv >> 1) | (UWORD(1) << (FLINT_BITS - 1)); \
+    const unsigned int sxx = FLINT_BITS - 2 - (mod).norm; \
+    const ulong xxx = (hxx << (FLINT_BITS - sxx)) | (lxx >> sxx); \
+    const ulong rxx = lxx - (n_mulhi(xxx, mxx) >> 1) * (mod).n; \
+    (r) = (rxx >= (mod).n) ? rxx - (mod).n : rxx; \
+  } while (0)
+
+/* the same, also setting q to the quotient (which is < 2^(FLINT_BITS - 1));
+   the correction is branch-free */
+#define NMOD_DIVREM2_BOUNDED(q, r, a_hi, a_lo, mod) \
+  do { \
+    const ulong hxx = (a_hi); \
+    const ulong lxx = (a_lo); \
+    const ulong mxx = ((mod).ninv >> 1) | (UWORD(1) << (FLINT_BITS - 1)); \
+    const unsigned int sxx = FLINT_BITS - 2 - (mod).norm; \
+    const ulong xxx = (hxx << (FLINT_BITS - sxx)) | (lxx >> sxx); \
+    const ulong qxx = n_mulhi(xxx, mxx) >> 1; \
+    const ulong rxx = lxx - qxx * (mod).n; \
+    const ulong cxx = -(ulong) (rxx >= (mod).n); \
+    (q) = qxx - cxx; \
+    (r) = rxx - (cxx & (mod).n); \
+  } while (0)
+
 #define NMOD_RED3(r, a_hi, a_me, a_lo, mod) \
   do { \
     ulong v_hi;	\
     NMOD_RED2(v_hi, a_hi, a_me, mod); \
     NMOD_RED2(r, v_hi, a_lo, mod); \
+  } while (0)
+
+/* T mod n for T < 2^(nu + 2 FLINT_BITS - 2), 3 <= nu < FLINT_BITS (see the documentation) */
+#define NMOD_RED3_BOUNDED(r, a_hi, a_me, a_lo, mod) \
+  do { \
+    ulong v_hi;	\
+    NMOD_RED2_BOUNDED(v_hi, a_hi, a_me, mod); \
+    NMOD_RED2(r, v_hi, a_lo, mod); \
+  } while (0)
+
+/* (a_hi B^2 + a_me B + a_lo) mod n for n >= 2^(FLINT_BITS - 1), with
+ * b1 = B mod n and b2 = B^2 mod n: see doc: algorithms/arithmetic/barrett#fold */
+#define NMOD_RED3_FOLD_FULLWORD(r, a_hi, a_me, a_lo, b1, b2, mod) \
+  do { \
+    ulong fhxx, flxx, fh2xx, fl2xx; \
+    umul_ppmm(fhxx, flxx, (a_hi), (b2)); \
+    umul_ppmm(fh2xx, fl2xx, (a_me), (b1)); \
+    add_ssaaaa(fhxx, flxx, fhxx, flxx, fh2xx, fl2xx); \
+    add_ssaaaa(fhxx, flxx, fhxx, flxx, UWORD(0), (a_lo)); \
+    if (fhxx >= (mod).n) fhxx -= (mod).n; \
+    NMOD_RED2_FULLWORD(r, fhxx, flxx, mod); \
+  } while (0)
+
+/* the same without the subtraction, for a_hi <= ymax where
+ * _nmod_red3_fold_can_skip_sub(ymax, b1, b2, mod) */
+#define NMOD_RED3_FOLD_FULLWORD_NOSUB(r, a_hi, a_me, a_lo, b1, b2, mod) \
+  do { \
+    ulong fhxx, flxx, fh2xx, fl2xx; \
+    umul_ppmm(fhxx, flxx, (a_hi), (b2)); \
+    umul_ppmm(fh2xx, fl2xx, (a_me), (b1)); \
+    add_ssaaaa(fhxx, flxx, fhxx, flxx, fh2xx, fl2xx); \
+    add_ssaaaa(fhxx, flxx, fhxx, flxx, UWORD(0), (a_lo)); \
+    NMOD_RED2_FULLWORD(r, fhxx, flxx, mod); \
   } while (0)
 
 #define NMOD_BITS(mod) (FLINT_BITS - ((mod).norm))
@@ -134,6 +196,61 @@ extern "C" {
     rxx = (rxx < nxx ? rxx : rxx - nxx); \
     (res) = rxx; \
   } while (0)
+
+/* Three-word reductions for any modulus n >= 2, with the constants computed
+ * once: n_lll_mod_barrett for n < 2^(FLINT_BITS - 1), the fold otherwise
+ * (NMOD_RED3_FOLD_FULLWORD, or its version without the subtraction when the
+ * top words are known to be at most ymax). */
+typedef struct
+{
+    ulong qhi, qlo;     /* floor(B^2 / n), used for n < 2^(FLINT_BITS - 1) */
+    ulong b1, b2;       /* B mod n, B^2 mod n */
+    int nosub;          /* NMOD_RED3_FOLD_FULLWORD_NOSUB applies */
+}
+nmod_red3_precomp_struct;
+
+/* whether a_hi b2 + a_me b1 + a_lo < n B for every a_hi <= ymax and all
+ * words a_me, a_lo, that is, ymax b2 + (B - 1)(b1 + 1) < n B: then the fold
+ * of NMOD_RED3_FOLD_FULLWORD has a high word below n */
+NMOD_INLINE int
+_nmod_red3_fold_can_skip_sub(ulong ymax, ulong b1, ulong b2, nmod_t mod)
+{
+    ulong h, l, cy;
+
+    umul_ppmm(h, l, ymax, b2);
+    /* (B - 1)(b1 + 1) = b1 B + (B - 1 - b1), with b1 < n */
+    add_sssaaaaaa(cy, h, l, UWORD(0), h, l, UWORD(0), b1, ~b1);
+    return cy == 0 && h < mod.n;
+}
+
+/* the top words of the values to reduce are at most ymax (used for full-word
+ * n only; UWORD_MAX for no bound) */
+NMOD_INLINE void
+_nmod_red3_precomp_init(nmod_red3_precomp_struct * P, ulong ymax, nmod_t mod)
+{
+    n_ll_barrett_precomp_preinv(&P->qhi, &P->qlo, &P->b1, &P->b2, mod.n, mod.ninv);
+    P->nosub = (mod.norm == 0)
+                && _nmod_red3_fold_can_skip_sub(ymax, P->b1, P->b2, mod);
+}
+
+/* forced inline: called in inner loops (clang does not inline it otherwise);
+ * in a loop, testing P->nosub out of it and calling
+ * NMOD_RED3_FOLD_FULLWORD_NOSUB directly is faster with clang */
+FLINT_FORCE_INLINE ulong
+_nmod_red3_precomp(ulong a_hi, ulong a_me, ulong a_lo,
+                   const nmod_red3_precomp_struct * P, nmod_t mod)
+{
+    ulong r;
+
+    if (mod.norm != 0)
+        return n_lll_mod_barrett(a_hi, a_me, a_lo, mod.n, P->qhi, P->qlo, P->b1, P->b2);
+    else if (P->nosub)
+        NMOD_RED3_FOLD_FULLWORD_NOSUB(r, a_hi, a_me, a_lo, P->b1, P->b2, mod);
+    else
+        NMOD_RED3_FOLD_FULLWORD(r, a_hi, a_me, a_lo, P->b1, P->b2, mod);
+
+    return r;
+}
 
 NMOD_INLINE
 ulong _nmod_mulmod_precomp_shoup(ulong a, nmod_t mod)
@@ -282,13 +399,79 @@ ulong nmod_addmul(ulong s, ulong a, ulong b, nmod_t mod)
        (r) = nmod_addmul((r), (a), (b), (mod)); \
     } while (0)
 
-// TODO doc  a*b + c*d
 NMOD_INLINE
 ulong nmod_fmma(ulong a, ulong b, ulong c, ulong d, nmod_t mod)
 {
+    FLINT_ASSERT(a < mod.n);
+    FLINT_ASSERT(b < mod.n);
+    FLINT_ASSERT(c < mod.n);
+    FLINT_ASSERT(d < mod.n);
+
+    /* for n < 2^(FLINT_BITS - 1), one reduction of the two-word sum.
+     * NOTE: the test is on n rather than on mod.norm, so that the other branch
+     * is not compiled for norm = 0 specifically (after observing issues with clang
+     * which turned its corrections into branches). */
+    if (mod.n < (UWORD(1) << (FLINT_BITS - 1)))
+    {
+        ulong h1, l1, h2, l2;
+        umul_ppmm(h1, l1, a, b);
+        umul_ppmm(h2, l2, c, d);
+        add_ssaaaa(h1, l1, h1, l1, h2, l2);
+        NMOD_RED2_NONFULLWORD(l1, h1, l1, mod);
+        return l1;
+    }
+
     a = nmod_mul(a, b, mod);
     NMOD_ADDMUL(a, c, d, mod);
     return a;
+}
+
+/* Bounded variants of nmod_mul, nmod_addmul and nmod_fmma (see the documentation) */
+#define NMOD_CAN_USE_MUL_BOUNDED(mod) \
+    ((mod).norm >= 2 && (mod).norm <= FLINT_BITS - 3)
+#define NMOD_CAN_USE_FMMA_BOUNDED(mod) \
+    ((mod).norm >= 3 && (mod).norm <= FLINT_BITS - 3)
+
+NMOD_INLINE
+ulong _nmod_mul_bounded(ulong a, ulong b, nmod_t mod)
+{
+    ulong hi, lo, res;
+    FLINT_ASSERT(NMOD_CAN_USE_MUL_BOUNDED(mod));
+    FLINT_ASSERT(a < mod.n);
+    FLINT_ASSERT(b < mod.n);
+    umul_ppmm(hi, lo, a, b);
+    NMOD_RED2_BOUNDED(res, hi, lo, mod);
+    return res;
+}
+
+NMOD_INLINE
+ulong _nmod_addmul_bounded(ulong s, ulong a, ulong b, nmod_t mod)
+{
+    ulong hi, lo;
+    FLINT_ASSERT(NMOD_CAN_USE_MUL_BOUNDED(mod));
+    FLINT_ASSERT(s < mod.n);
+    FLINT_ASSERT(a < mod.n);
+    FLINT_ASSERT(b < mod.n);
+    umul_ppmm(hi, lo, a, b);
+    add_ssaaaa(hi, lo, hi, lo, 0, s);
+    NMOD_RED2_BOUNDED(lo, hi, lo, mod);
+    return lo;
+}
+
+NMOD_INLINE
+ulong _nmod_fmma_bounded(ulong a, ulong b, ulong c, ulong d, nmod_t mod)
+{
+    ulong h1, l1, h2, l2;
+    FLINT_ASSERT(NMOD_CAN_USE_FMMA_BOUNDED(mod));
+    FLINT_ASSERT(a < mod.n);
+    FLINT_ASSERT(b < mod.n);
+    FLINT_ASSERT(c < mod.n);
+    FLINT_ASSERT(d < mod.n);
+    umul_ppmm(h1, l1, a, b);
+    umul_ppmm(h2, l2, c, d);
+    add_ssaaaa(h1, l1, h1, l1, h2, l2);
+    NMOD_RED2_BOUNDED(l1, h1, l1, mod);
+    return l1;
 }
 
 NMOD_INLINE
@@ -414,10 +597,10 @@ ulong n_ll_redc(ull_t x, ulong n, ulong nred)
     ulong lo = n_mulhi(ull_lo(x) * (-nred), n), hi;
     hi = ull_hi(x);
 
-    if (hi < lo)
-        return hi - lo + n;
-    else
-        return hi - lo;
+    /* correction written branch-free: gcc 14 compiled the if-else form as a
+       branch, and misprediction on unpredictable data slowed things down
+       (products by a scalar 2-4.7x slower, Nov 2026). */
+    return (hi - lo) + (n & -(ulong) (hi < lo));
 }
 
 /* Computes (ab)/R mod n, reducing to [0,n). */

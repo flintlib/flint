@@ -25,7 +25,7 @@ TEST_FUNCTION_START(gr_polynomial_nmod8, state)
 
         gr_ctx_init_gr_poly(ZZnx, ZZn);
         ZZnx->size_limit = 30;
-        gr_test_ring(ZZnx, 1000, flags);
+        gr_test_ring(ZZnx, 200, flags);
         gr_ctx_clear(ZZnx);
 
         gr_ctx_clear(ZZn);

@@ -1,5 +1,7 @@
 /*
     Copyright (C) 2014 Fredrik Johansson
+    Copyright (C) 2026 Fredrik Johansson
+    Developed using Claude Fable 5
 
     This file is part of FLINT.
 
@@ -21,6 +23,7 @@ extern "C" {
 void acb_hypgeom_rising_ui_forward(acb_t res, const acb_t x, ulong n, slong prec);
 void acb_hypgeom_rising_ui_rs(acb_t res, const acb_t x, ulong n, ulong m, slong prec);
 void acb_hypgeom_rising_ui_bs(acb_t res, const acb_t x, ulong n, slong prec);
+void acb_hypgeom_rising_ui_bsgs(acb_t res, const acb_t x, ulong n, slong prec);
 void acb_hypgeom_rising_ui_rec(acb_t res, const acb_t x, ulong n, slong prec);
 void acb_hypgeom_rising_ui(acb_t y, const acb_t x, ulong n, slong prec);
 void acb_hypgeom_rising(acb_t y, const acb_t x, const acb_t n, slong prec);
@@ -28,6 +31,7 @@ void acb_hypgeom_rising(acb_t y, const acb_t x, const acb_t n, slong prec);
 void acb_hypgeom_rising_ui_jet_powsum(acb_ptr res, const acb_t x, ulong n, slong len, slong prec);
 void acb_hypgeom_rising_ui_jet_rs(acb_ptr res, const acb_t x, ulong n, ulong m, slong len, slong prec);
 void acb_hypgeom_rising_ui_jet_bs(acb_ptr res, const acb_t x, ulong n, slong len, slong prec);
+void acb_hypgeom_rising_ui_jet_bsgs(acb_ptr res, const acb_t x, ulong n, slong len, slong prec);
 void acb_hypgeom_rising_ui_jet(acb_ptr res, const acb_t x, ulong n, slong len, slong prec);
 
 void acb_hypgeom_log_rising_ui_jet(acb_ptr res, const acb_t z, ulong r, slong len, slong prec);
@@ -38,9 +42,12 @@ void acb_hypgeom_gamma_stirling_sum_improved(acb_t s, const acb_t z, slong N, sl
 void acb_hypgeom_gamma_stirling(acb_t res, const acb_t x, int reciprocal, slong prec);
 int acb_hypgeom_gamma_taylor(acb_t res, const acb_t x, int reciprocal, slong prec);
 void acb_hypgeom_gamma(acb_t y, const acb_t x, slong prec);
+void acb_hypgeom_gamma_bsgs(acb_t res, const acb_t x, slong prec);
 void acb_hypgeom_rgamma(acb_t y, const acb_t x, slong prec);
 
 void acb_hypgeom_lgamma(acb_t y, const acb_t x, slong prec);
+void acb_hypgeom_lgamma_jet(acb_ptr res, const acb_t x, slong j0, slong len, slong prec);
+void acb_hypgeom_polygamma_ui(acb_t res, ulong m, const acb_t x, slong prec);
 
 void acb_hypgeom_pfq_bound_factor(mag_t C,
     acb_srcptr a, slong p, acb_srcptr b, slong q, const acb_t z, ulong n);
@@ -122,15 +129,34 @@ void acb_hypgeom_u_1f1_series(acb_poly_t res,
 
 void acb_hypgeom_u_1f1(acb_t res, const acb_t a, const acb_t b, const acb_t z, slong prec);
 void acb_hypgeom_u(acb_t res, const acb_t a, const acb_t b, const acb_t z, slong prec);
+void acb_hypgeom_u_integration(acb_t res, const acb_t a, const acb_t b, const acb_t z, slong prec);
 
 int acb_hypgeom_u_use_asymp(const acb_t z, slong prec);
 
 void acb_hypgeom_m_asymp(acb_t res, const acb_t a, const acb_t b, const acb_t z, int regularized, slong prec);
 void acb_hypgeom_m_1f1(acb_t res, const acb_t a, const acb_t b, const acb_t z, int regularized, slong prec);
 void acb_hypgeom_m(acb_t res, const acb_t a, const acb_t b, const acb_t z, int regularized, slong prec);
+void acb_hypgeom_1f1_integration(acb_t res, const acb_t a, const acb_t b, const acb_t z, int regularized, slong prec);
 void acb_hypgeom_1f1(acb_t res, const acb_t a, const acb_t b, const acb_t z, int regularized, slong prec);
 
 void acb_hypgeom_bessel_j_deriv_bound(mag_t res, const acb_t nu, const acb_t z, ulong d);
+void acb_hypgeom_bessel_j_nointegration(acb_t res, const acb_t nu, const acb_t z, slong prec);
+void acb_hypgeom_bessel_y_nointegration(acb_t res, const acb_t nu, const acb_t z, slong prec);
+void acb_hypgeom_bessel_jy_nointegration(acb_t res1, acb_t res2, const acb_t nu, const acb_t z, slong prec);
+void acb_hypgeom_bessel_i_nointegration(acb_t res, const acb_t nu, const acb_t z, slong prec);
+void acb_hypgeom_bessel_k_nointegration(acb_t res, const acb_t nu, const acb_t z, slong prec);
+
+void acb_hypgeom_bessel_j_integration(acb_t res, const acb_t nu, const acb_t z, slong prec);
+void acb_hypgeom_bessel_y_integration(acb_t res, const acb_t nu, const acb_t z, slong prec);
+void acb_hypgeom_bessel_jy_integration(acb_t res1, acb_t res2, const acb_t nu, const acb_t z, slong prec);
+void acb_hypgeom_bessel_h1_integration(acb_t res, const acb_t nu, const acb_t z, slong prec);
+void acb_hypgeom_bessel_h2_integration(acb_t res, const acb_t nu, const acb_t z, slong prec);
+void acb_hypgeom_bessel_i_integration(acb_t res, const acb_t nu, const acb_t z, slong prec);
+void acb_hypgeom_bessel_k_integration(acb_t res, const acb_t nu, const acb_t z, slong prec);
+
+void acb_hypgeom_bessel_h1_asymp(acb_t res, const acb_t nu, const acb_t z, slong prec);
+void acb_hypgeom_bessel_h2_asymp(acb_t res, const acb_t nu, const acb_t z, slong prec);
+
 void acb_hypgeom_bessel_j_0f1(acb_t res, const acb_t nu, const acb_t z, slong prec);
 void acb_hypgeom_bessel_j_asymp(acb_t res, const acb_t nu, const acb_t z, slong prec);
 void acb_hypgeom_bessel_j(acb_t res, const acb_t nu, const acb_t z, slong prec);
@@ -173,11 +199,13 @@ void acb_hypgeom_gamma_upper_1f1a(acb_t res, const acb_t s, const acb_t z, int m
 void acb_hypgeom_gamma_upper_1f1b(acb_t res, const acb_t s, const acb_t z, int modified, slong prec);
 void acb_hypgeom_gamma_upper_singular(acb_t res, slong s, const acb_t z, int modified, slong prec);
 void acb_hypgeom_gamma_upper(acb_t res, const acb_t s, const acb_t z, int modified, slong prec);
+void acb_hypgeom_gamma_upper_nointegration(acb_t res, const acb_t s, const acb_t z, int regularized, slong prec);
 
 void _acb_hypgeom_gamma_upper_series(acb_ptr g, const acb_t s, acb_srcptr h, slong hlen, int regularized, slong n, slong prec);
 void acb_hypgeom_gamma_upper_series(acb_poly_t g, const acb_t s, const acb_poly_t h, int regularized, slong n, slong prec);
 
 void acb_hypgeom_gamma_lower(acb_t res, const acb_t s, const acb_t z, int modified, slong prec);
+void acb_hypgeom_gamma_lower_nointegration(acb_t res, const acb_t s, const acb_t z, int regularized, slong prec);
 
 void _acb_hypgeom_gamma_lower_series(acb_ptr g, const acb_t s, acb_srcptr h, slong hlen, int regularized, slong n, slong prec);
 void acb_hypgeom_gamma_lower_series(acb_poly_t g, const acb_t s, const acb_poly_t h, int regularized, slong n, slong prec);
@@ -259,6 +287,7 @@ void acb_hypgeom_2f1_corner(acb_t res, const acb_t a, const acb_t b, const acb_t
 int acb_hypgeom_2f1_choose(const acb_t z);
 
 void acb_hypgeom_2f1(acb_t res, const acb_t a, const acb_t b, const acb_t c, const acb_t z, int regularized, slong prec);
+void acb_hypgeom_2f1_integration(acb_t res, const acb_t a, const acb_t b, const acb_t c, const acb_t z, int regularized, slong prec);
 
 #define ACB_HYPGEOM_2F1_REGULARIZED 1
 #define ACB_HYPGEOM_2F1_AB 2   /* a-b integer */

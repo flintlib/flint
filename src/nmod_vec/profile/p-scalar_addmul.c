@@ -38,8 +38,12 @@ void sample(void * arg, ulong count)
       n = n_randbits(state, bits);
       if (n == UWORD(0)) n++;
       c = n_randint(state, n);
+      /* res must be reduced modulo the new n */
       for (j = 0; j < length; j++)
+      {
          vec[j] = n_randint(state, n);
+         vec2[j] = n_randint(state, n);
+      }
 
       nmod_init(&mod, n);
 
@@ -72,8 +76,12 @@ void sample_shoup(void * arg, ulong count)
       n = n_randbits(state, bits);
       if (n == UWORD(0)) n++;
       c = n_randint(state, n);
+      /* res must be reduced modulo the new n */
       for (j = 0; j < length; j++)
+      {
          vec[j] = n_randint(state, n);
+         vec2[j] = n_randint(state, n);
+      }
 
       nmod_init(&mod, n);
 
@@ -106,8 +114,12 @@ void sample_generic(void * arg, ulong count)
       n = n_randbits(state, bits);
       if (n == UWORD(0)) n++;
       c = n_randint(state, n);
+      /* res must be reduced modulo the new n */
       for (j = 0; j < length; j++)
+      {
          vec[j] = n_randint(state, n);
+         vec2[j] = n_randint(state, n);
+      }
 
       nmod_init(&mod, n);
 

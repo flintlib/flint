@@ -63,13 +63,30 @@ _nmod_poly_interpolate_nmod_vec_barycentric(nn_ptr poly,
 
     _nmod_poly_product_roots_nmod_vec(P, xs, n, mod);
 
+    /* The weights entry by entry: computing them as n vector products (for
+       each j, all i at once with _nmod_vec_mul) was tried in Nov 2026; it
+       was 0.86-1.29x for the 6-15 points that _nmod_poly_interpolate_nmod_vec
+       sends here, and gained only from 32 points. */
     for (i = 0; i < n; i++)
     {
         w[i] = UWORD(1);
-        for (j = 0; j < n; j++)
+        if (NMOD_IS_HALFLIMB(mod))
         {
-            if (i != j)
-                w[i] = nmod_mul(w[i], nmod_sub(xs[i], xs[j], mod), mod);
+            for (j = 0; j < n; j++)
+                if (i != j)
+                    w[i] = _nmod_mul_halflimb(w[i], nmod_sub(xs[i], xs[j], mod), mod);
+        }
+        else if (NMOD_CAN_USE_MUL_BOUNDED(mod))
+        {
+            for (j = 0; j < n; j++)
+                if (i != j)
+                    w[i] = _nmod_mul_bounded(w[i], nmod_sub(xs[i], xs[j], mod), mod);
+        }
+        else
+        {
+            for (j = 0; j < n; j++)
+                if (i != j)
+                    w[i] = nmod_mul(w[i], nmod_sub(xs[i], xs[j], mod), mod);
         }
         w[i] = n_invmod(w[i], mod.n);
     }
@@ -192,6 +209,8 @@ _newton_to_monomial(nn_ptr ys, nn_srcptr xs, slong n, nmod_t mod)
         t = ys[i];
         ys[i] = ys[i + 1];
 
+        /* nmod_mul would do, but compilers tend to turn its
+           corrections into mispredicted branches in this loop */
         for (j = i + 1; j < n - 1; j++)
         {
             ys[j] = nmod_sub(ys[j + 1],

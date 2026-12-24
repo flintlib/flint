@@ -565,7 +565,7 @@ DF(_mul_d_kernel)(double * res, double * err, const double * x, double y, int tr
 #define K_ADD(a, b) vec4d_add((a), (b))
 #define K_SUB(a, b) vec4d_sub((a), (b))
 #define K_MUL(a, b) vec4d_mul((a), (b))
-#define K_FMS(a, b, c) vec4d_fmsub_fused((a), (b), (c))
+#define K_FMS(a, b, c) vec4d_fmsub((a), (b), (c))
 #define K_NEG(a) vec4d_neg(a)
 #define K_ABS(a) vec4d_abs(a)
 #define K_ZERO vec4d_zero()
@@ -3159,7 +3159,7 @@ DF(_v_div_level)(vec4d * q, const vec4d * x, const vec4d * y, int L, int D)
         if (k + 1 < D)
         {
             p = vec4d_mul(qk[k], y[0]);
-            e = vec4d_fmsub_fused(qk[k], y[0], p);
+            e = vec4d_fmsub(qk[k], y[0], p);
             d0 = vec4d_sub(r[0], p);
             V_TWO_SUM(X[0], X[1], d0, vec4d_neg(e));
             for (i = 2; i < N; i++)
@@ -3347,7 +3347,7 @@ DF(_v_sqrt_kernel)(vec4d * s, const vec4d * x)
     {
         Mn = FLINT_MIN(2 * M, N);
         p = vec4d_mul(s[0], s[0]);
-        e = vec4d_fmsub_fused(s[0], s[0], p);
+        e = vec4d_fmsub(s[0], s[0], p);
         d0 = vec4d_sub(x[0], p);
         V_TWO_SUM(X[0], X[1], d0, vec4d_neg(e));
         for (i = 2; i < N; i++)
@@ -3413,12 +3413,12 @@ DF(_v_rsqrt_kernel)(vec4d * r, const vec4d * x)
     {
         vec4d p, e, q, f, t0, u0;
         p = vec4d_mul(r[0], r[0]);
-        e = vec4d_fmsub_fused(r[0], r[0], p);
+        e = vec4d_fmsub(r[0], r[0], p);
         q = vec4d_mul(x[0], p);
-        f = vec4d_fmsub_fused(x[0], p, q);
+        f = vec4d_fmsub(x[0], p, q);
         t0 = vec4d_sub(vec4d_sub(vec4d_set_d(1.0), q), f);
-        t0 = vec4d_fnmadd_fused(x[0], e, t0);
-        t0 = vec4d_fnmadd_fused(x[1], vec4d_add(p, e), t0);
+        t0 = vec4d_fnmadd(x[0], e, t0);
+        t0 = vec4d_fnmadd(x[1], vec4d_add(p, e), t0);
         u0 = vec4d_mul(vec4d_mul(vec4d_set_d(0.5), r[0]), t0);
         V_TWO_SUM(r[0], r[1], r[0], u0);
     }
@@ -3897,17 +3897,17 @@ DF(_v_exp_core)(vec4d * res, const vec4d * xc)
     d = vec4d_sub(h, vec4d_mul(iv, vec4d_set_d(1.0 / 256.0)));
     bad = vec4d_zero();
     p1 = vec4d_mul(kd, vec4d_set_d(_dfloat_exp_ln2_42[1]));
-    e1 = vec4d_fmsub_fused(kd, vec4d_set_d(_dfloat_exp_ln2_42[1]), p1);
+    e1 = vec4d_fmsub(kd, vec4d_set_d(_dfloat_exp_ln2_42[1]), p1);
     s = vec4d_sub(vec4d_sub(d, p1), e1);
-    p = vec4d_fmadd_fused(s, vec4d_set_d(1.0 / 720.0), vec4d_set_d(1.0 / 120.0));
-    p = vec4d_fmadd_fused(s, p, vec4d_set_d(1.0 / 24.0));
-    p = vec4d_fmadd_fused(s, p, vec4d_set_d(1.0 / 6.0));
-    p = vec4d_fmadd_fused(s, p, vec4d_set_d(0.5));
-    p = vec4d_fmadd_fused(s, p, vec4d_set_d(1.0));
+    p = vec4d_fmadd(s, vec4d_set_d(1.0 / 720.0), vec4d_set_d(1.0 / 120.0));
+    p = vec4d_fmadd(s, p, vec4d_set_d(1.0 / 24.0));
+    p = vec4d_fmadd(s, p, vec4d_set_d(1.0 / 6.0));
+    p = vec4d_fmadd(s, p, vec4d_set_d(0.5));
+    p = vec4d_fmadd(s, p, vec4d_set_d(1.0));
     p = vec4d_mul(s, p);
     base = vec4d_to_index(vec4d_mul(vec4d_add(iv, vec4d_set_d(89.0)), vec4d_set_d(5.0)));
     T = vec4d_gather(&_dfloat_exp_T1[0][0], base);
-    y = vec4d_fmadd_fused(T, p, T);
+    y = vec4d_fmadd(T, p, T);
     DF(_v_pow2_split)(&q1, &q2, kd);
     res[0] = vec4d_mul(vec4d_mul(y, q1), q2);
     return bad;
@@ -4783,7 +4783,7 @@ DF(_v_trig_core)(vec4d * sn, vec4d * cs, const vec4d * xc)
     kd = vec4d_round(vec4d_mul(xc[0], vec4d_set_d(0.63661977236758138)));
     h = vec4d_sub(xc[0], vec4d_mul(kd, vec4d_set_d(_dfloat_trig_pi2_33[0])));
     p1 = vec4d_mul(kd, vec4d_set_d(_dfloat_trig_pi2_33[1]));
-    e1 = vec4d_fmsub_fused(kd, vec4d_set_d(_dfloat_trig_pi2_33[1]), p1);
+    e1 = vec4d_fmsub(kd, vec4d_set_d(_dfloat_trig_pi2_33[1]), p1);
     t = vec4d_sub(h, p1);
     iv = vec4d_round(vec4d_mul(t, vec4d_set_d(64.0)));
     /* the clamp keeps the table index in range on the lanes that go
@@ -4792,20 +4792,20 @@ DF(_v_trig_core)(vec4d * sn, vec4d * cs, const vec4d * xc)
     d = vec4d_sub(t, vec4d_mul(iv, vec4d_set_d(1.0 / 64.0)));
     s = vec4d_sub(d, e1);
     w = vec4d_mul(s, s);
-    P = vec4d_fmadd_fused(w, vec4d_set_d(_dfloat_trig_coef[7][0]), vec4d_set_d(_dfloat_trig_coef[5][0]));
-    P = vec4d_fmadd_fused(w, P, vec4d_set_d(_dfloat_trig_coef[3][0]));
-    P = vec4d_fmadd_fused(w, P, vec4d_set_d(1.0));
-    Q = vec4d_fmadd_fused(w, vec4d_set_d(_dfloat_trig_coef[8][0]), vec4d_set_d(_dfloat_trig_coef[6][0]));
-    Q = vec4d_fmadd_fused(w, Q, vec4d_set_d(_dfloat_trig_coef[4][0]));
-    Q = vec4d_fmadd_fused(w, Q, vec4d_set_d(_dfloat_trig_coef[2][0]));
+    P = vec4d_fmadd(w, vec4d_set_d(_dfloat_trig_coef[7][0]), vec4d_set_d(_dfloat_trig_coef[5][0]));
+    P = vec4d_fmadd(w, P, vec4d_set_d(_dfloat_trig_coef[3][0]));
+    P = vec4d_fmadd(w, P, vec4d_set_d(1.0));
+    Q = vec4d_fmadd(w, vec4d_set_d(_dfloat_trig_coef[8][0]), vec4d_set_d(_dfloat_trig_coef[6][0]));
+    Q = vec4d_fmadd(w, Q, vec4d_set_d(_dfloat_trig_coef[4][0]));
+    Q = vec4d_fmadd(w, Q, vec4d_set_d(_dfloat_trig_coef[2][0]));
     {
         vec4d t50 = vec4d_add(iv, vec4d_set_d(50.0));
         vec4di row = vec4d_to_index(vec4d_add(t50, t50));
         sa = vec4d_gather(&_dfloat_trig_A1[0][0], row);
         ca = vec4d_gather(&_dfloat_trig_A1[0][1], row);
     }
-    st = vec4d_fmadd_fused(vec4d_mul(sa, w), Q, vec4d_fmadd_fused(vec4d_mul(ca, s), P, sa));
-    ct = vec4d_fmadd_fused(vec4d_mul(ca, w), Q, vec4d_fmadd_fused(vec4d_neg(vec4d_mul(sa, s)), P, ca));
+    st = vec4d_fmadd(vec4d_mul(sa, w), Q, vec4d_fmadd(vec4d_mul(ca, s), P, sa));
+    ct = vec4d_fmadd(vec4d_mul(ca, w), Q, vec4d_fmadd(vec4d_neg(vec4d_mul(sa, s)), P, ca));
     DF(_v_trig_quadrant)(sn, cs, &st, &ct, kd);
     return vec4d_zero();
 }
@@ -5903,17 +5903,17 @@ DF(_v_log_core)(vec4d * res, const vec4d * xc)
     /* the level-2 index from the double approximation of z, then
        z2 = m (r r') - 1 = (h0 - 1) + l0 + (m1 + ...) Rh + m Rl as in
        the scalar kernel */
-    jv = vec4d_round(vec4d_mul(vec4d_fmsub_fused(m[0], rr, vec4d_set_d(1.0)), vec4d_set_d(8192.0)));
+    jv = vec4d_round(vec4d_mul(vec4d_fmsub(m[0], rr, vec4d_set_d(1.0)), vec4d_set_d(8192.0)));
     jv = vec4d_max(vec4d_min(jv, vec4d_set_d(64.0)), vec4d_set_d(-64.0));
     {
         vec4d jd = vec4d_add(jv, vec4d_set_d(64.0));
         vec4d rp = vec4d_gather(_dfloat_log_R2, vec4d_to_index(jd));
         DF(_v_gather)(q, &_dfloat_log_L2[0][0], jd);     /* L' */
         Rh = vec4d_mul(rr, rp);
-        Rl = vec4d_fmsub_fused(rr, rp, Rh);
+        Rl = vec4d_fmsub(rr, rp, Rh);
     }
     h0 = vec4d_mul(m[0], Rh);
-    l0d = vec4d_fmsub_fused(m[0], Rh, h0);
+    l0d = vec4d_fmsub(m[0], Rh, h0);
     UNROLL
     for (idx = 0; idx + 1 < N; idx++)
         P[idx] = m[idx + 1];

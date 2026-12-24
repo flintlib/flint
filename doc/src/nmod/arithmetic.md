@@ -30,8 +30,12 @@ may be unreduced.
 Any modulus $1 \le n < 2^{\bits}$ is allowed. For $n = 1$ every result is
 0. A few functions with a leading underscore are faster but restrict $n$:
 `_nmod_add` and `_nmod_sub` need $n \le 2^{\bits - 1}$,
-`_nmod_mul_fullword` needs $n \ge 2^{\bits - 1}$, and `_nmod_mul_halflimb`
-needs $n \le 2^{\bits / 2}$.
+`_nmod_mul_fullword` needs $n \ge 2^{\bits - 1}$, `_nmod_mul_halflimb`
+needs $n \le 2^{\bits / 2}$, `_nmod_mul_bounded` and
+`_nmod_addmul_bounded` need $4 \le n < 2^{\bits - 2}$, and
+`_nmod_fmma_bounded` needs $4 \le n < 2^{\bits - 3}$. The last four are
+meant for loops that test the modulus once, before the loop
+([](nmod#arithmetic)).
 
 ## In loops {#loops}
 
@@ -49,6 +53,12 @@ for (i = 0; i < len; i++)
 ```
 
 An `nmod_t` parameter can be used directly: it is already a local copy.
+
+Note: compiled with clang (observed with versions 18, 19 and 22) for generic x86-64 or
+for non-recent Intel processors (up to Ice Lake - Tiger Lake), a loop of
+independent products such as this one may take 2 to 4 times longer than with
+GCC: clang puts there a branch that random inputs often mispredict
+(see [](algorithms/arithmetic/moller-granlund#branches)).
 
 ## How it works {#algorithm}
 

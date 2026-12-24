@@ -24,6 +24,8 @@
 #include "fmpzi.h"
 #include "qqbar.h"
 #include "gr.h"
+#include "gr_tower.h"
+#include "tca.h"
 #include "gr/impl.h"
 #include "gr_generic.h"
 #include "gr_vec.h"
@@ -277,6 +279,42 @@ _gr_arb_set_other(arb_t res, gr_srcptr x, gr_ctx_t x_ctx, gr_ctx_t ctx)
         case GR_CTX_CC_CA:
         case GR_CTX_COMPLEX_ALGEBRAIC_CA:
             return _gr_ca_get_arb_with_prec(res, x, x_ctx, ARB_CTX_PREC(ctx));
+
+        case GR_CTX_GR_TOWER_FIELD:
+        case GR_CTX_GR_TOWER_FIELD_FLAT:
+        case GR_CTX_TCA:
+            {
+                acb_t t;
+                truth_t real;
+                int status;
+
+                /* (a real view of a tca field decides realness exactly;
+                   otherwise the enclosure must have an exact imaginary
+                   part of zero, or exclude zero) */
+                real = (x_ctx->which_ring == GR_CTX_TCA) ? tca_is_real(x, x_ctx) : T_UNKNOWN;
+                if (real == T_FALSE)
+                    return GR_DOMAIN;
+
+                acb_init(t);
+                if (x_ctx->which_ring == GR_CTX_GR_TOWER_FIELD)
+                    status = gr_tower_field_get_acb(t, x, ARB_CTX_PREC(ctx), x_ctx);
+                else if (x_ctx->which_ring == GR_CTX_GR_TOWER_FIELD_FLAT)
+                    status = gr_tower_field_flat_get_acb(t, x, ARB_CTX_PREC(ctx), x_ctx);
+                else
+                    status = tca_get_acb(t, x, ARB_CTX_PREC(ctx), x_ctx);
+
+                if (status == GR_SUCCESS)
+                {
+                    if (real == T_TRUE || arb_is_zero(acb_imagref(t)))
+                        arb_swap(res, acb_realref(t));
+                    else if (!arb_contains_zero(acb_imagref(t)))
+                        status = GR_DOMAIN;
+                    else
+                        status = GR_UNABLE;
+                }
+                acb_clear(t);
+                return status;
+            }
 
         case GR_CTX_REAL_FLOAT_ARF:
             if (arf_is_finite(x))
@@ -1208,6 +1246,34 @@ static int
 _gr_arb_beta_lower(arb_t res, const arb_t x, const arb_t y, const arb_t z, int regularized, const gr_ctx_t ctx)
 {
     arb_hypgeom_beta_lower(res, x, y, z, regularized, ARB_CTX_PREC(ctx));
+    return arb_is_finite(res) ? GR_SUCCESS : GR_UNABLE;
+}
+
+static int
+_gr_arb_gamma_lower_inv(arb_t res, const arb_t x, const arb_t y, const gr_ctx_t ctx)
+{
+    arb_hypgeom_gamma_lower_inv(res, x, y, ARB_CTX_PREC(ctx));
+    return arb_is_finite(res) ? GR_SUCCESS : GR_UNABLE;
+}
+
+static int
+_gr_arb_gamma_upper_inv(arb_t res, const arb_t x, const arb_t y, const gr_ctx_t ctx)
+{
+    arb_hypgeom_gamma_upper_inv(res, x, y, ARB_CTX_PREC(ctx));
+    return arb_is_finite(res) ? GR_SUCCESS : GR_UNABLE;
+}
+
+static int
+_gr_arb_beta_lower_inv(arb_t res, const arb_t x, const arb_t y, const arb_t z, const gr_ctx_t ctx)
+{
+    arb_hypgeom_beta_lower_inv(res, x, y, z, ARB_CTX_PREC(ctx));
+    return arb_is_finite(res) ? GR_SUCCESS : GR_UNABLE;
+}
+
+static int
+_gr_arb_beta_upper_inv(arb_t res, const arb_t x, const arb_t y, const arb_t z, const gr_ctx_t ctx)
+{
+    arb_hypgeom_beta_upper_inv(res, x, y, z, ARB_CTX_PREC(ctx));
     return arb_is_finite(res) ? GR_SUCCESS : GR_UNABLE;
 }
 
@@ -2168,6 +2234,10 @@ gr_method_tab_input _arb_methods_input[] =
     {GR_METHOD_GAMMA_UPPER,     (gr_funcptr) _gr_arb_gamma_upper},
     {GR_METHOD_GAMMA_LOWER,     (gr_funcptr) _gr_arb_gamma_lower},
     {GR_METHOD_BETA_LOWER,      (gr_funcptr) _gr_arb_beta_lower},
+    {GR_METHOD_GAMMA_LOWER_INV, (gr_funcptr) _gr_arb_gamma_lower_inv},
+    {GR_METHOD_GAMMA_UPPER_INV, (gr_funcptr) _gr_arb_gamma_upper_inv},
+    {GR_METHOD_BETA_LOWER_INV,  (gr_funcptr) _gr_arb_beta_lower_inv},
+    {GR_METHOD_BETA_UPPER_INV,  (gr_funcptr) _gr_arb_beta_upper_inv},
     {GR_METHOD_EXP_INTEGRAL,    (gr_funcptr) _gr_arb_exp_integral},
     {GR_METHOD_EXP_INTEGRAL_EI, (gr_funcptr) _gr_arb_exp_integral_ei},
     {GR_METHOD_SIN_INTEGRAL,    (gr_funcptr) _gr_arb_sin_integral},

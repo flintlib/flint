@@ -6,6 +6,17 @@ category: Exact real and complex numbers
 order: 2
 ---
 
+::: note The legacy implementation
+`ca`, formerly the library Calcium, is the *legacy* implementation of
+tower arithmetic, FLINT's exact real and complex numbers. New code
+should use [](tca) ([](guide/types/tower-arithmetic)), which decides every
+predicate of algebraic numbers without degree limits, decides more
+identities between transcendental numbers, is faster on most workloads
+and is thread-safe; [](guide/types/tower-arithmetic#legacy) compares
+the two. This module remains supported for existing code and for its
+special values (infinities, *Undefined*, *Unknown*).
+:::
+
 A `ca_t` represents a real or complex number exactly, in a form that
 supports field arithmetic and, as far as possible, proved comparisons. A
 number is stored as an element of a field $K = \mathbb{Q}(a_1, \ldots,

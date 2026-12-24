@@ -304,9 +304,12 @@ kernels as from the exponent.
 ## Triangular systems {#triangular}
 
 `nmod_mat_solve_tril` and `nmod_mat_solve_triu` solve $TX = B$ for a
-$d \times d$ triangular $T$ and a $d \times c$ matrix $B$. For
-$\min(d, c) < 64$ they use substitution, one dot product per entry of
-$X$, $O(d^2 c)$ operations. Otherwise they split $T$ into blocks of
+$d \times d$ triangular $T$ and a $d \times c$ matrix $B$. For small $d$ or
+$c$ (the bounds depend on the modulus and the processor) they use
+substitution, $O(d^2 c)$ operations with delayed reductions: either one dot
+product per entry of $X$, or, when $c$ is not too small compared to $d$, each
+row of $X$ as a combination of the previous ones. Otherwise they split $T$
+into blocks of
 $\lfloor d/2 \rfloor$ and $\lceil d/2 \rceil$ rows and use
 
 $$
@@ -319,8 +322,9 @@ $$
 and its upper triangular analogue, which costs
 $O(c \, d^{\omega - 1})$ for $c \ge d$. `nmod_mat_solve_tril_right` and
 `nmod_mat_solve_triu_right` solve $XT = B$ for $B$ with $d$ columns in the
-same way: by substitution along the rows of $X$, with the triangle of $T$
-transposed for the dot products, or by the transposed block formulas.
+same way: by substitution along the rows of $X$ (with dot products, or by
+adding multiples of the rows of $T$) or of its transpose, or by the
+transposed block formulas.
 
 ## Applications {#applications}
 

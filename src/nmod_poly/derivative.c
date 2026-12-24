@@ -10,6 +10,8 @@
 */
 
 #include "ulong_extras.h"
+#include "nmod.h"
+#include "nmod_vec.h"
 #include "nmod_poly.h"
 
 void _nmod_poly_derivative(nn_ptr x_prime, nn_srcptr x, slong len, nmod_t mod)
@@ -17,12 +19,20 @@ void _nmod_poly_derivative(nn_ptr x_prime, nn_srcptr x, slong len, nmod_t mod)
 	slong j;
     ulong k = 1;
 
+    /* n = 1: every coefficient is 0 (and k would not be reduced below) */
+    if (mod.n == 1)
+    {
+        if (len > 1)
+            _nmod_vec_zero(x_prime, len - 1);
+        return;
+    }
+
 	for (j = 1; j < len; j++)
 	{
 		if (k <= 1)
             x_prime[j - 1] = k == 0 ? WORD(0) : x[j];
         else
-            x_prime[j - 1] = n_mulmod2_preinv(x[j], k, mod.n, mod.ninv);
+            x_prime[j - 1] = nmod_mul(x[j], k, mod);
 
         if (++k == mod.n) k = WORD(0);
 	}

@@ -205,7 +205,20 @@ void _nmod_poly_divrem_q1_preinv1(nn_ptr Q, nn_ptr R,
 
         R[0] = nmod_addmul(A[0], q0, B[0], mod);
 
-        if (NMOD_BITS(mod) != FLINT_BITS)
+        if (NMOD_CAN_USE_FMMA_BOUNDED(mod))
+        {
+            /* a residue plus two products, below 2 n^2 < 2^(2 nu + 1)
+               <= 2^(nu + FLINT_BITS - 2) as for _nmod_fmma_bounded */
+            for (i = 1; i < lenB - 1; i++)
+            {
+                umul_ppmm(t1, t0, q1, B[i - 1]);
+                umul_ppmm(s1, s0, q0, B[i]);
+                add_ssaaaa(t1, t0, t1, t0, 0, A[i]);
+                add_ssaaaa(t1, t0, t1, t0, s1, s0);
+                NMOD_RED2_BOUNDED(R[i], t1, t0, mod);
+            }
+        }
+        else
         {
             for (i = 1; i < lenB - 1; i++)
             {
@@ -281,6 +294,8 @@ _nmod_poly_divrem_basecase_preinv1_1(nn_ptr Q, nn_ptr R,
         }
     }
 
+    /* The remainder keeps these loops: _nmod_vec_reduce was 1.00-1.12x on
+       x86 but 0.88-0.97x on the Apple M4 (Nov 2026). */
     if (lenB > 1)
     {
         if (unreduced_fits_halflimb)
@@ -310,7 +325,7 @@ _nmod_poly_divrem_basecase_preinv1_2(nn_ptr Q, nn_ptr R,
     slong iR, i;
     nn_ptr R2, ptrQ = Q - lenB + 1;
     ulong r, c;
-    int halflimb;
+    int halflimb, bounded;
 
     TMP_INIT;
     TMP_START;
@@ -324,9 +339,18 @@ _nmod_poly_divrem_basecase_preinv1_2(nn_ptr Q, nn_ptr R,
 
     halflimb = NMOD_IS_HALFLIMB(mod);
 
+    /* each entry is a residue plus at most lenA - lenB + 1 products, below
+       2^(2 nu + bitcount(lenA - lenB + 1)): at most 2^(nu + FLINT_BITS - 2)
+       if nu + bitcount(lenA - lenB + 1) <= FLINT_BITS - 2, with nu >= 3 */
+    bounded = (NMOD_BITS(mod) >= 3) && (NMOD_BITS(mod)
+               + FLINT_BIT_COUNT(lenA - lenB + 1) <= FLINT_BITS - 2);
+
     for (iR = lenA - 1; iR >= lenB - 1; iR--)
     {
-        r = n_ll_mod_preinv(R2[2 * iR + 1], R2[2 * iR], mod.n, mod.ninv);
+        if (bounded)
+            NMOD_RED2_BOUNDED(r, R2[2 * iR + 1], R2[2 * iR], mod);
+        else
+            r = n_ll_mod_preinv(R2[2 * iR + 1], R2[2 * iR], mod.n, mod.ninv);
 
         if (r == 0)
         {
@@ -351,46 +375,14 @@ _nmod_poly_divrem_basecase_preinv1_2(nn_ptr Q, nn_ptr R,
         }
     }
 
-    for (iR = 0; iR < lenB - 1; iR++)
-        R[iR] = n_ll_mod_preinv(R2[2*iR+1], R2[2*iR], mod.n, mod.ninv);
+    if (bounded)
+        for (iR = 0; iR < lenB - 1; iR++)
+            NMOD_RED2_BOUNDED(R[iR], R2[2*iR+1], R2[2*iR], mod);
+    else
+        for (iR = 0; iR < lenB - 1; iR++)
+            R[iR] = n_ll_mod_preinv(R2[2*iR+1], R2[2*iR], mod.n, mod.ninv);
 
     TMP_END;
-}
-
-FLINT_FORCE_INLINE ulong
-n_lll_rem_l_fullword_limited(ulong y2, ulong y1, ulong y0, nmod_t mod, ulong alpha2, ulong alpha1)
-{
-    ulong c1, c0, t1, t0;
-    ulong xhi, xlo;
-
-    FLINT_ASSERT(mod.n >= (UWORD(1) << (FLINT_BITS - 1)));
-    FLINT_ASSERT(mod.n < (UWORD(1) << (FLINT_BITS - 1)) + (UWORD(1) << (FLINT_BITS / 2 - 2)));
-
-    umul_ppmm(t1, t0, y2, alpha2);
-    umul_ppmm(c1, c0, y1, alpha1);
-    add_ssaaaa(xhi, xlo, t1, t0, c1, c0);
-    add_ssaaaa(xhi, xlo, xhi, xlo, 0, y0);
-
-    NMOD_RED2_FULLWORD(xlo, xhi, xlo, mod);
-
-    return xlo;
-}
-
-FLINT_FORCE_INLINE ulong
-n_lll_rem_l(ulong y2, ulong y1, ulong y0, nmod_t mod, ulong alpha2, ulong alpha1)
-{
-    ulong c1, c0, t1, t0;
-    ulong xhi, xlo;
-
-    umul_ppmm(t1, t0, y2, alpha2);
-    umul_ppmm(c1, c0, y1, alpha1);
-    add_ssaaaa(xhi, xlo, t1, t0, c1, c0);
-    add_ssaaaa(xhi, xlo, xhi, xlo, 0, y0);
-
-    if (xhi >= mod.n) xhi -= mod.n;
-    NMOD_RED2(xlo, xhi, xlo, mod);
-
-    return xlo;
 }
 
 static void
@@ -414,37 +406,18 @@ _nmod_poly_divrem_basecase_preinv1_3(nn_ptr Q, nn_ptr R,
         R3[3 * i + 2] = 0;
     }
 
-    /* Special case for moduli close to 2^63, which are often used
-       in multimodular algorithms. */
-    int fullword_limited = (mod.norm == 0) &&
-            mod.n < (UWORD(1) << (FLINT_BITS - 1)) + (UWORD(1) << (FLINT_BITS / 2 - 2));
-
-    ulong alpha1, alpha2;
-
-    if (fullword_limited)
-    {
-        alpha1 = -mod.n;               /* 2^FLINT_BITS */
-        alpha2 = 4 * alpha1 * alpha1;  /* 2^(2 FLINT_BITS) */
-    }
-    else
-    {
-        alpha1 = nmod_set_ui(UWORD(1) << (FLINT_BITS - 1), mod);
-        alpha1 = nmod_add(alpha1, alpha1, mod);    /* 2^FLINT_BITS */
-        alpha2 = nmod_mul(alpha1, alpha1, mod);    /* 2^(2 FLINT_BITS) */
-    }
+    /* each entry is a coefficient of A plus at most lenA - lenB + 1
+       products of residues, below (lenA - lenB + 1) B^2 */
+    nmod_red3_precomp_struct R3P;
+    _nmod_red3_precomp_init(&R3P, lenA - lenB + 1, mod);
 
     for (iR = lenA - 1; iR >= lenB - 1; iR--)
     {
-        if (fullword_limited)
-        {
-            r = n_lll_rem_l_fullword_limited(R3[3 * iR + 2], R3[3 * iR + 1],
-                                 R3[3 * iR], mod, alpha2, alpha1);
-        }
+        if (R3P.nosub)
+            NMOD_RED3_FOLD_FULLWORD_NOSUB(r, R3[3 * iR + 2], R3[3 * iR + 1],
+                                          R3[3 * iR], R3P.b1, R3P.b2, mod);
         else
-        {
-            r = n_lll_rem_l(R3[3 * iR + 2], R3[3 * iR + 1],
-                                 R3[3 * iR], mod, alpha2, alpha1);
-        }
+            r = _nmod_red3_precomp(R3[3 * iR + 2], R3[3 * iR + 1], R3[3 * iR], &R3P, mod);
 
         if (r == 0)
         {
@@ -465,14 +438,13 @@ _nmod_poly_divrem_basecase_preinv1_3(nn_ptr Q, nn_ptr R,
         }
     }
 
-    if (fullword_limited)
+    if (R3P.nosub)
         for (iR = 0; iR < lenB - 1; iR++)
-            R[iR] = n_lll_rem_l_fullword_limited(R3[3 * iR + 2], R3[3 * iR + 1],
-                                     R3[3 * iR], mod, alpha2, alpha1);
+            NMOD_RED3_FOLD_FULLWORD_NOSUB(R[iR], R3[3 * iR + 2], R3[3 * iR + 1],
+                                          R3[3 * iR], R3P.b1, R3P.b2, mod);
     else
         for (iR = 0; iR < lenB - 1; iR++)
-            R[iR] = n_lll_rem_l(R3[3 * iR + 2], R3[3 * iR + 1],
-                                     R3[3 * iR], mod, alpha2, alpha1);
+            R[iR] = _nmod_red3_precomp(R3[3 * iR + 2], R3[3 * iR + 1], R3[3 * iR], &R3P, mod);
 
     TMP_END;
 }

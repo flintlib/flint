@@ -484,6 +484,13 @@ arb_hypgeom_gamma_taylor(arb_t res, const arb_t x, int reciprocal, slong prec)
         return 1;
     }
 
+    /* Close to the minimum x0 of Gamma, the first-order propagated error
+       below is not tight (|psi| vanishes at x0, the error is quadratic in
+       the radius); leave inexact input there to the caller, which uses
+       monotonicity. */
+    if (rad_exp != WORD_MIN && fabs(dx - GAMMA_MIN_X) < 0.0625)
+        return 0;
+
     /* Propagated error. */
     if (rad_exp == WORD_MIN)
     {
@@ -493,9 +500,16 @@ arb_hypgeom_gamma_taylor(arb_t res, const arb_t x, int reciprocal, slong prec)
     else
     {
         /* First-order relative error estimate plus safety factor to guarantee
-           an upper bound. */
-        dxerr = MAG_MAN(arb_radref(x)) * ldexp(1.0, -MAG_BITS);
-        dxerr = dxerr * d_abs_digamma_ubound(dx) * 1.001;
+           an upper bound. The bound for |psi| must hold on the whole ball,
+           not only at the midpoint: |psi| decreases on (0, x0) and
+           increases on (x0, inf), x0 = 1.46163..., so its maximum on the
+           ball is attained at an endpoint (near x0, psi(mid) can be 0). */
+        {
+            double rr = MAG_MAN(arb_radref(x)) * ldexp(1.0, rad_exp - MAG_BITS) * (1 + 1e-14);
+            double psimax = FLINT_MAX(d_abs_digamma_ubound(dx - rr), d_abs_digamma_ubound(dx + rr));
+            dxerr = MAG_MAN(arb_radref(x)) * ldexp(1.0, -MAG_BITS);
+            dxerr = dxerr * psimax * 1.001;
+        }
     }
 
 #if DEBUG

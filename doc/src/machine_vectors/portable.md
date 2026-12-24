@@ -20,8 +20,7 @@ The following `vec4d` operations exist on every backend:
 - `vec4d_add`, `vec4d_sub`, `vec4d_mul`, `vec4d_div`, `vec4d_neg`,
   `vec4d_abs`, `vec4d_min`, `vec4d_max`, `vec4d_sqrt`, `vec4d_round`
   and `vec4d_floor`;
-- `vec4d_fmadd`, `vec4d_fnmadd` and `vec4d_fmsub`, and the
-  `_fused` variants;
+- `vec4d_muladd`, `vec4d_fmadd`, `vec4d_fnmadd` and `vec4d_fmsub`;
 - the comparisons `vec4d_cmp_*`, `vec4d_blendv`, `vec4d_movemask`, the
   bitwise operations `vec4d_bit_*` and the integer operations
   `vec4d_bits_*`;
@@ -34,12 +33,17 @@ portable operations.
 
 ## Pitfalls {#pitfalls}
 
-- **Fused or not.** `vec4d_fmadd`, `vec4d_fnmadd` and `vec4d_fmsub`
-  round once on AVX2 and NEON but may round twice on the generic
-  backends, depending on whether the compiler contracts `a * b + c`.
-  Use `vec4d_fmadd_fused`, `vec4d_fmsub_fused` and `vec4d_fnmadd_fused`
-  whenever the result must be exact or reproducible, as in error-free
-  transformations.
+- **Speed of the fused operations.** `vec4d_fmadd`, `vec4d_fnmadd` and
+  `vec4d_fmsub` round once on every backend, so error-free
+  transformations such as the splitting of a product below are exact
+  everywhere. On a generic backend for a target without an FMA
+  instruction (baseline x86-64, for instance) they call the C library's
+  `fma` and are much slower than the other operations. Code that only
+  needs speed should use `vec4d_muladd`, which is the same FMA
+  instruction on AVX2 and NEON and `a * b + c` on the generic backends.
+  FLINT 3.6 and earlier have no generic backends and no `muladd`, and
+  there `fmadd`, `fnmadd` and `fmsub` exist only where they are single
+  instructions.
 - **Rounding mode.** `vec4d_round` follows the current rounding mode,
   except on NEON, which always rounds to nearest with ties to even.
 - **Alignment.** `vec4d_load` and `vec4d_store` require 32-byte aligned
@@ -147,8 +151,8 @@ FLINT_FORCE_INLINE vec4d mulmod4(vec4d a, vec4d b, vec4d n, vec4d ninv)
 {
     vec4d h = vec4d_mul(a, b);                    /* a*b rounded */
     vec4d q = vec4d_round(vec4d_mul(h, ninv));    /* quotient */
-    vec4d l = vec4d_fmsub_fused(a, b, h);         /* a*b - h, exact */
-    return vec4d_add(vec4d_fnmadd_fused(q, n, h), l);
+    vec4d l = vec4d_fmsub(a, b, h);               /* a*b - h, exact */
+    return vec4d_add(vec4d_fnmadd(q, n, h), l);
 }
 
 int main(void)

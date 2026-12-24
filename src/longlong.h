@@ -317,6 +317,22 @@ flint_bitcnt_t FLINT_BIT_COUNT(ulong x)
 #endif
 
 /* Multiplication */
+#if !defined(umul_ppmm) && defined(__GNUC__) && defined(__SIZEOF_INT128__) && FLINT_BITS == 64
+# define umul_ppmm(w1, w0, u, v) \
+  do { \
+    __uint128_t __rx = (__uint128_t) (ulong) (u) * (ulong) (v); \
+    (w0) = (ulong) __rx; \
+    (w1) = (ulong) (__rx >> FLINT_BITS); \
+  } while (0)
+
+# define smul_ppmm(w1, w0, u, v) \
+  do { \
+    __int128_t __rx = (__int128_t) (slong) (u) * (slong) (v); \
+    (w0) = (ulong) __rx; \
+    (w1) = (ulong) (__rx >> FLINT_BITS); \
+  } while (0)
+#endif
+
 #if !defined(umul_ppmm)
 # define umul_ppmm(w1, w0, u, v) \
   do { \
@@ -348,6 +364,9 @@ flint_bitcnt_t FLINT_BIT_COUNT(ulong x)
 
 /* Division */
 #if !defined(udiv_qrnnd)
+/* No two-by-one division instruction (arm64, or x86 without assembly):
+   udiv_qrnnd is the C code below, slow enough that some loops avoid it. */
+# define FLINT_UDIV_QRNND_GENERIC 1
 # define udiv_qrnnd_int(q, r, n1, n0, d) \
   do { \
     ulong __d1, __d0, __q1, __q0, __r1, __r0, __m; \
@@ -489,22 +508,24 @@ flint_bitcnt_t FLINT_BIT_COUNT(ulong x)
         (r0) = __r0; (r1) = __r1; (r2) = __r2; (r3) = __r3;                  \
     } while (0)
 
+/* division of nh B + nl by d, with B/2 <= d < B, nh < d and di = n_preinvert_limb_prenorm(d) */
 #define udiv_qrnnd_preinv(q, r, nh, nl, d, di) \
   do { \
-    ulong _n2, _n10, _nmask, _nadj, _q1; \
-    ulong _xh, _xl; \
-    _n2 = (nh); \
-    _n10 = (nl); \
-    _nmask = (slong) (_n10) >> (FLINT_BITS - 1); \
-    _nadj = _n10 + (_nmask & (d)); \
-    umul_ppmm(_xh, _xl, di, _n2 - _nmask); \
-    add_ssaaaa(_xh, _xl, _xh, _xl, _n2, _nadj); \
-    _q1 = ~_xh; \
-    umul_ppmm(_xh, _xl, _q1, d); \
-    add_ssaaaa(_xh, _xl, _xh, _xl, nh, nl); \
-    _xh -= (d); /* xh = 0 or -1 */ \
-    (r) = _xl + ((d) & _xh); \
-    (q) = _xh - _q1; \
+    const ulong _nh = (nh), _nl = (nl), _d = (d); \
+    ulong _qh, _ql, _r, _mask; \
+    umul_ppmm(_qh, _ql, _nh, (di)); \
+    add_ssaaaa(_qh, _ql, _qh, _ql, _nh + 1, _nl); \
+    _r = _nl - _qh * _d; \
+    _mask = -(ulong) (_r > _ql); \
+    _qh += _mask; \
+    _r += _mask & _d; \
+    if (FLINT_UNLIKELY(_r >= _d)) \
+    { \
+      _r -= _d; \
+      _qh++; \
+    } \
+    (r) = _r; \
+    (q) = _qh; \
   } while (0)
 
 #ifdef __cplusplus

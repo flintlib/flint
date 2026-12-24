@@ -9,7 +9,11 @@ Almost every fast algorithm for polynomials over $\Z/n\Z$ (division,
 GCD, evaluation, interpolation, composition, power series) spends its
 time in polynomial multiplication. FLINT multiplies polynomials with
 word-size modulus $n$ in one of three ways, chosen by the lengths of
-the operands and the bit length $\beta$ of $n$ (`NMOD_BITS`):
+the operands and the bit length $\beta$ of $n$ (`NMOD_BITS`). On processors
+with AVX2, AVX-512 or NEON, vectorized kernels for short and medium operands
+(rows of scalar products, a classical kernel for AVX512-IFMA, Karatsuba's
+algorithm) come before these three where they apply; they are described in
+[](nmod_poly/mul#selection).
 
 | Method | Entry points | Cost | Best for |
 |---|---|---|---|
@@ -70,7 +74,11 @@ high products (`_nmod_poly_mullow_classical`,
 `_nmod_poly_mulmid_classical`, `_nmod_poly_mulhigh_classical`) compute
 only the requested dot products, so they cost proportionally less.
 
-FLINT does not use Karatsuba's method [@KO1962] for `nmod_poly`: Kronecker
+When FLINT is built with AVX2 or NEON, `nmod_poly` uses Karatsuba's method
+[@KO1962] with vectorised base cases for $n < 2^{50}$ ($n < 2^{32}$ with
+NEON, $n < 2^{52}$ with AVX512-IFMA) and shorter operands of about 12 to a
+few hundred coefficients, or a few thousand with AVX512-IFMA
+([](nmod_poly/mul#selection)). Otherwise it does not use it: Kronecker
 substitution reaches the Karatsuba and Toom–Cook range of integer
 multiplication with less overhead.
 
@@ -173,8 +181,11 @@ is given in [](nmod_poly/mul#small-moduli).
 
 ## Cutoffs {#cutoffs}
 
-The following describes x86-64 with `fft_small` (FLINT built with AVX2
-or AVX-512); without `fft_small` the FFT branch is absent, see below.
+The following describes the choices of the generic code on x86-64 with
+`fft_small` (FLINT built with AVX2 or AVX-512), for the products that the
+rows, the AVX512-IFMA kernel and Karatsuba's algorithm do not take: these
+are tried first, with the rules given in [](nmod_poly/mul#selection).
+Without `fft_small` the FFT branch is absent, see below.
 "Length" means $\min(\ell_1, 2\ell_2)$ for full products, so that very
 unbalanced products are treated like balanced ones of length $2\ell_2$.
 
@@ -188,7 +199,12 @@ in order:
    $n \le 3$, $1025$ to $1099$; for other $n$ when the length is at least
    a tabulated value for $\beta$ (separate tables for products and
    squares), or at least 24 for the 50-bit FFT primes;
-3. classical if $3 \cdot \text{length} < 2 \max(\beta, 10)$;
+3. classical if $3 \cdot \text{length} < 2 \max(\beta, 10)$, or if its sums
+   fit in one word ($\ell_2 (n - 1)^2 < 2^{\bits}$, $n$ not a power of 2)
+   and $\ell_2$ is below a bound $c(\beta)$, equal to $\max(12, 2\beta)$
+   for $\beta < 22$ and $4\beta - 24$ from $22$ on; for
+   $\ell_1 < 2\ell_2$ this second rule applies only from $\beta = 20$, and
+   the bound for squares is $8\beta - 96$;
 4. KS if $\text{length} \cdot \beta < 800$;
 5. KS2 if $\text{length} \cdot (\beta + 1)^2 < 100000$;
 6. KS4 otherwise.
@@ -201,10 +217,10 @@ For balanced operands of length $\ell$ this gives the following ranges:
 | 8 | $\le 6$ | 7–99 | 100–305 | – | $\ge 306$ | $\ge 353$ | 1 |
 | 12 | $\le 7$ | 8–66 | 67–191 | – | $\ge 192$ | $\ge 279$ | 1 |
 | 16 | $\le 10$ | 11–49 | 50–98 | – | $\ge 99$ | $\ge 159$ | 1 |
-| 20 | $\le 13$ | 14–39 | 40–81 | – | $\ge 82$ | $\ge 139$ | 1 |
-| 22 | $\le 14$ | 15–36 | 37–189 | 190–437 | $\ge 438$ | $\ge 626$ | 2 |
-| 24 | $\le 15$ | 16–33 | 34–159 | 160–323 | $\ge 324$ | $\ge 569$ | 2 |
-| 28 | $\le 18$ | 19–28 | 29–118 | 119–267 | $\ge 268$ | $\ge 292$ | 2 |
+| 20 | $\le 39$ | – | 40–81 | – | $\ge 82$ | $\ge 139$ | 1 |
+| 22 | $\le 63$ | – | 64–189 | 190–437 | $\ge 438$ | $\ge 626$ | 2 |
+| 24 | $\le 71$ | – | 72–159 | 160–323 | $\ge 324$ | $\ge 569$ | 2 |
+| 28 | $\le 87$ | – | 88–118 | 119–267 | $\ge 268$ | $\ge 292$ | 2 |
 | 32 | $\le 21$ | 22–24 | 25–91 | 92–175 | $\ge 176$ | $\ge 191$ | 2 |
 | 40 | $\le 26$ | – | 27–59 | 60–91 | $\ge 92$ | $\ge 159$ | 2 |
 | 46 | $\le 30$ | – | 31–45 | 46–80 | $\ge 81$ | $\ge 200$ | 2 |
@@ -215,13 +231,15 @@ For balanced operands of length $\ell$ this gives the following ranges:
 | 61 | $\le 40$ | – | – | 41–94 | $\ge 95$ | $\ge 152$ | 3 |
 | 64 | $\le 42$ | – | – | 43–93 | $\ge 94$ | $\ge 145$ | 3 |
 
-For squares the KS ranges extend up to the square cutoff. The jumps in
+For squares the KS ranges extend up to the square cutoff, and the classical
+algorithm is used up to 63, 79, 95 and 127 for $\beta = 20$, 22, 24 and 28.
+The jumps in
 the FFT cutoff follow the number of primes (one prime up to
 $\beta = 21$, two up to $46$, three above) and the word sizes of the KS
 fields: for example, the drop at $\beta = 61$ coincides with the point
 where the $2b$-bit digits of KS4 no longer fit in one word at these
-lengths. The tables are compiled into the library; unlike some other
-cutoffs in FLINT they do not depend on the processor.
+lengths. The tables are compiled into the library; for some processors,
+`flint-mparam.h` replaces some of these cutoffs.
 
 **Low products.** `_nmod_poly_mullow` truncates the operands to the
 output length $m$, calls `_nmod_poly_mul` if $m = \ell_1 + \ell_2 - 1$,
@@ -229,7 +247,8 @@ and otherwise uses classical for $\ell_2 \le 5$, the FFT if
 $\min(\ell_1, \ell_2)$ reaches a third table (for $n \le 23$: $\ell_2 \ge 64$
 and $\ell_1 + \ell_2 - 1 > 450$ except $513$ to $699$; for the 50-bit FFT
 primes: $\min(\ell_1, 2\ell_2) \ge 40$), classical if
-$m < 10 + \beta^2/10$, and `_nmod_poly_mullow_KS` otherwise. The tabulated
+$m < 10 + \beta^2/10$ or if its sums fit in one word and $\beta \ge 16$ or
+$\ell_2 < c(\beta)$, and `_nmod_poly_mullow_KS` otherwise. The tabulated
 FFT cutoffs for low products decrease from 1115 for $\beta = 1$ to 69 for
 $\beta = 21$, and lie between 174 and 220 for $\beta \ge 46$. Since KS
 computes the whole product and the FFT needs a transform as long as for
@@ -241,7 +260,9 @@ differ from those for full products.
 **Middle products.** `_nmod_poly_mulmid` first drops the operand
 coefficients that do not contribute, puts the longer operand first, and
 then uses classical if either $\ell_2$ or the output length $m$ is at
-most 5, and `_nmod_poly_mul` if the full product is requested. Otherwise
+most 5, and `_nmod_poly_mul` if the full product is requested. If the sums
+fit in one word, up to a bound on $\ell_2$, it accumulates the products by
+rows without reduction. Otherwise
 it uses the FFT if `_nmod_poly_mulmid_want_fft_small` holds: if the FFT
 would be used for a full product of lengths $\ell_2$ and $m$ (a middle
 product is the transpose of such a product, and is computed as one when
@@ -266,7 +287,7 @@ above the basecase and Karatsuba sizes and, above
 `FLINT_FFT_MUL_THRESHOLD` limbs, FLINT's
 Schönhage–Strassen FFT [@SS1971] ([](algorithms/fft/schonhage-strassen)).
 Low and middle products use classical below $10 + \beta^2/10$ output
-coefficients and KS above.
+coefficients, or when the sums fit in one word as above, and KS otherwise.
 
 ## Which function to call {#advice}
 

@@ -11,7 +11,6 @@
     (at your option) any later version.  See <https://www.gnu.org/licenses/>.
 */
 
-#include <math.h>
 #include "fmpz_extras.h"
 #include "fmpzi.h"
 #include "arb_poly.h"
@@ -99,7 +98,7 @@ _acb_mid_is_zero(const acb_t x)
 }
 
 /* as _arb_poly_get_scale, with the larger part of each midpoint */
-static void
+void
 _acb_poly_get_scale(fmpz_t scale, acb_srcptr x, slong xlen,
                                   acb_srcptr y, slong ylen)
 {
@@ -420,36 +419,116 @@ cleanup:
 }
 
 /*
-    Whether to use _acb_poly_mulmid_fmpzi rather than the classical
-    algorithm. Measured (x86-64, random well-scaled coefficients with
-    radii, products, low products and squares), the crossover is at a
-    nearly constant number q of coefficient products in the window per
-    input coefficient for each precision, about 20 at 64 bits, 10 at
-    256 bits, 4.5 at 1024 bits and 1 at 4096 bits for products, i.e.
-    q prec^0.57 >= 240, and about 1.4 times that for squares, whose
-    classical algorithm halves the products.
+    Statistics of the decomposition of the midpoints of x (both parts on
+    one exponent per block, after the substitution x -> 2^(-scale) x) into
+    blocks of height less than ALPHA prec + BETA, by the greedy rule of
+    arb_poly's block multiplication, for cost estimates: the number of
+    blocks, the sum of their heights and the sum of length times height.
+    _acb_poly_mulmid_fmpzi applies when both operands are one block; the
+    transposed algorithm multiplies all pairs of blocks of the parts.
 */
-int
-_acb_poly_mulmid_use_fmpzi(slong len1, slong len2, slong nlo, slong nhi,
-                           slong prec, int squaring)
+void
+_acb_vec_block_stats(slong * nblocks, double * sum_height,
+    double * sum_len_height, acb_srcptr x, slong len, const fmpz_t scale,
+    slong prec)
 {
-    double terms = 0, q;
-    slong k;
+    fmpz_t top, bot, t, b, v, block_top, block_bot;
+    slong i, j, start, maxheight;
+    double h;
+    int in_zero, any;
 
-    len1 = FLINT_MIN(len1, nhi);
-    len2 = FLINT_MIN(len2, nhi);
-    nhi = FLINT_MIN(nhi, len1 + len2 - 1);
+    fmpz_init(top);
+    fmpz_init(bot);
+    fmpz_init(t);
+    fmpz_init(b);
+    fmpz_init(v);
+    fmpz_init(block_top);
+    fmpz_init(block_bot);
 
-    if (len1 <= 1 || len2 <= 1 || nlo >= nhi)
-        return 0;
+    *nblocks = 0;
+    *sum_height = 0.0;
+    *sum_len_height = 0.0;
+    start = 0;
+    in_zero = 1;
+    maxheight = ALPHA * (double) prec + BETA;
 
-    for (k = nlo; k < nhi; k++)
-        terms += FLINT_MIN(k, len1 - 1) - FLINT_MAX(0, k - len2 + 1) + 1;
+    for (i = 0; i < len; i++)
+    {
+        any = 0;
 
-    q = terms / (double) (len1 + len2);
+        for (j = 0; j < 2; j++)
+        {
+            const arf_struct * m = arb_midref(j ? acb_imagref(x + i) : acb_realref(x + i));
 
-    if (q < 1.0)
-        return 0;
+            if (arf_is_zero(m) || !arf_is_finite(m))
+                continue;
 
-    return q * pow((double) FLINT_MAX(prec, 2), 0.57) >= (squaring ? 330.0 : 240.0);
+            fmpz_set(t, ARF_EXPREF(m));
+            fmpz_submul_ui(t, scale, i);
+            fmpz_sub_ui(b, t, arf_bits(m));
+
+            if (!any)
+            {
+                fmpz_swap(top, t);
+                fmpz_swap(bot, b);
+                any = 1;
+            }
+            else
+            {
+                fmpz_max(top, top, t);
+                fmpz_min(bot, bot, b);
+            }
+        }
+
+        if (!any)
+            continue;
+
+        if (in_zero)
+        {
+            fmpz_set(block_top, top);
+            fmpz_set(block_bot, bot);
+        }
+        else
+        {
+            fmpz_max(t, top, block_top);
+            fmpz_min(b, bot, block_bot);
+            fmpz_sub(v, t, b);
+
+            if (fmpz_cmp_si(v, maxheight) < 0)
+            {
+                fmpz_swap(block_top, t);
+                fmpz_swap(block_bot, b);
+            }
+            else
+            {
+                fmpz_sub(v, block_top, block_bot);
+                h = fmpz_get_d(v);
+                *nblocks += 1;
+                *sum_height += h;
+                *sum_len_height += h * (i - start);
+                start = i;
+                fmpz_set(block_top, top);
+                fmpz_set(block_bot, bot);
+            }
+        }
+
+        in_zero = 0;
+    }
+
+    if (!in_zero)
+    {
+        fmpz_sub(v, block_top, block_bot);
+        h = fmpz_get_d(v);
+        *nblocks += 1;
+        *sum_height += h;
+        *sum_len_height += h * (len - start);
+    }
+
+    fmpz_clear(top);
+    fmpz_clear(bot);
+    fmpz_clear(t);
+    fmpz_clear(b);
+    fmpz_clear(v);
+    fmpz_clear(block_top);
+    fmpz_clear(block_bot);
 }

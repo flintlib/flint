@@ -167,9 +167,15 @@
 /*
     nmod_vec_dot: the split-limbs SIMD dot product (AVX2 / AVX-512, moduli
     above 2^32) is used from this length on (0: never); see src/nmod_vec.h
-    (not measured on this target: default)
+    (not measured on this target: default; with AVX512-IFMA, where it only
+    serves 53 to 60 bits against u64, the length of Zen 4, at which it is
+    level with u64 on Ice Lake)
 */
-#define FLINT_NMOD_VEC_DOT_SPLIT_LIMBS_MIN_LEN 96
+#if defined(__AVX512IFMA__)
+# define FLINT_NMOD_VEC_DOT_SPLIT_LIMBS_MIN_LEN 192
+#else
+# define FLINT_NMOD_VEC_DOT_SPLIT_LIMBS_MIN_LEN 96
+#endif
 
 /*
     nmod_vec_dot: split limbs are used for moduli up to 2^this; see
@@ -190,11 +196,112 @@
 #define FLINT_NMOD_VEC_DOT_U52_MIN_LEN 40
 
 /*
+    nmod_vec: with the 512-bit kernels, FLINT's callers of _nmod_vec_reduce
+    and _nmod_vec_mul keep inline loops below this length
+    (NMOD_VEC_SIMD_MIN_LEN in src/nmod_vec.h); these functions run their
+    kernels from this length (NMOD_VEC_SIMD_REDUCE_MUL_MIN_LEN), and the
+    products by a scalar from half of it (NMOD_VEC_SIMD_SCALAR_MIN_LEN)
+*/
+#define FLINT_NMOD_VEC_AVX512_MIN_LEN 8
+
+/*
     radix_mulmid: with fft_small, the classical algorithm is used below this
     many limb products per limb of the convolution that fft_small computes;
     see src/radix.h (not measured on this target: default, between the
     measured 50 (Zen 4) and 80 (Cascade Lake))
 */
 #define FLINT_RADIX_MULMID_FFT_SMALL_CUTOFF_RATIO 60
+
+/*
+    nmod_poly, the IFMA kernel (see "The parameters from flint-mparam.h" in
+    src/nmod_poly/impl.h)
+    (not measured on this target: default)
+*/
+#define FLINT_NMOD_POLY_IFMA_MAX_LEN(bits) \
+    ((bits) <= 20 ? 192 : (bits) <= 26 ? 511 : (bits) <= 45 ? 384 \
+     : (bits) <= 52 ? 511 : 256)
+#define FLINT_NMOD_POLY_IFMA_MAX_LEN_FFT_PRIME 96
+#define FLINT_NMOD_POLY_IFMA_LOW_MAX_LEN(bits) 511
+#define FLINT_NMOD_POLY_IFMA_LOW_MAX_LEN_FFT_PRIME 511
+#define FLINT_NMOD_POLY_IFMA_LOW_MAX_LEN_DIRECT(bits) \
+    FLINT_NMOD_POLY_IFMA_LOW_MAX_LEN(bits)
+#define FLINT_NMOD_POLY_IFMA_CRT_MIN_LEN 0
+#define FLINT_NMOD_POLY_IFMA_MIN_LEN_ABOVE_52 8
+#define FLINT_NMOD_POLY_IFMA_MIN_LEN_ABOVE_52_UNB 8
+#define FLINT_NMOD_POLY_IFMA_MID_MAX_LEN(bits) FLINT_NMOD_POLY_IFMA_BALANCED_MAX_LEN(bits)
+#define FLINT_NMOD_POLY_IFMA_BALANCED_MAX_LEN(bits) FLINT_NMOD_POLY_IFMA_MAX_LEN(bits)
+#define FLINT_NMOD_POLY_IFMA_SQR_MAX_LEN(bits) FLINT_NMOD_POLY_IFMA_BALANCED_MAX_LEN(bits)
+#define FLINT_NMOD_POLY_IFMA_PAD_MAX_LEN(bits) 0
+#define FLINT_NMOD_POLY_IFMA_LOWSQR_MIN_LEN 6
+
+/*
+    nmod_poly, Karatsuba (see "The parameters from flint-mparam.h" in
+    src/nmod_poly/impl.h)
+    (not measured on this target: default)
+*/
+#define FLINT_NMOD_POLY_IFMA_KARA_MIN_LEN(bits) ((bits) == 52 ? 256 : 64)
+#define FLINT_NMOD_POLY_IFMA_KARA_BLOCK_MIN_LEN(bits) 17
+#define FLINT_NMOD_POLY_IFMA_KARA_MID_MIN_LEN(bits) \
+    FLINT_NMOD_POLY_IFMA_KARA_MIN_LEN(bits)
+#define FLINT_NMOD_POLY_IFMA_KARA_LOW_MIN_LEN(bits) 0
+#define FLINT_NMOD_POLY_IFMA_KARA_ONE_WORD(bits) 0
+#define FLINT_NMOD_POLY_IFMA_KARA_ONE_PRIME_MAX_LEN 640
+#define FLINT_NMOD_POLY_IFMA_KARA_MUL_MAX_LEN(bits) ((bits) <= 45 ? 2048 : 4096)
+#define FLINT_NMOD_POLY_IFMA_KARA_SQR_MAX_LEN(bits) \
+    FLINT_NMOD_POLY_IFMA_KARA_MUL_MAX_LEN(bits)
+#define FLINT_NMOD_POLY_IFMA_KARA_LOW_MAX_LEN(bits) \
+    FLINT_NMOD_POLY_IFMA_KARA_MUL_MAX_LEN(bits)
+#define FLINT_NMOD_POLY_IFMA_KARA_MAX_LEN_FFT_PRIME 512
+#if defined(__AVX512F__)
+# define FLINT_NMOD_POLY_KARA_AVX512_RULES 1
+#else
+# define FLINT_NMOD_POLY_KARA_AVX512_RULES 0
+#endif
+
+#define FLINT_NMOD_POLY_KARA_ONE_PRIME_MAX_LEN 320
+#define FLINT_NMOD_POLY_KARA_TWO_PRIMES_MAX_LEN 1024
+/* the trailing coefficients that the Karatsuba peels off, for products
+   and squares (not measured on this target: as Meteor Lake) */
+#define FLINT_NMOD_POLY_KARA_PEEL_MAX(bits, blk, b) \
+    ((b) > 8 ? 0 : (bits) <= 30 ? ((b) >= 2 ? 3 : 0) \
+     : (bits) <= 50 ? ((b) == 1 ? 4 : (b) == 2 ? 5 : 7) : 0)
+#define FLINT_NMOD_POLY_KARA_PEEL_SQR_MAX(bits, blk, b) \
+    (((bits) == 31 || (bits) == 32) && (b) >= 2 \
+     ? ((b) == 2 ? 3 : (b) == 4 ? 5 : 0) \
+     : FLINT_MIN((b) == 8 ? 6 : 8, \
+                 FLINT_NMOD_POLY_KARA_PEEL_MAX(bits, blk, b)))
+#define FLINT_NMOD_POLY_FFT_SMALL_MUL_MIN_LEN(bits) 0
+#define FLINT_NMOD_POLY_FFT_SMALL_SQR_MIN_LEN(bits) 0
+#define FLINT_NMOD_POLY_FFT_SMALL_MULLOW_MIN_LEN(bits) 0
+#define FLINT_NMOD_POLY_FFT_SMALL_MULMID_MIN_LEN(bits) 0
+#define FLINT_NMOD_POLY_FFT_SMALL_MULMID_UNB_MIN_LEN(bits) \
+    FLINT_NMOD_POLY_FFT_SMALL_MULMID_MIN_LEN(bits)
+/* low squares at 31-50 bits (not measured on this target: as Meteor Lake) */
+#define FLINT_NMOD_POLY_LOWSQR_CLASSICAL_MAX_LEN(bits) \
+    ((bits) <= 32 ? 112 : (bits) <= 40 ? 104 : 192)
+#define FLINT_NMOD_POLY_LOWSQR_FFT_SMALL_MIN_LEN(bits) \
+    (FLINT_NMOD_POLY_LOWSQR_CLASSICAL_MAX_LEN(bits) + 1)
+/* (not measured on this target: with AVX-512 the values of Cascade Lake,
+   with AVX2 those of Meteor Lake, see their files) */
+#define FLINT_NMOD_POLY_MUL_CLASSICAL_MAX_LEN_AVX512(bits, sqr) \
+    ((bits) == 31 || (bits) == 32 ? ((sqr) ? 17 : 0) : (bits) <= 50 ? 0 \
+     : (bits) <= 55 ? ((sqr) ? 56 : 60) \
+     : (bits) == 56 ? ((sqr) ? 124 : 80) : (bits) <= 62 ? ((sqr) ? 68 : 52) \
+     : (bits) == 63 ? ((sqr) ? 160 : 104) : ((sqr) ? 120 : 68))
+#define FLINT_NMOD_POLY_MUL_CLASSICAL_MAX_LEN_AVX2(bits, sqr) \
+    ((bits) <= 50 ? 0 : (bits) <= 55 ? ((sqr) ? 68 : 52) \
+     : (bits) == 56 ? ((sqr) ? 136 : 76) : (bits) <= 62 ? ((sqr) ? 76 : 56) \
+     : (bits) == 63 ? ((sqr) ? 136 : 92) : ((sqr) ? 120 : 84))
+#if defined(__AVX512F__)
+# define FLINT_NMOD_POLY_MUL_CLASSICAL_MAX_LEN(bits, sqr) \
+    FLINT_NMOD_POLY_MUL_CLASSICAL_MAX_LEN_AVX512(bits, sqr)
+#else
+# define FLINT_NMOD_POLY_MUL_CLASSICAL_MAX_LEN(bits, sqr) \
+    FLINT_NMOD_POLY_MUL_CLASSICAL_MAX_LEN_AVX2(bits, sqr)
+#endif
+
+/* fft_small after the doublings of its transform: none (not measured on
+   this target) */
+#define FLINT_NMOD_POLY_FFT_SMALL_STEP_LEN(bits, k, p) 0
 
 #endif

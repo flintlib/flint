@@ -15,8 +15,6 @@
 #include "gr_vec.h"
 #include "gr_poly.h"
 
-FLINT_DLL extern gr_static_method_table _ca_methods;
-
 TEST_FUNCTION_START(gr_poly_factor_squarefree, state)
 {
     slong iter;
@@ -43,7 +41,7 @@ TEST_FUNCTION_START(gr_poly_factor_squarefree, state)
         {
             gr_ctx_init_random_commutative_ring(ctx, state);
 
-            while (gr_ctx_is_integral_domain(ctx) != T_TRUE || ctx->methods == _ca_methods)
+            while (gr_ctx_is_integral_domain(ctx) != T_TRUE)
             {
                 gr_ctx_clear(ctx);
                 gr_ctx_init_random(ctx, state);
@@ -86,10 +84,12 @@ TEST_FUNCTION_START(gr_poly_factor_squarefree, state)
             factor_len_bound = 3;
             exp_bound = 3;
 
-            /* Keep tests fast with multivariates */
+            /* Keep tests fast with multivariates (a polynomial over a
+               ring with a generator, such as Z[x] or Q(x), already has
+               two variables) */
             if (gr_ctx_ngens(&ngens, ctx) == GR_SUCCESS)
             {
-                if (ngens > 1)
+                if (ngens >= 1)
                 {
                     factor_bound = 2;
                     factor_len_bound = 2;
