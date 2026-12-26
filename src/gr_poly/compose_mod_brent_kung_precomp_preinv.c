@@ -251,17 +251,6 @@ gr_poly_preinv_compose_mod_brent_kung_precomp(gr_poly_t res, const gr_poly_t pol
     if (len3 == 0)
         return GR_DOMAIN;
 
-    if (len1 >= len3)
-    {
-        gr_poly_t t;
-        gr_poly_init(t, ctx);
-        status |= gr_poly_preinv_rem(t, poly1, P, ctx);
-        if (status == GR_SUCCESS)
-            status |= gr_poly_preinv_compose_mod_brent_kung_precomp(res, t, A, P, ctx);
-        gr_poly_clear(t, ctx);
-        return status;
-    }
-
     if (len1 == 0 || len3 == 1)
         return gr_poly_zero(res, ctx);
 
