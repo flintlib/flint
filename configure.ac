@@ -521,10 +521,19 @@ case $host in
         gcc_cflags_arch="-march=armv8-a"; gcc_cflags_tune="-mtune=thunderx";;
       armxgene1)
         gcc_cflags_arch="-march=armv8-a"; gcc_cflags_tune="-mtune=xgene1";;
-      applem1*) gcc_cflags_arch="-march=armv8.5-a"; gcc_cflags_tune="";;
-      applem2*) gcc_cflags_arch="-march=armv8.6-a"; gcc_cflags_tune="";;
-      applem3*) gcc_cflags_arch="-march=armv8.6-a"; gcc_cflags_tune="";;
-      applem4*) gcc_cflags_arch="-march=armv8.7-a"; gcc_cflags_tune="";;
+      applem1*)
+        gcc_cflags_arch="-march=armv8.5-a"; gcc_cflags_tune=""
+        param_path="arm64/applem1";;
+      # M2 and M3: not measured, the parameters are those of the M4.
+      applem2*)
+        gcc_cflags_arch="-march=armv8.6-a"; gcc_cflags_tune=""
+        param_path="arm64/applem4";;
+      applem3*)
+        gcc_cflags_arch="-march=armv8.6-a"; gcc_cflags_tune=""
+        param_path="arm64/applem4";;
+      applem4*)
+        gcc_cflags_arch="-march=armv8.7-a"; gcc_cflags_tune=""
+        param_path="arm64/applem4";;
       aarch64* | armv8*) gcc_cflags_arch="-march=armv8-a"; gcc_cflags_tune="";;
       *)
         AC_MSG_ERROR([Error in deciding flags for $host.

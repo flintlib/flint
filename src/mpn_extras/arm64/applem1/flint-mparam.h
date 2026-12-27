@@ -35,12 +35,10 @@
    Skylake) but slower on Zen 2-5 where it is 1 uop with 3 cycle latency */
 #define FLINT_FFT_SMALL_ROUND_USE_NATIVE 1
 
-/* warning: set by default, likely not optimal         */
-/* if you have the relevant architecture, you can help */
-/* determine this by running profiling files:          */
-/*    nmod_vec's p-scalar_mul, p-scalar_addmul         */
-/*    nmod_mat's p-nmod_vec_mul                        */
-#define FLINT_MULMOD_SHOUP_THRESHOLD 10
+/* length from which the Shoup loop, including its precomputation, beats the
+   generic loop in scalar multiplication and addmul (not measured on this
+   target: as Apple M4) */
+#define FLINT_MULMOD_SHOUP_THRESHOLD 0
 
 /* Shoup precomputation floor(a 2^FLINT_BITS / n) without a hardware division
    (multiplications by the precomputed inverse of n): the division is slow
@@ -148,9 +146,9 @@
 
 /*
     nmod_mat_mul: inner dimension from which u52 is preferred to fp50
-    (33-50 bits) and, in its single-IFMA mode, to u32 (only used with
-    AVX512-IFMA); see src/nmod_mat/mul.c (not measured on this target:
-    default)
+    (33-50 bits) and to u32 (up to U52_LO_MAX_BITS, and from U52_MIN_BITS
+    to 32 bits); only used with AVX512-IFMA; see src/nmod_mat/mul.c (not
+    measured on this target: default)
 */
 #define FLINT_NMOD_MAT_MUL_U52_MIN_K 12
 
@@ -195,7 +193,7 @@
 /*
     radix_mulmid: with fft_small, the classical algorithm is used below this
     many limb products per limb of the convolution that fft_small computes;
-    see src/radix.h (not measured on this target: as arm64, measured on Apple M4)
+    see src/radix.h (not measured on this target: as Apple M4)
 */
 #define FLINT_RADIX_MULMID_FFT_SMALL_CUTOFF_RATIO 85
 
@@ -267,8 +265,7 @@
     ((bits) < 40 ? 0 : (bits) <= 46 ? 112 : (bits) <= 63 ? 192 : 112)
 #define FLINT_NMOD_POLY_FFT_SMALL_MULMID_UNB_MIN_LEN(bits) \
     FLINT_NMOD_POLY_FFT_SMALL_MULMID_MIN_LEN(bits)
-/* low squares at 31-50 bits (measured on the M4, whose builds use
-   arm64/flint-mparam.h) */
+/* low squares at 31-50 bits (measured on the M4) */
 #define FLINT_NMOD_POLY_LOWSQR_CLASSICAL_MAX_LEN(bits) \
     ((bits) <= 32 ? 108 : (bits) <= 40 ? 192 : 320)
 #define FLINT_NMOD_POLY_LOWSQR_FFT_SMALL_MIN_LEN(bits) \
