@@ -38,6 +38,14 @@
     Compared with the kernels, nothing is packed and no tile is padded to
     NR columns; compared with the classical code, the columns of B are
     read contiguously and A is streamed once instead of once per column.
+
+    Tried and not kept (Dec 2026): a tier for moduli up to 2^32 on AVX2
+    without AVX-512 (32 x 32 -> 64-bit products with the folds of the fold
+    path, 2 to 7 columns). Its only gain over the rows path and the
+    classical code is the shared loads of the row of A: 0.83 to 0.99 of
+    the time of the best other route on average (k >= 256), level with
+    AVX-512, and slower at 1 and 8 columns. A tier with split limbs for
+    2^32 < n <= 2^52 without IFMA lost everywhere (1.1-2.5 times slower).
 */
 
 #if FLINT_BITS == 64 && NMOD_MAT_HAVE_MUL_U52

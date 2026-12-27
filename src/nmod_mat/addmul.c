@@ -22,6 +22,9 @@ nmod_mat_addmul(nmod_mat_t D, const nmod_mat_t C,
     k = A->c;
     n = B->c;
 
+    if (_nmod_mat_addmul_outer(D, C, A, B, 1))
+        return;
+
     if (FLINT_BITS == 64 && C->mod.n < 2048)
         cutoff = 400;
     else

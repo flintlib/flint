@@ -15,6 +15,8 @@
 #include "flint.h"
 #include "flint-mparam.h"  /* FLINT_NMOD_MAT_MUL_FP50_U32_{MIN,MAX}_K */
 #include <stdint.h>         /* _nmod_mat_mul_rows_uint32 */
+#include "nmod_vec.h"
+#include "nmod_mat.h"
 
 /*
     Whether nmod_mat_mul_u52 has a kernel: it needs AVX512-IFMA (with F and
@@ -579,6 +581,38 @@ _nmod_mat_addmul_want_mul(slong m, slong k, slong n, nmod_t mod)
 #endif
 
     return 0;
+}
+
+/*
+    D = C + A B (add = 1) or C - A B (add = 0) for a column A and a row B:
+    each row of D is a scalar multiple of B added to the row of C, with no
+    temporary matrix and no accumulation (see the outer products in
+    nmod_mat_mul). Returns 0, with nothing done, for the other shapes, with
+    several threads, or if D is A or B.
+*/
+static inline int
+_nmod_mat_addmul_outer(nmod_mat_t D, const nmod_mat_t C, const nmod_mat_t A,
+                       const nmod_mat_t B, int add)
+{
+    slong i;
+
+    if (A->c != 1 || B->c < 2 || D == A || D == B
+            || flint_get_num_threads() != 1)
+        return 0;
+
+    for (i = 0; i < A->r; i++)
+    {
+        const ulong a = nmod_mat_entry(A, i, 0);
+
+        if (D != C)
+            _nmod_vec_set(nmod_mat_entry_ptr(D, i, 0),
+                          nmod_mat_entry_ptr(C, i, 0), B->c);
+        _nmod_vec_scalar_addmul_nmod(nmod_mat_entry_ptr(D, i, 0),
+                                     nmod_mat_entry_ptr(B, 0, 0), B->c,
+                                     add ? a : nmod_neg(a, D->mod), D->mod);
+    }
+
+    return 1;
 }
 
 /*
