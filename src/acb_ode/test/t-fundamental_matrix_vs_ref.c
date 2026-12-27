@@ -44,7 +44,7 @@ my_exp(acb_t res, const acb_t z, slong prec)
     gr_ore_poly_init(dop, Dop);
     acb_mat_init(mat, 1, 1);
 
-    GR_MUST_SUCCEED(gr_ore_poly_set_str(dop, "D - 1", Dop));
+    GR_MUST_SUCCEED(gr_ore_poly_set_str(dop, "Dx - 1", Dop));
     status |= acb_ode_fundamental_matrix(mat, dop, Dop, NULL, NULL, z,
                                          ACB_ODE_BASIS_ECHELON, 0, prec);
     acb_swap(res, acb_mat_entry(mat, 0, 0));
@@ -134,7 +134,7 @@ test_cos_sin(void)
     acb_mat_init(mat, 2, 2);
 
     acb_set_str(pt, "pi/3", prec);
-    GR_MUST_SUCCEED(gr_ore_poly_set_str(dop, "D^2 + 1", Dop));
+    GR_MUST_SUCCEED(gr_ore_poly_set_str(dop, "Dx^2 + 1", Dop));
     status |= acb_ode_fundamental_matrix(mat, dop, Dop, NULL, NULL, pt,
                                          ACB_ODE_BASIS_ECHELON, 0, prec);
     check_status(status, "cos_sin");
@@ -187,7 +187,7 @@ test_log1p(void)
     acb_mat_init(mat, 2, 2);
 
     acb_set_d(pt, 0.5);
-    GR_MUST_SUCCEED(gr_ore_poly_set_str(dop, "(x + 1)*D^2 + D", Dop));
+    GR_MUST_SUCCEED(gr_ore_poly_set_str(dop, "(x + 1)*Dx^2 + Dx", Dop));
     status |= acb_ode_fundamental_matrix(mat, dop, Dop, NULL, NULL, pt,
                                          ACB_ODE_BASIS_ECHELON, 0, prec);
     check_status(status, "log1p");
@@ -244,7 +244,7 @@ test_log1p_order3(void)
     acb_mat_init(mat, 3, 3);
 
     acb_set_d(pt, 0.5);
-    GR_MUST_SUCCEED(gr_ore_poly_set_str(dop, "(x + 1)*D^3 + D^2", Dop));
+    GR_MUST_SUCCEED(gr_ore_poly_set_str(dop, "(x + 1)*Dx^3 + Dx^2", Dop));
     status |= acb_ode_fundamental_matrix(mat, dop, Dop, NULL, NULL, pt,
                                          ACB_ODE_BASIS_ECHELON, 0, prec);
     check_status(status, "log1p_order3");
@@ -314,7 +314,7 @@ test_ordinary_order3(void)
     acb_mat_init(mat, 3, 3);
 
     acb_set_d(pt, 0.5);
-    GR_MUST_SUCCEED(gr_ore_poly_set_str(dop, "(x + 1)*D^3 + D", Dop));
+    GR_MUST_SUCCEED(gr_ore_poly_set_str(dop, "(x + 1)*Dx^3 + Dx", Dop));
     status |= acb_ode_fundamental_matrix(mat, dop, Dop, NULL, NULL, pt,
                                          ACB_ODE_BASIS_ECHELON, 0, prec);
     check_status(status, "ordinary_order3");
@@ -354,7 +354,7 @@ my_dawson(acb_t res, const acb_t z, slong prec)
     gr_ore_poly_init(dop, Dop);
     acb_mat_init(mat, 1, 2);
 
-    GR_MUST_SUCCEED(gr_ore_poly_set_str(dop, "D^2 + 2*x*D + 2", Dop));
+    GR_MUST_SUCCEED(gr_ore_poly_set_str(dop, "Dx^2 + 2*x*Dx + 2", Dop));
     status |= acb_ode_fundamental_matrix(mat, dop, Dop, NULL, NULL, z,
                                          ACB_ODE_BASIS_ECHELON, 0, prec);
     acb_swap(res, acb_mat_entry(mat, 0, 1));
@@ -429,7 +429,7 @@ my_erf(acb_t res, const acb_t z, slong prec)
     acb_mat_init(mat, 1, 2);
     acb_init(c);
 
-    GR_MUST_SUCCEED(gr_ore_poly_set_str(dop, "D^2 + 2*x*D", Dop));
+    GR_MUST_SUCCEED(gr_ore_poly_set_str(dop, "Dx^2 + 2*x*Dx", Dop));
     status |= acb_ode_fundamental_matrix(mat, dop, Dop, NULL, NULL, z,
                                          ACB_ODE_BASIS_ECHELON, 0, prec);
     acb_set_str(c, "2/sqrt(pi)", prec);
@@ -510,7 +510,7 @@ my_erfi(acb_t res, const acb_t z, slong prec)
     acb_mat_init(mat, 1, 2);
     acb_init(c);
 
-    GR_MUST_SUCCEED(gr_ore_poly_set_str(dop, "D^2 - 2*x*D", Dop));
+    GR_MUST_SUCCEED(gr_ore_poly_set_str(dop, "Dx^2 - 2*x*Dx", Dop));
     status |= acb_ode_fundamental_matrix(mat, dop, Dop, NULL, NULL, z,
                                          ACB_ODE_BASIS_ECHELON, 0, prec);
     acb_set_str(c, "2/sqrt(pi)", prec);
@@ -570,7 +570,7 @@ my_airy_ai_jet(acb_ptr res, const acb_t z, slong len, slong prec)
     acb_init(ai0);
     acb_init(aip0);
 
-    GR_MUST_SUCCEED(gr_ore_poly_set_str(dop, "D^2 - x", Dop));
+    GR_MUST_SUCCEED(gr_ore_poly_set_str(dop, "Dx^2 - x", Dop));
     status |= acb_ode_fundamental_matrix(mat, dop, Dop, NULL, NULL, z,
                                          ACB_ODE_BASIS_ECHELON, 0, prec);
     acb_hypgeom_airy(ai0, aip0, NULL, NULL, zero, prec);
@@ -667,7 +667,7 @@ test_exp_gaussian(void)
     acb_mat_init(mat, 1, 1);
 
     acb_set_str(pt, "sqrt(2)", prec);
-    GR_MUST_SUCCEED(gr_ore_poly_set_str(dop, "D - I", Dop));
+    GR_MUST_SUCCEED(gr_ore_poly_set_str(dop, "Dx - I", Dop));
     status |= acb_ode_fundamental_matrix(mat, dop, Dop, NULL, NULL, pt,
                                          ACB_ODE_BASIS_ECHELON, 0, prec);
     check_status(status, "exp_gaussian");
@@ -709,7 +709,7 @@ test_exp_zeta7(void)
     acb_init(ref);
     acb_mat_init(mat, 1, 1);
 
-    /* gr_ore_poly_set_str does not support "D - (-1)^(2/7)" */
+    /* gr_ore_poly_set_str does not support "Dx - (-1)^(2/7)" */
     acb_one(pt);
     GR_MUST_SUCCEED(gr_set_str(zeta7, "(-1)^(2/7)", QQbar));
     GR_MUST_SUCCEED(gr_ore_poly_gen(dop, Dop));
@@ -758,7 +758,7 @@ test_cosh_sqrt_pi(void)
     acb_mat_init(mat, 2, 2);
 
     acb_one(pt);
-    GR_MUST_SUCCEED(gr_ore_poly_set_str(dop, "D^2 - pi", Dop));
+    GR_MUST_SUCCEED(gr_ore_poly_set_str(dop, "Dx^2 - pi", Dop));
     status |= acb_ode_fundamental_matrix(mat, dop, Dop, NULL, NULL, pt,
                                          ACB_ODE_BASIS_ECHELON, 0, prec);
     check_status(status, "cosh_sqrt_pi");
@@ -811,7 +811,7 @@ test_exp_i_pi(void)
     acb_mat_init(mat, 1, 1);
 
     acb_one(pt);
-    GR_MUST_SUCCEED(gr_ore_poly_set_str(dop, "D - pi*I", Dop));
+    GR_MUST_SUCCEED(gr_ore_poly_set_str(dop, "Dx - pi*I", Dop));
     status |= acb_ode_fundamental_matrix(mat, dop, Dop, NULL, NULL, pt,
                                          ACB_ODE_BASIS_ECHELON, 0, prec);
     check_status(status, "exp_i_pi");
@@ -846,8 +846,8 @@ neher(acb_t res, const acb_t z, slong prec)
     acb_init(c);
 
     GR_MUST_SUCCEED(gr_ore_poly_set_str(dop,
-            "D^4 - (x^2 + 10*x + 26)*D^3 + (20*x + 199/2)*D^2"
-            " - (x^2 + 10*x + 25)*D + 2*x^2 + 4*x - 59/2", Dop));
+            "Dx^4 - (x^2 + 10*x + 26)*Dx^3 + (20*x + 199/2)*Dx^2"
+            " - (x^2 + 10*x + 25)*Dx + 2*x^2 + 4*x - 59/2", Dop));
     status |= acb_ode_fundamental_matrix(mat, dop, Dop, NULL, NULL, z,
                                          ACB_ODE_BASIS_ECHELON, 0, prec);
 
@@ -948,7 +948,7 @@ test_high_degree(void)
 
     acb_set_d(pt, 0.0625);
     GR_MUST_SUCCEED(gr_ore_poly_set_str(dop,
-            "((x^200 - 1)/(x - 1))*D^2 + 5*x*D"
+            "((x^200 - 1)/(x - 1))*Dx^2 + 5*x*Dx"
             " + 3*(x^500 - 1)/(x - 1)"
             " + x*(499*x^500 - 500*x^499 + 1)/(x - 1)^2", Dop));
     status |= acb_ode_fundamental_matrix(mat, dop, Dop, NULL, NULL, pt,
@@ -1003,7 +1003,7 @@ test_inverse(void)
     acb_mat_init(mat, 2, 1);
 
     acb_set_si(pt, 2);
-    GR_MUST_SUCCEED(gr_ore_poly_set_str(dop, "x*D + 1", Dop));
+    GR_MUST_SUCCEED(gr_ore_poly_set_str(dop, "x*Dx + 1", Dop));
     status |= acb_ode_fundamental_matrix(mat, dop, Dop, NULL, NULL, pt,
                                          ACB_ODE_BASIS_ECHELON, 0, prec);
     check_status(status, "inverse");
@@ -1057,7 +1057,7 @@ test_euler_pm_i(void)
     acb_mat_init(mat, 2, 2);
 
     acb_set_d(pt, 0.5);
-    GR_MUST_SUCCEED(gr_ore_poly_set_str(dop, "x^2*D^2 + x*D + 1", Dop));
+    GR_MUST_SUCCEED(gr_ore_poly_set_str(dop, "x^2*Dx^2 + x*Dx + 1", Dop));
     status |= acb_ode_local_diffop(ldop, dop, Dop, Euler);
     status |= acb_ode_exponents(expos, ldop, Euler, CC);
     status |= acb_ode_fundamental_matrix(mat, dop, Dop, expos, NULL, pt,
@@ -1120,7 +1120,7 @@ test_large_exponent(void)
     acb_mat_init(mat, 1, 1);
 
     acb_set_d(pt, 0.5);
-    GR_MUST_SUCCEED(gr_ore_poly_set_str(dop, "2*x*D - 2*x - 1001", Dop));
+    GR_MUST_SUCCEED(gr_ore_poly_set_str(dop, "2*x*Dx - 2*x - 1001", Dop));
     status |= acb_ode_fundamental_matrix(mat, dop, Dop, NULL, NULL, pt,
                                          ACB_ODE_BASIS_ECHELON, 0, prec);
     check_status(status, "large_exponent");
@@ -1164,7 +1164,7 @@ test_large_negative_exponent(void)
     acb_mat_init(mat, 1, 1);
 
     acb_set_d(pt, 0.5);
-    GR_MUST_SUCCEED(gr_ore_poly_set_str(dop, "2*x*D - 2*x + 1001", Dop));
+    GR_MUST_SUCCEED(gr_ore_poly_set_str(dop, "2*x*Dx - 2*x + 1001", Dop));
     status |= acb_ode_fundamental_matrix(mat, dop, Dop, NULL, NULL, pt,
                                          ACB_ODE_BASIS_ECHELON, 0, prec);
     check_status(status, "large_negative_exponent");
@@ -1248,7 +1248,7 @@ test_large_dispersion_exp(void)
 
     acb_set_d(pt, 0.5);
     GR_MUST_SUCCEED(gr_ore_poly_set_str(dop,
-            "x^2*D^3 + (-3*x^2 - 1997*x)*D^2 + (3*x^2 + 3994*x + 998001)*D"
+            "x^2*Dx^3 + (-3*x^2 - 1997*x)*Dx^2 + (3*x^2 + 3994*x + 998001)*Dx"
             " - x^2 - 1997*x - 998001", Dop));
 
     for (slong k = 0; k < 2; k++)
@@ -1322,8 +1322,8 @@ test_large_dispersion_inv(void)
 
     acb_set_d(pt, 0.5);
     GR_MUST_SUCCEED(gr_ore_poly_set_str(dop,
-            "(x^3 + x^2)*D^3 + (-1994*x^2 - 1997*x)*D^2"
-            " + (994007*x + 998001)*D + 998001", Dop));
+            "(x^3 + x^2)*Dx^3 + (-1994*x^2 - 1997*x)*Dx^2"
+            " + (994007*x + 998001)*Dx + 998001", Dop));
     status |= acb_ode_fundamental_matrix(mat, dop, Dop, NULL, NULL, pt,
                                          ACB_ODE_BASIS_ECHELON, 0, prec);
     check_status(status, "large_dispersion_inv");
@@ -1364,7 +1364,7 @@ test_bessel(void)
 {
     gr_ctx_t ZZ, Pol, Dop;
     gr_ore_poly_t dop;
-    acb_t pt, nu, j0, j1, y0, y1, c, d, ref;
+    acb_t pt, nu, j0, j1, y0, y1, c, Dx, ref;
     acb_mat_t mat;
     slong prec = 128;
     int status = GR_SUCCESS;
@@ -1380,12 +1380,12 @@ test_bessel(void)
     acb_init(y0);
     acb_init(y1);
     acb_init(c);
-    acb_init(d);
+    acb_init(Dx);
     acb_init(ref);
     acb_mat_init(mat, 2, 2);
 
     acb_set_str(pt, "(-20)^(1/3)", prec);
-    GR_MUST_SUCCEED(gr_ore_poly_set_str(dop, "x*D^2 + D + x", Dop));
+    GR_MUST_SUCCEED(gr_ore_poly_set_str(dop, "x*Dx^2 + Dx + x", Dop));
     status |= acb_ode_fundamental_matrix(mat, dop, Dop, NULL, NULL, pt,
                                          ACB_ODE_BASIS_ECHELON, 0, prec);
     check_status(status, "bessel");
@@ -1396,17 +1396,17 @@ test_bessel(void)
     acb_hypgeom_bessel_j(j1, nu, pt, prec);
     acb_hypgeom_bessel_y(y1, nu, pt, prec);
     arb_const_euler(acb_realref(c), prec);
-    acb_set_si(d, 2);
-    acb_log(d, d, prec);
-    acb_sub(c, c, d, prec);
-    acb_set_str(d, "pi/2", prec);
+    acb_set_si(Dx, 2);
+    acb_log(Dx, Dx, prec);
+    acb_sub(c, c, Dx, prec);
+    acb_set_str(Dx, "pi/2", prec);
 
-    /* f1 = d*Y0 - c*J0, f1' = -d*Y1 + c*J1, f2 = J0, f2' = -J1 */
-    acb_mul(ref, d, y0, prec);
+    /* f1 = Dx*Y0 - c*J0, f1' = -Dx*Y1 + c*J1, f2 = J0, f2' = -J1 */
+    acb_mul(ref, Dx, y0, prec);
     acb_submul(ref, c, j0, prec);
     check_acb(acb_mat_entry(mat, 0, 0), ref, prec - 12, "bessel");
     acb_mul(ref, c, j1, prec);
-    acb_submul(ref, d, y1, prec);
+    acb_submul(ref, Dx, y1, prec);
     check_acb(acb_mat_entry(mat, 1, 0), ref, prec - 12, "bessel");
     check_acb(acb_mat_entry(mat, 0, 1), j0, prec - 12, "bessel");
     acb_neg(ref, j1);
@@ -1414,7 +1414,7 @@ test_bessel(void)
 
     acb_mat_clear(mat);
     acb_clear(ref);
-    acb_clear(d);
+    acb_clear(Dx);
     acb_clear(c);
     acb_clear(y1);
     acb_clear(y0);
@@ -1464,7 +1464,7 @@ test_bessel_i_k(void)
     acb_mat_init(mat, 2, 2);
 
     acb_one(pt);
-    GR_MUST_SUCCEED(gr_ore_poly_set_str(dop, "x*D^2 - 1", Dop));
+    GR_MUST_SUCCEED(gr_ore_poly_set_str(dop, "x*Dx^2 - 1", Dop));
     status |= acb_ode_fundamental_matrix(mat, dop, Dop, NULL, NULL, pt,
                                          ACB_ODE_BASIS_ECHELON, 0, prec);
     check_status(status, "bessel_i_k");
@@ -1532,7 +1532,7 @@ test_singular_hardcoded(void)
     acb_mat_init(mat, 2, 2);
 
     acb_one(pt);
-    GR_MUST_SUCCEED(gr_ore_poly_set_str(dop, "x*D^2 + x + 1", Dop));
+    GR_MUST_SUCCEED(gr_ore_poly_set_str(dop, "x*Dx^2 + x + 1", Dop));
     status |= acb_ode_fundamental_matrix(mat, dop, Dop, NULL, NULL, pt,
                                          ACB_ODE_BASIS_ECHELON, 0, prec);
     check_status(status, "singular_hardcoded");
@@ -1575,7 +1575,7 @@ my_ci(acb_t res, const acb_t z, slong prec)
     acb_mat_init(mat, 1, 3);
     acb_init(c);
 
-    GR_MUST_SUCCEED(gr_ore_poly_set_str(dop, "x*D^3 + 2*D^2 + x*D", Dop));
+    GR_MUST_SUCCEED(gr_ore_poly_set_str(dop, "x*Dx^3 + 2*Dx^2 + x*Dx", Dop));
     status |= acb_ode_fundamental_matrix(mat, dop, Dop, NULL, NULL, z,
                                          ACB_ODE_BASIS_ECHELON, 0, prec);
     arb_const_euler(acb_realref(c), prec);
@@ -1672,8 +1672,8 @@ test_log2_lclm(void)
 
     acb_set_d(pt, 0.25);
     GR_MUST_SUCCEED(gr_ore_poly_set_str(dop,
-            "x^2*(x^2 + 3*x + 1)*D^4 - x*(x^3 - 11*x - 5)*D^3"
-            " - (3*x^3 + 11*x^2 - 4)*D^2 - (x + 1)*(x + 4)*D", Dop));
+            "x^2*(x^2 + 3*x + 1)*Dx^4 - x*(x^3 - 11*x - 5)*Dx^3"
+            " - (3*x^3 + 11*x^2 - 4)*Dx^2 - (x + 1)*(x + 4)*Dx", Dop));
     status |= acb_ode_fundamental_matrix(mat, dop, Dop, NULL, NULL, pt,
                                          ACB_ODE_BASIS_ECHELON, 0, prec);
     check_status(status, "log2_lclm");
@@ -1819,7 +1819,7 @@ test_whittaker(void)
     acb_mat_init(mat, 2, 2);
 
     acb_set_si(pt, 10);
-    GR_MUST_SUCCEED(gr_ore_poly_set_str(dop, "4*x^2*D^2 - x^2 + 8*x - 11",
+    GR_MUST_SUCCEED(gr_ore_poly_set_str(dop, "4*x^2*Dx^2 - x^2 + 8*x - 11",
                                         Dop));
     status |= acb_ode_local_diffop(ldop, dop, Dop, Euler);
     status |= acb_ode_exponents(expos, ldop, Euler, CC);
@@ -1890,7 +1890,7 @@ test_lclm_xpow(void)
     acb_set_ui(pt, 1);
     acb_div_ui(pt, pt, 3, prec);
     GR_MUST_SUCCEED(gr_ore_poly_set_str(dop,
-            "(49*x^2 - 21*x)*D^2 - (49*x^2 + 12)*D + 21*x + 12", Dop));
+            "(49*x^2 - 21*x)*Dx^2 - (49*x^2 + 12)*Dx + 21*x + 12", Dop));
     status |= acb_ode_local_diffop(ldop, dop, Dop, Euler);
     status |= acb_ode_exponents(expos, ldop, Euler, CC);
     status |= acb_ode_fundamental_matrix(mat, dop, Dop, expos, NULL, pt,
@@ -1965,7 +1965,7 @@ test_hyp0f1_sqrt2(void)
     acb_mat_init(mat, 2, 2);
 
     acb_onei(pt);
-    GR_MUST_SUCCEED(gr_ore_poly_set_str(dop, "x^2*D^2 + x*D - x - 2", Dop));
+    GR_MUST_SUCCEED(gr_ore_poly_set_str(dop, "x^2*Dx^2 + x*Dx - x - 2", Dop));
     status |= acb_ode_local_diffop(ldop, dop, Dop, Euler);
     status |= acb_ode_exponents(expos, ldop, Euler, CC);
     status |= acb_ode_fundamental_matrix(mat, dop, Dop, expos, NULL, pt,
@@ -2039,7 +2039,7 @@ test_hyp0f2_cbrt2(void)
 
     acb_one(pt);
     GR_MUST_SUCCEED(gr_ore_poly_set_str(dop,
-            "x^3*D^3 + 3*x^2*D^2 + x*D - x - 2", Dop));
+            "x^3*Dx^3 + 3*x^2*Dx^2 + x*Dx - x - 2", Dop));
     status |= acb_ode_local_diffop(ldop, dop, Dop, Euler);
     status |= acb_ode_exponents(expos, ldop, Euler, CC);
     status |= acb_ode_fundamental_matrix(mat, dop, Dop, expos, NULL, pt,
@@ -2110,7 +2110,7 @@ my_mittag_leffler_2(acb_t res, const acb_t z, slong prec)
     acb_ode_exponents_init(expos);
     acb_mat_init(mat, 1, 2);
 
-    GR_MUST_SUCCEED(gr_ore_poly_set_str(dop, "4*x^2*D^2 + 2*x*D - x", Dop));
+    GR_MUST_SUCCEED(gr_ore_poly_set_str(dop, "4*x^2*Dx^2 + 2*x*Dx - x", Dop));
     status |= acb_ode_local_diffop(ldop, dop, Dop, Euler);
     status |= acb_ode_exponents(expos, ldop, Euler, CC);
     status |= acb_ode_fundamental_matrix(mat, dop, Dop, expos, NULL, z,
@@ -2186,7 +2186,7 @@ my_mittag_leffler_half(acb_t res, const acb_t z, slong prec)
     acb_mat_init(mat, 1, 2);
     acb_init(c);
 
-    GR_MUST_SUCCEED(gr_ore_poly_set_str(dop, "D^2 - 2*x*D - 2", Dop));
+    GR_MUST_SUCCEED(gr_ore_poly_set_str(dop, "Dx^2 - 2*x*Dx - 2", Dop));
     status |= acb_ode_fundamental_matrix(mat, dop, Dop, NULL, NULL, z,
                                          ACB_ODE_BASIS_ECHELON, 0, prec);
     acb_set_str(c, "2/sqrt(pi)", prec);
@@ -2265,7 +2265,7 @@ my_log(acb_t res, const acb_t z, slong prec)
     gr_ore_poly_init(dop, Dop);
     acb_mat_init(mat, 1, 2);
 
-    GR_MUST_SUCCEED(gr_ore_poly_set_str(dop, "x*D^2 + D", Dop));
+    GR_MUST_SUCCEED(gr_ore_poly_set_str(dop, "x*Dx^2 + Dx", Dop));
     status |= acb_ode_fundamental_matrix(mat, dop, Dop, NULL, NULL, z,
                                          ACB_ODE_BASIS_ECHELON, 0, prec);
     acb_swap(res, acb_mat_entry(mat, 0, 0));

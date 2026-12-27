@@ -23,7 +23,6 @@
 #include "acb_poly.h"
 #include "gr.h"
 #include "gr_ore_poly.h"
-#include "gr_poly.h"
 #include "gr_vec.h"
 #include "acb_ode_test_helpers.h"
 
@@ -67,7 +66,7 @@ test_log_algebraic_singularity(void)
     acb_poly_init(g);
     acb_mat_init(mat, 2, 2);
 
-    GR_MUST_SUCCEED(gr_ore_poly_set_str(dop, "(x^2 + 2)*D^2 + 2*x*D", Dop));
+    GR_MUST_SUCCEED(gr_ore_poly_set_str(dop, "(x^2 + 2)*Dx^2 + 2*x*Dx", Dop));
 
     for (slong k = 0; k < 2; k++)
     {
@@ -138,7 +137,7 @@ test_arctan(void)
     acb_poly_init(f);
     acb_mat_init(mat, 2, 2);
 
-    GR_MUST_SUCCEED(gr_ore_poly_set_str(dop, "(x^2 + 1)*D^2 + 2*x*D", Dop));
+    GR_MUST_SUCCEED(gr_ore_poly_set_str(dop, "(x^2 + 1)*Dx^2 + 2*x*Dx", Dop));
     GR_MUST_SUCCEED(gr_vec_set_str(path, "[0, 1/2, 1]", 1, QQ));
     status |= acb_ode_transition_matrix_fixed(mat, dop, Dop, path, QQ,
                                               NULL, NULL, 0, prec);
@@ -196,7 +195,7 @@ test_arctan_complex(void)
     acb_poly_init(f);
     acb_mat_init(mat, 2, 2);
 
-    GR_MUST_SUCCEED(gr_ore_poly_set_str(dop, "(x^2 + 1)*D^2 + 2*x*D", Dop));
+    GR_MUST_SUCCEED(gr_ore_poly_set_str(dop, "(x^2 + 1)*Dx^2 + 2*x*Dx", Dop));
     GR_MUST_SUCCEED(gr_vec_set_str(path, "[0, 1/2, 1 + I/2, 1 + I]", 1, CC));
     status |= acb_ode_transition_matrix_fixed(mat, dop, Dop, path, CC,
                                               NULL, NULL, 0, prec);
@@ -259,8 +258,8 @@ test_exp_arctan(void)
     acb_mat_init(mat, 3, 3);
 
     GR_MUST_SUCCEED(gr_ore_poly_set_str(dop,
-            "(x + 1)*(x^2 + 1)*D^3 - (x - 1)*(x^2 - 3)*D^2"
-            " - 2*(x^2 + 2*x - 1)*D", Dop));
+            "(x + 1)*(x^2 + 1)*Dx^3 - (x - 1)*(x^2 - 3)*Dx^2"
+            " - 2*(x^2 + 2*x - 1)*Dx", Dop));
     GR_MUST_SUCCEED(gr_vec_set_str(path, "[0, 1/2, 1, 1 + I/2, 1 + I]", 1,
                                    CC));
     status |= acb_ode_transition_matrix_fixed(mat, dop, Dop, path, CC,
@@ -324,7 +323,7 @@ test_log_monodromy(void)
     acb_init(ref);
     acb_mat_init(mat, 2, 2);
 
-    GR_MUST_SUCCEED(gr_ore_poly_set_str(dop, "x*D^2 + D", Dop));
+    GR_MUST_SUCCEED(gr_ore_poly_set_str(dop, "x*Dx^2 + Dx", Dop));
     GR_MUST_SUCCEED(gr_vec_set_str(path,
             "[1, 3/4 + 3/4*I, I, -3/4 + 3/4*I, -1,"
             " -3/4 - 3/4*I, -I, 3/4 - 3/4*I, 1]", 1, CC));
@@ -355,7 +354,7 @@ test_log_monodromy(void)
     gr_ctx_clear(ZZ);
 }
 
-/* sage: ode = D + 1/4/(t - 1/2)
+/* sage: ode = Dx + 1/4/(t - 1/2)
    sage: ode.numerical_transition_matrix([0,1+I,1], 1e-110,
    ....:                                 algorithm='binsplit')
    [[0.707...2078...] + [0.707...]*I]
@@ -383,7 +382,7 @@ test_quartic_branch(void)
     acb_init(ref);
     acb_mat_init(mat, 1, 1);
 
-    GR_MUST_SUCCEED(gr_ore_poly_set_str(dop, "(4*x - 2)*D + 1", Dop));
+    GR_MUST_SUCCEED(gr_ore_poly_set_str(dop, "(4*x - 2)*Dx + 1", Dop));
     GR_MUST_SUCCEED(gr_vec_set_str(path,
             "[0, I/4, I/2, 1/2 + 3/4*I, 1 + I/2, 1]", 1, CC));
     status |= acb_ode_transition_matrix_fixed(mat, dop, Dop, path, CC,
@@ -434,8 +433,8 @@ test_order3_high_prec(void)
     acb_mat_init(mat, 3, 3);
 
     GR_MUST_SUCCEED(gr_ore_poly_set_str(dop,
-            "(x + 1)*(3*x^2 - x + 2)*D^3 + (5*x^3 + 4*x^2 + 2*x + 4)*D^2"
-            " + (x + 1)*D + 4*x^3 + 2*x^2 + 5", Dop));
+            "(x + 1)*(3*x^2 - x + 2)*Dx^3 + (5*x^3 + 4*x^2 + 2*x + 4)*Dx^2"
+            " + (x + 1)*Dx + 4*x^3 + 2*x^2 + 5", Dop));
     GR_MUST_SUCCEED(gr_vec_set_str(path,
             "[0, -2/15 + 1/5*I, -4/15 + 2/5*I, -2/5 + 3/5*I,"
             " -2/5 + 4/5*I, -2/5 + 9/10*I, -2/5 + I,"
@@ -467,13 +466,13 @@ test_order3_high_prec(void)
 /* The operator dop4 annihilating the generating series of face-centered
    cubic lattice walks (4d), from the examples of ore_algebra. */
 #define FCC_DOP4 \
-    "(-1 + x)*x^3*(2 + x)*(3 + x)*(6 + x)*(8 + x)*(4 + 3*x)^2*D^4" \
+    "(-1 + x)*x^3*(2 + x)*(3 + x)*(6 + x)*(8 + x)*(4 + 3*x)^2*Dx^4" \
     " + 2*x^2*(4 + 3*x)*(-3456 - 2304*x + 3676*x^2 + 4920*x^3 + 2079*x^4" \
-    " + 356*x^5 + 21*x^6)*D^3" \
+    " + 356*x^5 + 21*x^6)*Dx^3" \
     " + 6*x*(-5376 - 5248*x + 11080*x^2 + 25286*x^3 + 19898*x^4" \
-    " + 7432*x^5 + 1286*x^6 + 81*x^7)*D^2" \
+    " + 7432*x^5 + 1286*x^6 + 81*x^7)*Dx^2" \
     " + 12*(-384 + 224*x + 3716*x^2 + 7633*x^3 + 6734*x^4 + 2939*x^5" \
-    " + 604*x^6 + 45*x^7)*D" \
+    " + 604*x^6 + 45*x^7)*Dx" \
     " + 12*x*(256 + 632*x + 702*x^2 + 382*x^3 + 98*x^4 + 9*x^5)"
 
 /* sage: fcc.dop4.numerical_solution([0, 1, 0, 0], [1, 1/2],
@@ -600,13 +599,13 @@ test_large_entries(void)
     GR_MUST_SUCCEED(gr_ore_poly_set_str(dop,
             "(21829048560*x^6 - 550862460720*x^5 + 5789380916880*x^4"
             " - 32434807101840*x^3 + 102165545592000*x^2"
-            " - 171548863200000*x + 119964240000000)*D^3"
+            " - 171548863200000*x + 119964240000000)*Dx^3"
             " + (-506769209364*x^5 + 10798395588024*x^4"
             " - 91979496877620*x^3 + 391481933812992*x^2"
-            " - 832564302926400*x + 707776470720000)*D^2"
+            " - 832564302926400*x + 707776470720000)*Dx^2"
             " + (251156588660*x^4 - 10005924091768*x^3"
             " + 99364591554260*x^2 - 379332696633792*x"
-            " + 503580376843200)*D"
+            " + 503580376843200)*Dx"
             " + 38987126730300*x^3 - 113173203800613*x^2"
             " - 1127681839519020*x + 3827710032458400", Dop));
     GR_MUST_SUCCEED(gr_vec_set_str(path, "[75/17, 143/34, 4]", 1, QQ));
@@ -657,7 +656,7 @@ test_sqrt2_connection(void)
     ref = _acb_vec_init(4);
     acb_mat_init(mat, 2, 2);
 
-    GR_MUST_SUCCEED(gr_ore_poly_set_str(dop, "(x^2 - 2)*D^2 + x + 1", Dop));
+    GR_MUST_SUCCEED(gr_ore_poly_set_str(dop, "(x^2 - 2)*Dx^2 + x + 1", Dop));
     GR_MUST_SUCCEED(gr_vec_set_str(path, "[0, 1, sqrt(2)]", 1, QQbar));
     status |= acb_ode_transition_matrix_fixed(mat, dop, Dop, path, QQbar,
                                               NULL, NULL, 0, prec);
@@ -721,8 +720,8 @@ test_apery_like(void)
     acb_mat_init(mat, 3, 3);
 
     GR_MUST_SUCCEED(gr_ore_poly_set_str(dop,
-            "x^2*(x^2 - 34*x + 1)*D^3 + 3*x*(2*x^2 - 51*x + 1)*D^2"
-            " + (7*x^2 - 112*x + 1)*D + x - 5", Dop));
+            "x^2*(x^2 - 34*x + 1)*Dx^3 + 3*x*(2*x^2 - 51*x + 1)*Dx^2"
+            " + (7*x^2 - 112*x + 1)*Dx + x - 5", Dop));
     GR_MUST_SUCCEED(gr_vec_set_str(path,
             "[0, 2/5*(17 - 12*sqrt(2)), 3/5*(17 - 12*sqrt(2)),"
             " 17 - 12*sqrt(2)]", 1, QQbar));
@@ -780,7 +779,7 @@ test_arctan_monodromy(void)
     ref = _acb_vec_init(4);
     acb_mat_init(mat, 2, 2);
 
-    GR_MUST_SUCCEED(gr_ore_poly_set_str(dop, "(x^2 + 1)*D^2 + 2*x*D", Dop));
+    GR_MUST_SUCCEED(gr_ore_poly_set_str(dop, "(x^2 + 1)*Dx^2 + 2*x*Dx", Dop));
     GR_MUST_SUCCEED(gr_vec_set_str(path,
             "[0, I/2, 3/8 + 5/8*I, 1/2 + I, 3/8 + 11/8*I, 3/2*I,"
             " -3/8 + 11/8*I, -1/2 + I, -3/8 + 5/8*I, I/2, I/4, 0]", 1, CC));
@@ -835,7 +834,7 @@ test_arctan_connection(void)
     ref = _acb_vec_init(4);
     acb_mat_init(mat, 2, 2);
 
-    GR_MUST_SUCCEED(gr_ore_poly_set_str(dop, "(x^2 + 1)*D^2 + 2*x*D", Dop));
+    GR_MUST_SUCCEED(gr_ore_poly_set_str(dop, "(x^2 + 1)*Dx^2 + 2*x*Dx", Dop));
 
     GR_MUST_SUCCEED(gr_vec_set_str(path, "[0, I]", 1, QQbar));
     status |= acb_ode_transition_matrix_fixed(mat, dop, Dop, path, QQbar,
@@ -901,7 +900,7 @@ test_loop_through_singularity(void)
     acb_init(c);
     acb_mat_init(mat, 3, 3);
 
-    GR_MUST_SUCCEED(gr_ore_poly_set_str(dop, "x*D^3 + 2*D^2 + x*D", Dop));
+    GR_MUST_SUCCEED(gr_ore_poly_set_str(dop, "x*Dx^3 + 2*Dx^2 + x*Dx", Dop));
     GR_MUST_SUCCEED(gr_vec_set_str(path, "[-1, 0, I, -3/4 + 3/4*I, -1]", 1,
                                    QQbar));
     status |= acb_ode_transition_matrix_fixed(mat, dop, Dop, path, QQbar,
@@ -958,7 +957,7 @@ test_log_subdivided(void)
     acb_init(ref);
     acb_mat_init(mat, 2, 2);
 
-    GR_MUST_SUCCEED(gr_ore_poly_set_str(dop, "(x^2 - x)*D^2 + (x - 1)*D",
+    GR_MUST_SUCCEED(gr_ore_poly_set_str(dop, "(x^2 - x)*Dx^2 + (x - 1)*Dx",
                                         Dop));
 
     GR_MUST_SUCCEED(gr_vec_set_str(path0, "[0, -1/2, -9/10, -8/5, -2]", 1, QQ));
@@ -1015,7 +1014,7 @@ test_rational_solution(void)
     acb_init(ref);
     acb_mat_init(mat, 1, 1);
 
-    GR_MUST_SUCCEED(gr_ore_poly_set_str(dop, "(9*x^2 - 1)*D + 18*x", Dop));
+    GR_MUST_SUCCEED(gr_ore_poly_set_str(dop, "(9*x^2 - 1)*Dx + 18*x", Dop));
     GR_MUST_SUCCEED(gr_vec_set_str(path,
             "[0, I/4, I/2, I, 1/2 + 3/4*I, 1 + I/2, 1]", 1, CC));
     status |= acb_ode_transition_matrix_fixed(mat, dop, Dop, path, CC,
@@ -1060,10 +1059,10 @@ test_entire_loop(void)
     acb_mat_init(mat, 10, 10);
 
     GR_MUST_SUCCEED(gr_ore_poly_set_str(dop,
-            "-452*D^10 + (-2*x^2 - x - 1/2)*D^9 + (1/2*x + 22)*D^8"
-            " + (1/4*x^2 + x)*D^7 + (1/3*x^2 - 1/2*x + 1/3)*D^6"
-            " + (-3*x^2 + x + 1)*D^5 + (x^2 - 4/3*x)*D^4 + (2*x^2 - 2*x)*D^3"
-            " + (2*x^2 + x)*D^2 + (-2/3*x^2 - 5/27*x - 1/3)*D"
+            "-452*Dx^10 + (-2*x^2 - x - 1/2)*Dx^9 + (1/2*x + 22)*Dx^8"
+            " + (1/4*x^2 + x)*Dx^7 + (1/3*x^2 - 1/2*x + 1/3)*Dx^6"
+            " + (-3*x^2 + x + 1)*Dx^5 + (x^2 - 4/3*x)*Dx^4 + (2*x^2 - 2*x)*Dx^3"
+            " + (2*x^2 + x)*Dx^2 + (-2/3*x^2 - 5/27*x - 1/3)*Dx"
             " - 18*x^2 + 6/5*x - 6", Dop));
     GR_MUST_SUCCEED(gr_vec_set_str(path, "[0, 1, 1 + I, 0]", 1, CC));
     status |= acb_ode_transition_matrix_fixed(mat, dop, Dop, path, CC,
