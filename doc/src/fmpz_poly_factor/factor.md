@@ -17,24 +17,35 @@ squarefree factorisation, which is much cheaper.
 
 ## How it works {#how}
 
-After removing powers of $x$, deflating, and computing a squarefree
-factorisation, each squarefree part $g$ is factored modulo a small
-prime $p$; of the first three primes for which $g$ stays squarefree,
-the one with fewest modular factors is used. The modular factors are
-lifted to factors modulo $p^a$ by [Hensel lifting](algorithms/polynomials/hensel-lifting).
-A modular factorisation into $r$ factors corresponds to at most $r$
-true factors, each the product of a subset of the modular factors.
+After removing powers of $x$, recognising sums of radicals (which are
+irreducible), deflating, and computing a squarefree factorisation (or
+certifying squarefreeness by one squarefree image modulo a prime), each
+squarefree part $g$ is factored modulo a small prime $p$. Several
+primes are examined by distinct-degree factorisation alone, as many as
+pay off, and the one with fewest modular factors is used; the degree
+patterns of all of them restrict the possible degrees of factors. A
+modular factorisation into $r$ factors corresponds to at most $r$ true
+factors, each the product of a subset of the modular factors.
 
-- If $r \le 8$, the Zassenhaus algorithm tries the subsets in order of
-  increasing size, after lifting far enough that a true factor is
-  recovered exactly from its image modulo $p^a$ (the Mignotte bound),
-  and skips subsets whose degree is impossible modulo one of the three
-  primes.
-- If $r > 8$, van Hoeij's algorithm finds the subsets as the short
-  vectors of a lattice built from the logarithmic derivatives of the
-  modular factors, so that the time is polynomial in $r$ instead of
-  exponential. The lifting starts at a precision much below the
-  Mignotte bound and doubles until the lattice reveals the factors.
+The modular factors are lifted to factors modulo $p^a$ by
+[Hensel lifting](algorithms/polynomials/hensel-lifting), first in word
+arithmetic and then with doubling precision. Along the way, following
+the Prism implementation of Ye and Zhang [@YZ2026], single modular
+factors, pairs and small blocks found by their traces are tested as
+true factors, which finds factors at about twice their size, however
+large the leading coefficient. Whatever remains is recombined:
+
+- by one lattice reduction in machine words with an exact certificate
+  for 14 to 128 modular factors, which usually proves the remaining
+  cofactor irreducible or finds the subsets directly;
+- otherwise by van Hoeij's algorithm, which finds the subsets as the
+  short vectors of a lattice built from the logarithmic derivatives of
+  the modular factors, so that the time is polynomial in $r$ instead of
+  exponential;
+- or, for very few modular factors, by the Zassenhaus algorithm, which
+  tries the subsets in order of increasing size after lifting far
+  enough that a true factor is recovered exactly from its image modulo
+  $p^a$ (the Mignotte bound).
 
 Most polynomials are irreducible, and most irreducible polynomials of
 degree $n$ have about $\log n$ factors modulo a random prime, so the
@@ -42,7 +53,9 @@ typical cost is that of the modular factorisation and a short lift.
 The hard cases are polynomials with many modular factors modulo every
 prime, such as the Swinnerton-Dyer polynomials (factors of degree at
 most 2 modulo every prime) or products of many polynomials with
-abelian Galois groups; for those, van Hoeij's algorithm is essential.
+abelian Galois groups; for those, the lattice methods are essential.
+See [](algorithms/polynomials/factoring-integers#ladder) for the
+details.
 
 ## Examples {#examples}
 

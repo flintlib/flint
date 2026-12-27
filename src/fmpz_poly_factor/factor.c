@@ -1,6 +1,9 @@
 /*
     Copyright (C) 2011 Andy Novocin
     Copyright (C) 2011 Sebastian Pancratz
+    Copyright (C) 2026 Fredrik Johansson
+    Copyright (C) 2026 Xuda Ye
+    Copyright (C) 2026 Zhihan Zhang
 
     This file is part of FLINT.
 
@@ -16,6 +19,8 @@
 
 static void fmpz_poly_factor_deflation(fmpz_poly_factor_t fac,
                                        const fmpz_poly_t G, int deflation);
+
+#define INFLATION_DIRECT_DEGREE 128
 
 static void _fmpz_poly_factor_inflation(fmpz_poly_factor_t fac,
                                         const fmpz_poly_t T, ulong d,
@@ -61,6 +66,25 @@ _fmpz_poly_factor_inflation(fmpz_poly_factor_t fac, const fmpz_poly_t T,
        of x before deflating, and factors of U = T(x^p) with U(0) != 0
        again have nonzero constant term, so the invariant persists through
        the recursion below. */
+
+    /* small total degree: factor T(x^d) directly; one modular
+       factorisation and one lift are cheaper than the prime-by-prime
+       Capelli tests and the factorisations in between */
+    if (fmpz_poly_degree(T) * (slong) d <= INFLATION_DIRECT_DEGREE)
+    {
+        slong i;
+        fmpz_poly_factor_t ufac;
+
+        fmpz_poly_init(U);
+        fmpz_poly_inflate(U, T, d);
+        fmpz_poly_factor_init(ufac);
+        fmpz_poly_factor_deflation(ufac, U, 0);
+        for (i = 0; i < ufac->num; i++)
+            fmpz_poly_factor_insert(fac, ufac->p + i, exp * ufac->exp[i]);
+        fmpz_poly_factor_clear(ufac);
+        fmpz_poly_clear(U);
+        return;
+    }
 
     p = _smallest_prime_factor(d);
 
@@ -142,7 +166,13 @@ static void fmpz_poly_factor_deflation(fmpz_poly_factor_t fac, const fmpz_poly_t
 
         fmpz_poly_shift_right(g, G, k);
 
-        if (deflation && (d = fmpz_poly_deflation(G)) > 1)
+        if (fmpz_is_one(fmpz_poly_lead(g)) && _fmpz_poly_factor_is_radical_sum(g))
+        {
+            /* certified irreducible (translated Swinnerton-Dyer type) */
+            fmpz_one(&fac->c);
+            fmpz_poly_factor_insert(fac, g, 1);
+        }
+        else if (deflation && (d = fmpz_poly_deflation(G)) > 1)
         {
             fmpz_poly_factor_t gfac;
             fmpz_poly_factor_init(gfac);
@@ -164,19 +194,35 @@ static void fmpz_poly_factor_deflation(fmpz_poly_factor_t fac, const fmpz_poly_t
         {
             /* Could make other tests for x-1 or simple things
                maybe take advantage of the composition algorithm */
-            fmpz_poly_factor_init(sq_fr_fac);
-            fmpz_poly_factor_squarefree(sq_fr_fac, g);
-
-            fmpz_set(&fac->c, &sq_fr_fac->c);
-
-            /* Factor each square-free part */
-            for (j = 0; j < sq_fr_fac->num; j++)
+            if (_fmpz_poly_factor_squarefree_by_prime(g))
             {
-                _fmpz_poly_factor_zassenhaus(fac, sq_fr_fac->exp[j],
-                                                           sq_fr_fac->p + j, 8, 1);
+                /* certified squarefree: skip the integer squarefree
+                   decomposition, only remove the content */
+                fmpz_poly_t h;
+                fmpz_poly_init(h);
+                fmpz_poly_content(&fac->c, g);
+                if (fmpz_sgn(fmpz_poly_lead(g)) < 0)
+                    fmpz_neg(&fac->c, &fac->c);
+                fmpz_poly_scalar_divexact_fmpz(h, g, &fac->c);
+                _fmpz_poly_factor_zassenhaus(fac, 1, h, 8, 1);
+                fmpz_poly_clear(h);
             }
+            else
+            {
+                fmpz_poly_factor_init(sq_fr_fac);
+                fmpz_poly_factor_squarefree(sq_fr_fac, g);
 
-            fmpz_poly_factor_clear(sq_fr_fac);
+                fmpz_set(&fac->c, &sq_fr_fac->c);
+
+                /* Factor each square-free part */
+                for (j = 0; j < sq_fr_fac->num; j++)
+                {
+                    _fmpz_poly_factor_zassenhaus(fac, sq_fr_fac->exp[j],
+                                                           sq_fr_fac->p + j, 8, 1);
+                }
+
+                fmpz_poly_factor_clear(sq_fr_fac);
+            }
         }
     }
     fmpz_poly_clear(g);

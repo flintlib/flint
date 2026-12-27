@@ -1,6 +1,7 @@
 /*
     Copyright (C) 2011 Andy Novocin
     Copyright (C) 2011 Sebastian Pancratz
+    Copyright (C) 2026 Fredrik Johansson
 
     This file is part of FLINT.
 
@@ -116,66 +117,27 @@ void _fmpz_poly_factor_zassenhaus(fmpz_poly_factor_t final_fac,
     }
     else
     {
-        slong i, j;
         slong r = lenF;
         ulong p = 2;
-        nmod_poly_t d, g, t;
         nmod_poly_factor_t fac;
         zassenhaus_prune_t Z;
+        int irreducible;
 
         zassenhaus_prune_init(Z);
         nmod_poly_factor_init(fac);
-        nmod_poly_init_preinv(t, 1, 0);
-        nmod_poly_init_preinv(d, 1, 0);
-        nmod_poly_init_preinv(g, 1, 0);
-
         zassenhaus_prune_set_degree(Z, lenF - 1);
 
-        for (i = 0; i < 3; i++)
+        irreducible = _fmpz_poly_factor_choose_prime(fac, &p, Z, f,
+                                                     use_van_hoeij ? 0 : 3);
+        r = fac->num;
+
+        if (irreducible)
         {
-            for ( ; ; p = n_nextprime(p, 0))
-            {
-                nmod_t mod;
-
-                nmod_init(&mod, p);
-                d->mod = mod;
-                g->mod = mod;
-                t->mod = mod;
-
-                fmpz_poly_get_nmod_poly(t, f);
-                if (t->length == lenF && t->coeffs[0] != 0)
-                {
-                    nmod_poly_derivative(d, t);
-                    nmod_poly_gcd(g, t, d);
-
-                    if (nmod_poly_is_one(g))
-                    {
-                        nmod_poly_factor_t temp_fac;
-
-                        nmod_poly_factor_init(temp_fac);
-                        nmod_poly_factor(temp_fac, t);
-
-                        zassenhaus_prune_start_add_factors(Z);
-                        for (j = 0; j < temp_fac->num; j++)
-                            zassenhaus_prune_add_factor(Z,
-                                  temp_fac->p[j].length - 1, temp_fac->exp[j]);
-                        zassenhaus_prune_end_add_factors(Z);
-
-                        if (temp_fac->num <= r)
-                        {
-                            r = temp_fac->num;
-                            nmod_poly_factor_set(fac, temp_fac);
-                        }
-                        nmod_poly_factor_clear(temp_fac);
-                        break;
-                    }
-                }
-            }
-            p = n_nextprime(p, 0);
+            fmpz_poly_factor_insert(final_fac, f, exp);
+            nmod_poly_factor_clear(fac);
+            zassenhaus_prune_clear(Z);
+            return;
         }
-        nmod_poly_clear(d);
-        nmod_poly_clear(g);
-        nmod_poly_clear(t);
 
         p = (fac->p + 0)->mod.n;
 
@@ -183,9 +145,10 @@ void _fmpz_poly_factor_zassenhaus(fmpz_poly_factor_t final_fac,
         {
             fmpz_poly_factor_insert(final_fac, f, exp);
         }
-        else if (r > cutoff && use_van_hoeij)
+        else if (use_van_hoeij)
         {
-           fmpz_poly_factor_van_hoeij(final_fac, fac, f, exp, p);
+           _fmpz_poly_factor_lift_recombine(final_fac, fac, f, exp, p, Z,
+                                             cutoff, use_van_hoeij);
         }
         else
         {

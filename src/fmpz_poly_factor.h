@@ -2,6 +2,9 @@
     Copyright (C) 2006, 2007, 2008, 2009, 2010, 2016 William Hart
     Copyright (C) 2009, 2011 Andy Novocin
     Copyright (C) 2010 Sebastian Pancratz
+    Copyright (C) 2026 Fredrik Johansson
+    Copyright (C) 2026 Xuda Ye
+    Copyright (C) 2026 Zhihan Zhang
 
     This file is part of FLINT.
 
@@ -71,6 +74,10 @@ void _fmpz_poly_factor_cubic(fmpz_poly_factor_t fac,
 
 slong _fmpz_poly_factor_CLD_mat(fmpz_mat_t res, const fmpz_poly_t f,
                              fmpz_poly_factor_t lifted_fac, fmpz_t P, ulong k);
+
+slong _fmpz_poly_factor_CLD_mat_ends(fmpz_mat_t res, const fmpz_poly_t f,
+                              fmpz_poly_factor_t lifted_fac, fmpz_t P, ulong k,
+                              slong * lo_n_out, slong * hi_n_out);
 
 int fmpz_poly_factor_van_hoeij_check_if_solved(fmpz_mat_t M,
           fmpz_poly_factor_t final_fac, fmpz_poly_factor_t lifted_fac,
@@ -150,6 +157,35 @@ int zassenhaus_prune_degree_is_possible(const zassenhaus_prune_t Z, slong d)
 
     return Z->pos_degs[d];
 }
+
+int _fmpz_poly_factor_choose_prime(nmod_poly_factor_t fac, ulong * p,
+                zassenhaus_prune_t Z, const fmpz_poly_t f, slong kfixed);
+
+int _fmpz_poly_factor_squarefree_by_prime(const fmpz_poly_t f);
+
+/* _fmpz_poly_hensel_start_lift in word arithmetic; requires
+   p^N < 2^(FLINT_BITS - 2), N >= 2 and at least two local factors */
+slong _fmpz_poly_hensel_start_lift_nmod(fmpz_poly_factor_t lifted_fac,
+    slong * link, fmpz_poly_t * v, fmpz_poly_t * w, const fmpz_poly_t f,
+    const nmod_poly_factor_t local_fac, slong N);
+
+int _fmpz_poly_factor_is_radical_sum(const fmpz_poly_t f);
+
+void _fmpz_poly_factor_van_hoeij_with_lift(fmpz_poly_factor_t final_fac,
+         const nmod_poly_factor_t fac, const fmpz_poly_t f, slong exp, ulong p,
+         fmpz_poly_factor_struct * lifted_in, slong * link_in,
+         fmpz_poly_t * v_in, fmpz_poly_t * w_in, slong prev_in, slong a_in);
+
+slong _fmpz_poly_factor_knapsack_word(slong * cls, const ulong * A,
+                const int * W, slong r, slong K, int w, double delta);
+
+slong _fmpz_poly_factor_knapsack_classes(slong * cls, const fmpz_poly_t f,
+                const fmpz_poly_struct * g, slong r, const fmpz_t P,
+                slong * need_bits);
+
+void _fmpz_poly_factor_lift_recombine(fmpz_poly_factor_t final_fac,
+            const nmod_poly_factor_t fac, const fmpz_poly_t f, slong exp,
+            ulong p, const zassenhaus_prune_t Z, slong cutoff, int use_van_hoeij);
 
 void fmpz_poly_factor_zassenhaus_recombination_with_prune(
             fmpz_poly_factor_t final_fac, const fmpz_poly_factor_t lifted_fac,

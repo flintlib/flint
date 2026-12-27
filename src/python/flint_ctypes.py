@@ -8414,7 +8414,7 @@ class gr_poly(gr_elem):
             >>> f.roots(domain=AA)     # real algebraic roots
             ([Root a = 1.41421 of a^2-2, Root a = -1.41421 of a^2-2, -3/2], [1, 1, 2])
             >>> f.roots(domain=QQbar)     # complex algebraic roots
-            ([Root a = 1.00000*I of a^2+1, Root a = -1.00000*I of a^2+1, Root a = 1.41421 of a^2-2, Root a = -1.41421 of a^2-2, -3/2], [1, 1, 1, 1, 2])
+            ([Root a = 1.41421 of a^2-2, Root a = -1.41421 of a^2-2, Root a = 1.00000*I of a^2+1, Root a = -1.00000*I of a^2+1, -3/2], [1, 1, 1, 1, 2])
             >>> f.roots(domain=RR)      # real ball roots
             ([[-1.414213562373095 +/- 6.23e-17], [1.414213562373095 +/- 6.23e-17], -1.500000000000000], [1, 1, 2])
             >>> f.roots(domain=CC)      # complex ball roots
