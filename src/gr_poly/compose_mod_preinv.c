@@ -62,17 +62,14 @@ gr_poly_preinv_compose_mod(gr_poly_t res, const gr_poly_t poly1, const gr_poly_t
     if (len3 == 0)
         return GR_DOMAIN;
 
-    if (len1 >= len3 || len2 >= len3)
+    if (len2 >= len3)
     {
-        gr_poly_t t1, t2;
-        gr_poly_init(t1, ctx);
-        gr_poly_init(t2, ctx);
-        status |= gr_poly_preinv_rem(t1, poly1, P, ctx);
-        status |= gr_poly_preinv_rem(t2, poly2, P, ctx);
+        gr_poly_t t;
+        gr_poly_init(t, ctx);
+        status |= gr_poly_preinv_rem(t, poly2, P, ctx);
         if (status == GR_SUCCESS)
-            status |= gr_poly_preinv_compose_mod(res, t1, t2, P, ctx);
-        gr_poly_clear(t1, ctx);
-        gr_poly_clear(t2, ctx);
+            status |= gr_poly_preinv_compose_mod(res, poly1, t, P, ctx);
+        gr_poly_clear(t, ctx);
         return status;
     }
 

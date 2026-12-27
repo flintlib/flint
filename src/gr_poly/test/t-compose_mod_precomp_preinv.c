@@ -54,7 +54,9 @@ test_compose_mod_precomp_preinv(flint_rand_t state, int which)
     {
         gr_mat_init(M, n_sqrt(C->length-1) + 1, C->length - 1, ctx);
         status |= gr_poly_precompute_matrix(M, B, C, Cinv, ctx);
-        status |= gr_poly_rem(A, A, C, ctx);
+        /* A not reduced: GR_UNABLE, or the right result */
+        if (n_randint(state, 4) != 0)
+            status |= gr_poly_rem(A, A, C, ctx);
 
         switch (which)
         {

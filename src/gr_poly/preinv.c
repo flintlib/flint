@@ -201,7 +201,7 @@ _gr_poly_preinv_free(gr_poly_preinv_t P, gr_ctx_t ctx)
     if (P->exps != NULL)
         flint_free(P->exps);
     if (P->coeffs != NULL)
-        gr_heap_clear_vec(P->coeffs, P->nz, ctx);
+        gr_heap_clear_vec(P->coeffs, FLINT_MAX(P->nz, 1), ctx);
     if (P->lcinv != NULL)
         gr_heap_clear(P->lcinv, ctx);
 
