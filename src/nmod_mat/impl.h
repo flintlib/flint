@@ -190,6 +190,17 @@
 #endif
 
 /*
+    With AVX512-IFMA, the inner dimension from which nmod_mat_mul takes the
+    few-columns path for B with 3 columns and 2 to 8 rows of A, for
+    2^26 < n <= 2^52 (_nmod_mat_mul_rows_wanted in mul.c): it took 0.60 to
+    0.95 of the time of the rows path from k = 16 on Zen 4, but 1.03 to
+    1.14 times as long on Ice Lake SP, whence no such route by default.
+*/
+#ifndef FLINT_NMOD_MAT_MUL_COLS3_MIN_K
+# define FLINT_NMOD_MAT_MUL_COLS3_MIN_K WORD_MAX
+#endif
+
+/*
     The number of entries of B read (len x ncols) from which
     _nmod_mat_mul_rows_simd treats B as large (see nmod_vec_mul.c): B read
     as streams by the u52 path too, software prefetches, and the u64 path

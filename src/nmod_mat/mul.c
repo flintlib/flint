@@ -199,7 +199,10 @@ _nmod_mat_mul_tiny(nmod_mat_t C, const nmod_mat_t A, const nmod_mat_t B)
       than the fold tier, whose final reduction is scalar), the u32 kernel
       at small k with more columns (up to 2.5 times faster at 4 rows), the
       few-columns path at 2 and 3 columns (1.3-1.9 times faster from
-      k = 64); blocks of up to 4 rows won against the u32 kernel at 5 and 6
+      k = 64, and from k = 32 with 4 rows or more: 0.52-0.93 of the time
+      of the other routes) and at 4 columns with 5 to 8 rows from k = 16
+      (0.32-0.90; up to 1.27 times slower with 2 to 4 rows); blocks of up
+      to 4 rows won against the u32 kernel at 5 and 6
       rows (0.73-0.93 of its time on average from k, n = 64) but lost at 7
       and 8 (1.02-1.14 times), except for k >= 64 and n <= 32 (see
       _nmod_mat_mul_rows_band_max). Replay of the measurements: 1.00-1.01
@@ -221,7 +224,10 @@ _nmod_mat_mul_neon_route(slong m, slong k, slong n, ulong modn)
     if (NMOD_MAT_HAVE_VECMAT_NEON && modn <= (UWORD(1) << 31))
     {
         if (n <= 3)
-            return (k >= 64) ? NMOD_MAT_NEON_COLS : NMOD_MAT_NEON_CLASSICAL;
+            return (k >= (r == 4 ? 32 : 64)) ? NMOD_MAT_NEON_COLS
+                                              : NMOD_MAT_NEON_CLASSICAL;
+        if (n == 4 && m >= 5 && k >= 16)
+            return NMOD_MAT_NEON_COLS;
         if ((k <= 4 && (r == 2 || n <= (r == 3 ? 64 : 12)))
                 || (n <= 6 && k <= 8))
             return NMOD_MAT_NEON_CLASSICAL;
@@ -269,7 +275,15 @@ _nmod_mat_mul_neon_route(slong m, slong k, slong n, ulong modn)
     blocks won at 5 to 8 rows wherever it took a block of 4 (Cascade
     Lake, k, n = 64..2048).
 
-    TODO check with measurements on an AVX2 (non-AVX-512) machine
+    The few-columns path, for 2 to 8 rows, compared with the other routes:
+    - without IFMA, n > 2^32: faster for 2 and 3 columns from k = 16, and
+      for 4 columns from k = 64, usually by 5 to 20% and sometimes more;
+    - with IFMA, n > 2^26: faster for 2 columns from k = 16. For 3 columns
+      this depends on the processor (faster on Zen 4, slower on Ice Lake
+      SP), hence FLINT_NMOD_MAT_MUL_COLS3_MIN_K;
+    - with IFMA, n <= 2^26: slower, except for 2 columns from k = 128.
+    Measured for k = 16 to 512 on Zen 4, Ice Lake SP, Meteor Lake and
+    Cascade Lake.
 */
 static int
 _nmod_mat_mul_rows_wanted(slong m, slong k, slong n, ulong modn,
@@ -290,11 +304,24 @@ _nmod_mat_mul_rows_wanted(slong m, slong k, slong n, ulong modn,
         return _nmod_mat_mul_neon_route(m, k, n, modn) == NMOD_MAT_NEON_ROWS;
 #endif
 
+    /* the few-columns path for 2 to 4 columns from these inner dimensions
+       (see the comment above _nmod_mat_mul_rows_wanted) */
     if (n >= 2 && n <= NMOD_MAT_MUL_COLS_MAX && num_threads == 1
-            && NMOD_MAT_MUL_COLS_IS_SIMD(modn)
-            && ((n == 2 && k >= (x86_no_ifma ? 32 : 128))
-                || (x86_no_ifma && n <= 4 && k >= 128)))
-        return 0;
+            && NMOD_MAT_MUL_COLS_IS_SIMD(modn))
+    {
+        slong kmin;
+
+        if (x86_no_ifma)
+            kmin = (n <= 3) ? 16 : (n == 4) ? 64 : WORD_MAX;
+        else if (modn <= (UWORD(1) << 26))
+            kmin = (n == 2) ? 128 : WORD_MAX;
+        else
+            kmin = (n == 2) ? 16 : (n == 3)
+                   ? FLINT_NMOD_MAT_MUL_COLS3_MIN_K : WORD_MAX;
+
+        if (k >= kmin)
+            return 0;
+    }
 
     if (NMOD_MAT_NMOD_VEC_MUL_IS_U64(modn))
     {

@@ -149,6 +149,13 @@
 #define FLINT_NMOD_MAT_MUL_FP50_U32_MAX_K 3
 
 /*
+    nmod_mat_mul: inner dimension from which the few-columns path is taken
+    for 3 columns and 2 to 8 rows, 2^26 < n <= 2^52; see src/nmod_mat/impl.h.
+    It took 0.60-0.95 of the time of the rows path from k = 16.
+*/
+#define FLINT_NMOD_MAT_MUL_COLS3_MIN_K 16
+
+/*
     nmod_mat_mul: inner dimension from which u52 is preferred to fp50
     (33-50 bits) and, in its single-IFMA mode, to u32 (only used with
     AVX512-IFMA); see src/nmod_mat/mul.c (not measured on this target:
