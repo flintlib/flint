@@ -165,6 +165,23 @@
 #endif
 
 /*
+    nmod_mat_mul, products by register tiles and by few columns; see
+    src/nmod_mat/impl.h (not measured on this target: default):
+
+    COLS3_MIN_K            with AVX512-IFMA, inner dimension from which the
+                           few-columns path is taken for 3 columns and 2 to
+                           8 rows, 2^26 < n <= 2^52 (0: never)
+    TILES_U32_MAX_BITS     with AVX512-IFMA, most bits of n for which the
+                           tiles accumulate the products in one word, from
+                           k = 5 on (0: never)
+    TILES_COPY_MIN_ENTRIES entries of B from which the tiles read copies
+                           of its columns rather than B in place (0: never)
+*/
+#define FLINT_NMOD_MAT_MUL_COLS3_MIN_K 0
+#define FLINT_NMOD_MAT_MUL_TILES_U32_MAX_BITS 0
+#define FLINT_NMOD_MAT_MUL_TILES_COPY_MIN_ENTRIES 65536
+
+/*
     nmod_vec_dot: the split-limbs SIMD dot product (AVX2 / AVX-512, moduli
     above 2^32) is used from this length on (0: never); see src/nmod_vec.h
     (not measured on this target: default; with AVX512-IFMA, where it only

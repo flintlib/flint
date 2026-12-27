@@ -41,6 +41,23 @@ _blas_1pass_cutoff(slong num_threads)
     return (slong) n_sqrt((ulong) c1 * (ulong) c4);
 }
 
+/*
+    Whether nmod_mat_mul_blas is preferred to the kernels for n < 2^32: from
+    BLAS_1PASS_CUTOFF(_MT) on (0: never) when it can do the product in one
+    dgemm pass, k*(n/2)^2 < 2^53. Here half < 2^31, so half^2 does not
+    overflow. min_dim > 100: the BLAS branch of nmod_mat_mul requires it, and
+    the kernels must not be skipped without BLAS taking over.
+*/
+static int
+_blas_1pass_wanted(slong k, slong min_dim, ulong modn, slong num_threads)
+{
+    const ulong half = modn / 2;
+    const slong cut = _blas_1pass_cutoff(num_threads);
+
+    return cut > 0 && min_dim >= cut && min_dim > 100
+        && (half == 0 || (ulong) k <= ((UWORD(1) << 53) - 1) / (half * half));
+}
+
 #endif
 
 /*
@@ -319,7 +336,8 @@ _nmod_mat_mul_rows_wanted(slong m, slong k, slong n, ulong modn,
         else if (modn <= (UWORD(1) << 26))
             kmin = (n == 2) ? 128 : WORD_MAX;
         else
-            kmin = (n == 2) ? 16 : (n == 3)
+            kmin = (n == 2) ? 16
+                   : (n == 3 && FLINT_NMOD_MAT_MUL_COLS3_MIN_K > 0)
                    ? FLINT_NMOD_MAT_MUL_COLS3_MIN_K : WORD_MAX;
 
         if (k >= kmin)
@@ -543,6 +561,29 @@ _nmod_mat_mul_outer_fp50(slong m, slong n, ulong modn)
     return 0;
 }
 
+/*
+    With an external BLAS, the dimensions from which nmod_mat_mul_blas is
+    preferred to the vector code of FLINT with one thread: when one dgemm
+    pass suffices, with several passes and a CRT without IFMA (33 to 52
+    bits), and above 2^52 (as at the end of nmod_mat_mul).
+*/
+static int
+_nmod_mat_mul_prefers_blas(slong k, slong min_dim, ulong modn)
+{
+#if FLINT_BITS == 64 && FLINT_USES_BLAS
+    if (modn < (UWORD(1) << 32))
+        return _blas_1pass_wanted(k, min_dim, modn, 1);
+    if (modn <= (UWORD(1) << 52))
+        return !NMOD_MAT_HAVE_MUL_U52
+            && FLINT_NMOD_MAT_MUL_K52_BLAS_CUTOFF > 0
+            && min_dim >= FLINT_NMOD_MAT_MUL_K52_BLAS_CUTOFF;
+    return min_dim > 450;
+#else
+    (void) k; (void) min_dim; (void) modn;
+    return 0;
+#endif
+}
+
 void
 nmod_mat_mul(nmod_mat_t C, const nmod_mat_t A, const nmod_mat_t B)
 {
@@ -605,6 +646,18 @@ nmod_mat_mul(nmod_mat_t C, const nmod_mat_t A, const nmod_mat_t B)
                 && nmod_mat_mul_fp50(C, A, B))
             return;
 
+#if NMOD_MAT_HAVE_MUL_U52
+        /* few columns: the tiles took 0.4-1.0 of the time from 32 rows for
+           n < 2^52 (Sapphire Rapids), and lost at 60 bits */
+        if (m >= 32 && n <= (C->mod.n % 2 ? 16 : 8)
+                && C->mod.n < (UWORD(1) << 52)
+                && _nmod_mat_mul_tiles(C->entries, C->stride, NULL, 0,
+                                       A->entries, A->stride, m, k, B, 0,
+                                       _nmod_mat_mul_tiles_kind(k, C->mod.n),
+                                       0))
+            return;
+#endif
+
         for (slong i = 0; i < m; i++)
             _nmod_vec_scalar_mul_nmod(nmod_mat_entry_ptr(C, i, 0),
                                       nmod_mat_entry_ptr(B, 0, 0), n,
@@ -665,6 +718,32 @@ nmod_mat_mul(nmod_mat_t C, const nmod_mat_t A, const nmod_mat_t B)
 
         TMP_END;
         return;
+    }
+
+    /*
+        Products by register tiles, which read B in place and reduce each
+        entry once: small and medium shapes, for almost every modulus (see
+        mul_tiles.c). From dimension 512 on, Strassen on top, whose products
+        come back here.
+        TODO handle multithreading
+    */
+    if (flint_num_threads == 1 && C != A && C != B
+            && !_nmod_mat_mul_prefers_blas(k, min_dim, C->mod.n))
+    {
+        const int route = _nmod_mat_mul_tiles_route(m, k, n, C->mod.n, 0);
+        const int kind = (route != 0) ? _nmod_mat_mul_tiles_kind(k, C->mod.n) : 0;
+
+        if (kind != 0 && min_dim >= NMOD_MAT_MUL_TILES_STRASSEN_CUTOFF)
+        {
+            nmod_mat_mul_strassen(C, A, B);
+            return;
+        }
+
+        if (kind != 0
+                && _nmod_mat_mul_tiles(C->entries, C->stride, NULL, 0,
+                                       A->entries, A->stride, m, k, B, 0,
+                                       kind, route == 2))
+            return;
     }
 
 #if NMOD_MAT_MUL_NEON_SECTION
@@ -909,22 +988,8 @@ nmod_mat_mul(nmod_mat_t C, const nmod_mat_t A, const nmod_mat_t B)
         simd_mul = NULL;
 
         if (bits <= 32)
-        {
-            /*
-                mul_blas is preferred from BLAS_1PASS_CUTOFF(_MT) on
-                (0: never) when it can do it in one dgemm pass,
-                k*(n/2)^2 < 2^53. Here half < 2^31, so half^2 does not
-                overflow.
-            */
-            ulong half = C->mod.n / 2;
-            slong cut = _blas_1pass_cutoff(flint_num_threads);
-
-            /* min_dim > 100: the BLAS branch below requires it,
-               and u32 must not be skipped without BLAS taking over */
-            blas_1pass = cut > 0 && min_dim >= cut && min_dim > 100
-                && (half == 0
-                    || (ulong) k <= ((UWORD(1) << 53) - 1) / (half * half));
-        }
+            blas_1pass = _blas_1pass_wanted(k, min_dim, C->mod.n,
+                                            flint_num_threads);
 
         if (NMOD_MAT_HAVE_MUL_U52
                 && (bits >= FLINT_NMOD_MAT_MUL_U52_MIN_BITS

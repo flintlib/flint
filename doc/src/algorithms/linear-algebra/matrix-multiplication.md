@@ -47,6 +47,7 @@ described in [](algorithms/linear-algebra/overview).
 | [IFMA](algorithms/linear-algebra/modular-matrix-kernels#u52) | $N \le 2^{52}$ | 52-bit products, low and high halves | one per entry per block of 256 | `nmod_mat_mul_u52` |
 | [Two-limb Karatsuba](algorithms/linear-algebra/modular-matrix-kernels#k52) | $N \le 2^{52}$ | three $32 \times 32 \to 64$ products per product | one per entry per block of 256 | `nmod_mat_mul_k52` |
 | [Floating-point mulmod](algorithms/linear-algebra/modular-matrix-kernels#fp50) | $N < 2^{50}$ | doubles, each product reduced | every product, plus folds | `nmod_mat_mul_fp50` |
+| [Register tiles](algorithms/linear-algebra/modular-matrix-kernels#tiles) | almost any (64-bit) | sums of exact products in one to three words, or two doubles | one per entry per block of 256, by REDC | `nmod_mat_mul` |
 | [Floating-point gemm](algorithms/linear-algebra/modular-matrix-kernels#blas) | any (64-bit) | `sgemm` or `dgemm`, Chinese remaindering if needed | one per entry | `nmod_mat_mul_blas` |
 | [Byte kernels](algorithms/linear-algebra/small-modulus-matrix-multiplication) | $N \le 255$ | table lookups in bytes, `sgemm` above 16 | every few steps | `nmod_mat_mul_u8` |
 | [Bit-packed](algorithms/linear-algebra/small-modulus-matrix-multiplication#packed) | $N = 2, 3$ | bitwise operations on 64 entries at once | none | `nmod_mat_mul_u8` |
@@ -154,6 +155,12 @@ parameters are listed in [](nmod_mat/mul#dispatch). In summary, on a
 
 - $N \le 255$: the byte and bit kernels of `nmod_mat_mul_u8` from
   dimension 8.
+- Small and medium shapes with one thread, for almost every $N$: register
+  tiles that read $B$ in place
+  ([](algorithms/linear-algebra/modular-matrix-kernels#tiles)). With
+  AVX512-IFMA they take most shapes, with Strassen–Winograd on top from
+  dimension 512; the next items are then for what remains, and for several
+  threads.
 - $N < 2^{32}$: `nmod_mat_mul_u32`, possibly replaced by a single `dgemm`
   for large matrices when it is exact.
 - $2^{32} \le N \le 2^{52}$: `nmod_mat_mul_fp50` (x86-64, $N < 2^{50}$)

@@ -23,7 +23,8 @@ nmod_mat_submul(nmod_mat_t D, const nmod_mat_t C,
     k = A->c;
     n = B->c;
 
-    if (_nmod_mat_addmul_outer(D, C, A, B, 0))
+    if (_nmod_mat_addmul_outer(D, C, A, B, 0)
+            || _nmod_mat_addmul_tiles(D, C, A, B, 0))
         return;
 
     if (FLINT_BITS == 64 && C->mod.n < 2048)

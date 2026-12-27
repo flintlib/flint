@@ -163,6 +163,23 @@
 #define FLINT_NMOD_MAT_MUL_FP50_U32_MAX_K 3
 
 /*
+    nmod_mat_mul, products by register tiles and by few columns; see
+    src/nmod_mat/impl.h (not tuned on this target: default):
+
+    COLS3_MIN_K            with AVX512-IFMA, inner dimension from which the
+                           few-columns path is taken for 3 columns and 2 to
+                           8 rows, 2^26 < n <= 2^52 (0: never)
+    TILES_U32_MAX_BITS     with AVX512-IFMA, most bits of n for which the
+                           tiles accumulate the products in one word, from
+                           k = 5 on (0: never)
+    TILES_COPY_MIN_ENTRIES entries of B from which the tiles read copies
+                           of its columns rather than B in place (0: never)
+*/
+#define FLINT_NMOD_MAT_MUL_COLS3_MIN_K 0
+#define FLINT_NMOD_MAT_MUL_TILES_U32_MAX_BITS 0
+#define FLINT_NMOD_MAT_MUL_TILES_COPY_MIN_ENTRIES 65536
+
+/*
     nmod_mat_mul: inner dimension from which u52 is preferred to fp50
     (33-50 bits) and, in its single-IFMA mode, to u32 (only used with
     AVX512-IFMA); see src/nmod_mat/mul.c (not measured on this target:

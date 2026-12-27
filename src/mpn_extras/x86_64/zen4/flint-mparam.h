@@ -149,11 +149,23 @@
 #define FLINT_NMOD_MAT_MUL_FP50_U32_MAX_K 3
 
 /*
-    nmod_mat_mul: inner dimension from which the few-columns path is taken
-    for 3 columns and 2 to 8 rows, 2^26 < n <= 2^52; see src/nmod_mat/impl.h.
-    It took 0.60-0.95 of the time of the rows path from k = 16.
+    nmod_mat_mul, products by register tiles and by few columns; see
+    src/nmod_mat/impl.h (measured on AMD Ryzen 7 PRO 7840U: for
+    3 columns, the few-columns path took 0.60-0.95 of the time of the rows
+    path from k = 16):
+
+    COLS3_MIN_K            with AVX512-IFMA, inner dimension from which the
+                           few-columns path is taken for 3 columns and 2 to
+                           8 rows, 2^26 < n <= 2^52 (0: never)
+    TILES_U32_MAX_BITS     with AVX512-IFMA, most bits of n for which the
+                           tiles accumulate the products in one word, from
+                           k = 5 on (0: never)
+    TILES_COPY_MIN_ENTRIES entries of B from which the tiles read copies
+                           of its columns rather than B in place (0: never)
 */
 #define FLINT_NMOD_MAT_MUL_COLS3_MIN_K 16
+#define FLINT_NMOD_MAT_MUL_TILES_U32_MAX_BITS 30
+#define FLINT_NMOD_MAT_MUL_TILES_COPY_MIN_ENTRIES 0
 
 /*
     nmod_mat_mul: inner dimension from which u52 is preferred to fp50

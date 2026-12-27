@@ -560,65 +560,9 @@ vecmat_u52_stream(ulong * const * c, const ulong * const * a, slong len,
 
 #endif  /* u52 */
 
+/* 64-bit lanes for the integer paths on x86 (u32 and u64 below) */
 #if FLINT_BITS == 64 && (NMOD_MAT_HAVE_VECMAT_U32 || NMOD_MAT_HAVE_VECMAT_U64)
-
-#include <immintrin.h>
-
-/* 64-bit lanes for the integer paths on x86 (u32 and u64 below); the
-   shift counts of vmu_srli / vmu_slli are constants, those of vmu_srlv /
-   vmu_sllv vectors (a count of 64 or more gives 0) */
-#if defined(__AVX512F__)
-# define VMU_VL 8
-typedef __m512i vmu_t;
-typedef __mmask8 vmu_mask_t;
-# define vmu_zero()        _mm512_setzero_si512()
-# define vmu_set1(x)       _mm512_set1_epi64(x)
-# define vmu_loadu(p)      _mm512_loadu_si512((const void *) (p))
-# define vmu_storeu(p, x)  _mm512_storeu_si512((void *) (p), x)
-# define vmu_mul(x, y)     _mm512_mul_epu32(x, y)
-# define vmu_add(x, y)     _mm512_add_epi64(x, y)
-# define vmu_sub(x, y)     _mm512_sub_epi64(x, y)
-# define vmu_and(x, y)     _mm512_and_si512(x, y)
-# define vmu_or(x, y)      _mm512_or_si512(x, y)
-# define vmu_srli(x, c)    _mm512_srli_epi64(x, c)
-# define vmu_slli(x, c)    _mm512_slli_epi64(x, c)
-# define vmu_srlv(x, c)    _mm512_srlv_epi64(x, c)
-# define vmu_sllv(x, c)    _mm512_sllv_epi64(x, c)
-/* the first w lanes (0 < w <= VMU_VL), and a load of them (zero above) */
-# define vmu_mask(w)       ((__mmask8) ((1 << (w)) - 1))
-# define vmu_loadu_mask(p, m) _mm512_maskz_loadu_epi64(m, (const void *) (p))
-/* the same lanes, from a load of the whole vector (all of it must be
-   readable) */
-# define vmu_loadu_clear(p, m) _mm512_maskz_mov_epi64(m, vmu_loadu(p))
-/* the first w < 2 VMU_VL uint32 entries from p (zero above) */
-# define vmu_loadu32_first(p, w) \
-    _mm512_maskz_loadu_epi32((__mmask16) ((1u << (w)) - 1), (const void *) (p))
-#else
-# define VMU_VL 4
-typedef __m256i vmu_t;
-typedef __m256i vmu_mask_t;
-# define vmu_zero()        _mm256_setzero_si256()
-# define vmu_set1(x)       _mm256_set1_epi64x(x)
-# define vmu_loadu(p)      _mm256_loadu_si256((const __m256i *) (p))
-# define vmu_storeu(p, x)  _mm256_storeu_si256((__m256i *) (p), x)
-# define vmu_mul(x, y)     _mm256_mul_epu32(x, y)
-# define vmu_add(x, y)     _mm256_add_epi64(x, y)
-# define vmu_sub(x, y)     _mm256_sub_epi64(x, y)
-# define vmu_and(x, y)     _mm256_and_si256(x, y)
-# define vmu_or(x, y)      _mm256_or_si256(x, y)
-# define vmu_srli(x, c)    _mm256_srli_epi64(x, c)
-# define vmu_slli(x, c)    _mm256_slli_epi64(x, c)
-# define vmu_srlv(x, c)    _mm256_srlv_epi64(x, c)
-# define vmu_sllv(x, c)    _mm256_sllv_epi64(x, c)
-# define vmu_mask(w)       _mm256_cmpgt_epi64(_mm256_set1_epi64x(w), \
-                                              _mm256_set_epi64x(3, 2, 1, 0))
-# define vmu_loadu_mask(p, m) _mm256_maskload_epi64((const long long *) (p), m)
-# define vmu_loadu_clear(p, m) _mm256_and_si256(vmu_loadu(p), m)
-# define vmu_loadu32_first(p, w) \
-    _mm256_maskload_epi32((const int *) (p), _mm256_cmpgt_epi32( \
-        _mm256_set1_epi32(w), _mm256_set_epi32(7, 6, 5, 4, 3, 2, 1, 0)))
-#endif
-
+# include "nmod_mat/mul_u64_vec.h"
 #endif
 
 #if FLINT_BITS == 64 && NMOD_MAT_HAVE_VECMAT_U32
@@ -2514,7 +2458,8 @@ _nmod_mat_mul_rows_simd_large(ulong * const * c, const ulong * const * a,
             return 1;
         }
 
-        const int stream = (ulong) len * (ulong) B->c
+        /* large: also for the tests, which force it on small matrices */
+        const int stream = large || (ulong) len * (ulong) B->c
                                >= (ulong) NMOD_MAT_VECMAT_U32_STREAM_ENTRIES;
 
         for (s = 0; s < r; s += 4)
@@ -2760,6 +2705,36 @@ vecmat_use_rows_simd(slong len, slong ncols, ulong n)
 }
 
 /*
+    Whether nmod_mat_nmod_vec_mul uses the register tiles of mul_tiles.c, for
+    len >= 2: as _nmod_mat_mul_tiles_route, except for
+    - very short vectors above 2^50 (2^52 with IFMA), for which one
+      scalar_addmul per entry of a is faster: the tiles took 1.0 to 3.1 times
+      as long for len = 2 and 3, and for len = 4 above 2^61 (Zen 4, Ice
+      Lake SP, Cascade Lake), but 0.45 to 0.8 of the time from len = 4, or
+      6 above 2^61, on;
+    - without IFMA, above 2^50, even n, whose longer reduction pays off for
+      wider B.
+*/
+static int
+vecmat_use_tiles(slong len, slong ncols, ulong n)
+{
+#if FLINT_BITS == 64
+    const int bits = FLINT_BIT_COUNT(n);
+
+#if NMOD_MAT_HAVE_MUL_U52
+    if (bits > 52 && len < (bits <= 61 ? 4 : 6))
+        return 0;
+#else
+    if (bits > 50 && (len < (NMOD_MAT_HAVE_VECMAT_512 ? 4 : 3)
+                      || (n % 2 == 0 && ncols < 128)))
+        return 0;
+#endif
+#endif
+
+    return _nmod_mat_mul_tiles_route(1, len, ncols, n, 0);
+}
+
+/*
     The length from which the fallback of nmod_mat_nmod_vec_mul uses the
     classical product rather than one scalar_addmul per entry of a: on x86
     with AVX2, 6 for n <= 2^32, 8 up to 2^62, 10 above (cost of the
@@ -2826,6 +2801,17 @@ void nmod_mat_nmod_vec_mul(
     {
         _nmod_vec_zero(c, ncols);
         return;
+    }
+
+    if (len >= 2 && ncols >= 6)
+    {
+        const int tiles = vecmat_use_tiles(len, ncols, B->mod.n);
+
+        if (tiles != 0
+                && _nmod_mat_mul_tiles(c, ncols, NULL, 0, a, len, 1, len, B, 0,
+                                       _nmod_mat_mul_tiles_kind(len, B->mod.n),
+                                       tiles == 2))
+            return;
     }
 
     if (len >= 2 && vecmat_use_rows_simd(len, ncols, B->mod.n)

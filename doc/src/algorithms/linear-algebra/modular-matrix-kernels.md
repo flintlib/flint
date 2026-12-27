@@ -1,6 +1,6 @@
 ---
 title: Matrix multiplication kernels modulo n
-summary: The blocked SIMD kernels `nmod_mat_mul_u32`, `_u52`, `_k52` and `_fp50`, which multiply matrices modulo moduli up to $2^{52}$ in one pass with delayed reduction, and the floating-point route of `nmod_mat_mul_blas` with Chinese remaindering.
+summary: The blocked SIMD kernels `nmod_mat_mul_u32`, `_u52`, `_k52` and `_fp50`, which multiply matrices modulo moduli up to $2^{52}$ in one pass with delayed reduction, the register tiles for small and medium shapes, and the floating-point route of `nmod_mat_mul_blas` with Chinese remaindering.
 complexity: $mkn$ vector multiply-adds (u32, u52 in single mode), two (u52), three (k52) or about six (fp50) per product, plus $O(mn \lceil k/256 \rceil)$ reductions; `nmod_mat_mul_blas` costs one to twelve floating-point products.
 order: 20
 ---
@@ -237,12 +237,66 @@ are returned to the pool so that FLINT's own `gemm` can use them.
 exists, it uses it from dimension 450 (with one thread), where it beats
 classical multiplication combined with Strassen–Winograd.
 
+## Register tiles without packing {#tiles}
+
+For a small inner dimension $k$, the kernels above spend most of their time
+outside the $k$ products per entry: in the packing of $A$ and $B$, and in
+the reductions. For these shapes, and many medium ones, `nmod_mat_mul`
+uses other tiles (`src/nmod_mat/mul_tiles.c`), of up to 4 rows and 1 to 8
+vectors of columns:
+
+- $B$ is read in place (or from plain copies of blocks of its columns when
+  it is large enough and $A$ has enough rows to share their cost);
+- the $k$ products of each entry are summed without modular reduction, in
+  vector registers;
+- each entry is reduced once per block of 256 rows of $B$, by one
+  [Montgomery reduction](algorithms/arithmetic/montgomery) in vector
+  registers, after multiplying the entries of $A$ by a power $R$ of 2
+  modulo $N$: this costs $mk$ modular products by a constant, instead of
+  conversions for the $mn$ entries of the output;
+- a matrix $C$ can be added to the product before the result is stored.
+
+The sums are accumulated in one of the following ways.
+
+| Moduli | Products | Operations per product |
+|---|---|---|
+| $N < 2^{31}$ | $32 \times 32 \to 64$ bits, one word per entry; when $k (N-1)^2 \ge 2^{64}$, conditional subtractions of multiples of $2^{32} N$ | 2 (1 for $N < 2^{26}$ with AVX512-IFMA) |
+| $N < 2^{52}$, AVX512-IFMA | low and high halves of 52 bits | 2 |
+| $N < 2^{50}$ | high and low parts in double precision, both exact | 4 |
+| $2^{50} < N < 2^{61}$ | two digits of at most 31 bits, three accumulators | 8 |
+| $N > 2^{52}$, AVX512-IFMA | digits of 52 and 12 bits, three accumulators | 7 |
+
+In double precision, with $|\hat a| \le N/2$ and $x = b - \lfloor N/2
+\rfloor$, an accumulator $S$ starts from a constant $C_0$ large enough for
+its unit in the last place $u$ not to change: then $S' = S + \hat a x$,
+computed by a fused multiply-add, differs from $S$ by a multiple of $u$,
+and the error $\hat a x - (S' - S)$ is computed exactly by a second one
+and added to another accumulator. This takes 4 operations, against 7 when
+each product is reduced as in [](#fp50), and the parity of $N$ does not
+matter.
+
+The other sums need a Montgomery reduction, hence an odd modulus. For
+$N = 2^e N'$ with $N'$ odd, $A$ is multiplied by the constant that is
+$R$ modulo $N'$ and 1 modulo $2^e$. The sum $T$ of the products is then
+$R$ times the result modulo $N'$, and the result itself modulo $2^e$. The
+reduction modulo $N'$ gives $t \equiv T/R \pmod{N'}$, and the result is
+
+$$
+t + N' \left( \frac{T - t}{N'} \bmod 2^e \right),
+$$
+
+minus $N$ if it is not below $N$. This uses only the low bits of $T$, and
+adds about 6 operations per vector of the output. The case of digits of 52
+and 12 bits excludes the multiples of $2^{52}$, and that of two digits the
+multiples of $2^{32}$.
+
 ## Thin matrices {#thin}
 
 The kernels pad the last tile of $C$ to $m_r$ rows (4 to 14) and $n_r$
 columns (8 to 24), which wastes most of the work when $A$ has very few
 rows or $B$ very few columns. `nmod_mat_mul` therefore uses two other
-methods for such shapes when a vector code path exists for $N$.
+methods for such shapes when a vector code path exists for $N$ and the
+[register tiles](#tiles) are not faster.
 
 - *Few rows* (at most 4, or 8 with IFMA): the product is computed as a
   sum of the rows of $B$ multiplied by the entries of $A$, reading each

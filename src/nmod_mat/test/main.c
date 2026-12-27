@@ -39,6 +39,7 @@
 #include "t-mul_rows_u32.c"
 #include "t-mul_strassen.c"
 #include "t-mul_u8.c"
+#include "t-mul_tiles.c"
 #include "t-mul_u32.c"
 #include "t-mul_u52.c"
 #include "t-neg.c"
@@ -100,6 +101,7 @@ test_struct tests[] =
     TEST_FUNCTION(_nmod_mat_mul_rows_u32),
     TEST_FUNCTION(nmod_mat_mul_strassen),
     TEST_FUNCTION(nmod_mat_mul_u8),
+    TEST_FUNCTION(nmod_mat_mul_tiles),
     TEST_FUNCTION(nmod_mat_mul_u32),
     TEST_FUNCTION(nmod_mat_mul_u52),
     TEST_FUNCTION(nmod_mat_neg),

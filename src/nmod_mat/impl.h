@@ -196,11 +196,9 @@
     few-columns path for B with 3 columns and 2 to 8 rows of A, for
     2^26 < n <= 2^52 (_nmod_mat_mul_rows_wanted in mul.c): it took 0.60 to
     0.95 of the time of the rows path from k = 16 on Zen 4, but 1.03 to
-    1.14 times as long on Ice Lake SP, whence no such route by default.
+    1.14 times as long on Ice Lake SP, whence the parameter
+    FLINT_NMOD_MAT_MUL_COLS3_MIN_K of flint-mparam.h (0: never).
 */
-#ifndef FLINT_NMOD_MAT_MUL_COLS3_MIN_K
-# define FLINT_NMOD_MAT_MUL_COLS3_MIN_K WORD_MAX
-#endif
 
 /*
     The number of entries of B read (len x ncols) from which
@@ -356,7 +354,10 @@
     || !defined(FLINT_NMOD_MAT_MUL_K52_BLAS_CUTOFF) \
     || !defined(FLINT_NMOD_MAT_MUL_FP50_MAX_BITS) \
     || !defined(FLINT_NMOD_MAT_MUL_FP50_U32_MIN_K) \
-    || !defined(FLINT_NMOD_MAT_MUL_FP50_U32_MAX_K)
+    || !defined(FLINT_NMOD_MAT_MUL_FP50_U32_MAX_K) \
+    || !defined(FLINT_NMOD_MAT_MUL_COLS3_MIN_K) \
+    || !defined(FLINT_NMOD_MAT_MUL_TILES_U32_MAX_BITS) \
+    || !defined(FLINT_NMOD_MAT_MUL_TILES_COPY_MIN_ENTRIES)
 # error "flint-mparam.h must define all FLINT_NMOD_MAT_MUL_* parameters (see src/mpn_extras/generic/flint-mparam.h)"
 #endif
 
@@ -552,6 +553,59 @@ slong _nmod_mat_ple_wrap(slong * P, slong * pivots_nonpivots, nmod_mat_t A,
         int flags, slong (* ple)(slong *, slong *, nmod_mat_t, slong));
 
 /*
+    Products by register tiles reading B in place (mul_tiles.c), with one of
+    several ways to accumulate the products, chosen by _nmod_mat_mul_tiles_kind
+    for k rows of B and the modulus n (0: none).
+
+    _nmod_mat_mul_tiles computes D = C + A B, or C - A B (neg), or +-A B (C
+    NULL), for the m x k matrix A; D may be C but may not overlap A or B. With
+    copy, B is read from copies of blocks of columns: this pays for the
+    larger k (rows of B in conflict in the caches). Returns 0, with nothing
+    done, if k < 1 or if kind is not available or not suitable for n.
+*/
+#define NMOD_MAT_HAVE_TILES (FLINT_BITS == 64 && NMOD_MAT_HAVE_FPV \
+    && (NMOD_MAT_HAVE_VECMAT_U64 || NMOD_MAT_HAVE_VECMAT_NEON))
+
+/*
+    With AVX512-IFMA, most bits of n for which the products are accumulated in
+    one word (U32) rather than by halves of 52 bits (U52) from k = 5. Both
+    take two operations per product; on Zen 4, U52 was 1.1 to 1.3 times slower
+    at 27 to 30 bits, whereas Ice Lake SP preferred it (0: never U32). This is
+    FLINT_NMOD_MAT_MUL_TILES_U32_MAX_BITS, in flint-mparam.h.
+
+    FLINT_NMOD_MAT_MUL_TILES_COPY_MIN_ENTRIES, in flint-mparam.h, is the number
+    of entries of B from which the tiles read copies of blocks of its columns
+    rather than B in place, for k >= 16 and 12 to 31 rows; an eighth of it from
+    32 rows, and 2 or 4 times it for 6 to 11 rows. There, copies take 0.35 to
+    1.05 of the time on Intel processors (0.55 to 0.8 from 32 rows for moduli
+    up to 26 bits on Ice Lake SP), but they never paid on Zen 4 and Apple M4
+    (0: never).
+*/
+
+/*
+    Least dimension from which nmod_mat_mul uses Strassen on top of the
+    tiles: usually 0.8 to 0.95 of the time of the tiles alone from there.
+*/
+#define NMOD_MAT_MUL_TILES_STRASSEN_CUTOFF 512
+
+#define NMOD_MAT_TILES_U32 1
+#define NMOD_MAT_TILES_LO26 2
+#define NMOD_MAT_TILES_U52 3
+#define NMOD_MAT_TILES_FP 4
+#define NMOD_MAT_TILES_D2 5
+#define NMOD_MAT_TILES_I64 6
+
+int _nmod_mat_mul_tiles_kind(slong k, ulong n);
+int _nmod_mat_mul_tiles(ulong * D, slong dstride, const ulong * C,
+        slong cstride, const ulong * A, slong astride, slong m, slong k,
+        const nmod_mat_t B, int neg, int kind, int copy);
+
+/* whether the single-threaded products of an m x k by a k x n matrix, added to
+   a matrix if acc is nonzero, should use the tiles: 0 no, 1 with B in place,
+   2 with copies */
+int _nmod_mat_mul_tiles_route(slong m, slong k, slong n, ulong modn, int acc);
+
+/*
     Whether nmod_mat_addmul and nmod_mat_submul (single-threaded, below
     the Strassen cutoff) should compute A * B with nmod_mat_mul and add
     it, rather than with the fused classical _nmod_mat_mul_classical_op:
@@ -559,7 +613,10 @@ slong _nmod_mat_ple_wrap(slong * P, slong * pivots_nonpivots, nmod_mat_t A,
     modulus (mul_u8; with 64-bit words mul_u32, mul_u52,
     mul_fp50, mul_k52 and the row and column engines), except for tiny
     products and for B with fewer than 4 columns, where the temporary
-    matrix and the extra pass cost as much as they save.
+    matrix and the extra pass cost as much as they save. Above 2^52 on x86,
+    this concerns what is left by the tiles, which add C themselves: with
+    AVX2 code, nmod_mat_mul loses for k < 32, and for 9 columns above 2^61
+    (1.15 to 1.23 times as long on Ice Lake SP and Meteor Lake).
 */
 static inline int
 _nmod_mat_addmul_want_mul(slong m, slong k, slong n, nmod_t mod)
@@ -578,6 +635,9 @@ _nmod_mat_addmul_want_mul(slong m, slong k, slong n, nmod_t mod)
 
     if (mod.n <= (UWORD(1) << 52) && (NMOD_MAT_HAVE_MUL_U52 || NMOD_MAT_HAVE_FPV))
         return 1;
+
+    if (NMOD_MAT_HAVE_VECMAT_U64)
+        return n >= 8 && (NMOD_MAT_HAVE_VECMAT_512 || (k >= 32 && n != 9));
 #endif
 
     return 0;
@@ -613,6 +673,32 @@ _nmod_mat_addmul_outer(nmod_mat_t D, const nmod_mat_t C, const nmod_mat_t A,
     }
 
     return 1;
+}
+
+/*
+    D = C + A B (add = 1) or C - A B (add = 0) by tiles, with no temporary
+    matrix, for the shapes where nmod_mat_mul uses them. Returns 0, with
+    nothing done, for the other ones, with several threads, or if D is A or B.
+*/
+static inline int
+_nmod_mat_addmul_tiles(nmod_mat_t D, const nmod_mat_t C, const nmod_mat_t A,
+                       const nmod_mat_t B, int add)
+{
+    const slong m = A->r, k = A->c, n = B->c;
+    int route;
+
+    /* up to 255: nmod_mat_mul_u8 */
+    if (C->mod.n <= 255 || D == A || D == B || flint_get_num_threads() != 1
+            || FLINT_MIN(FLINT_MIN(m, k), n) >= NMOD_MAT_MUL_TILES_STRASSEN_CUTOFF)
+        return 0;
+
+    route = _nmod_mat_mul_tiles_route(m, k, n, C->mod.n, 1);
+
+    return route != 0
+        && _nmod_mat_mul_tiles(D->entries, D->stride, C->entries, C->stride,
+                               A->entries, A->stride, m, k, B, !add,
+                               _nmod_mat_mul_tiles_kind(k, C->mod.n),
+                               route == 2);
 }
 
 /*
