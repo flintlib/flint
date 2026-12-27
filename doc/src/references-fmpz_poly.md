@@ -2,6 +2,7 @@
 [vHo2002]: M. van Hoeij. Factoring polynomials and the knapsack problem. Journal of Number Theory 95 (2002), 167–189. https://doi.org/10.1006/jnth.2001.2763
 [HvHN2011]: W. Hart, M. van Hoeij and A. Novocin. Practical polynomial factoring in polynomial time. ISSAC 2011, 163–170. https://doi.org/10.1145/1993886.1993915
 [Nov2008]: A. Novocin. Factoring univariate polynomials over the rationals. PhD thesis, Florida State University, 2008.
+[YZ2026]: X. Ye and Z. Zhang. Factoring integer polynomials by random projections. Hexagon preprint hexagon:2612.07225v1, 2026. https://hexagonmath.org/2612.07225v1
 [Mig1974]: M. Mignotte. An inequality about factors of polynomials. Mathematics of Computation 28 (1974), 1153–1157. https://doi.org/10.1090/S0025-5718-1974-0354624-3
 [CGG1989]: B. W. Char, K. O. Geddes and G. H. Gonnet. GCDHEU: heuristic polynomial GCD algorithm based on integer GCD computation. Journal of Symbolic Computation 7 (1989), 31–48. https://doi.org/10.1016/S0747-7171(89)80004-6
 [LF1995]: H.-C. Liao and R. J. Fateman. Evaluation of the heuristic polynomial GCD. ISSAC 1995, 240–247. https://doi.org/10.1145/220346.220376

@@ -2515,7 +2515,15 @@ x^n + a_1 x^{k_1} + \cdots + a_t x^{k_t}$ with $n > k_1 > \cdots > k_t$,
 the tuples $(a_1, \ldots, a_t, k_1, \ldots, k_t)$ are ordered
 lexicographically, which favours small coefficients (all 1 if possible)
 and then small degrees of the middle terms. Sparse moduli make
-reduction cheap, see `_nmod_poly_divrem_newton_n_preinv`. The choice of
+reduction cheap, see `_nmod_poly_divrem_newton_n_preinv`. Candidates
+with roots or small factors are discarded by a sieve; the others are
+tested with `nmod_poly_is_irreducible_ddf`, or with
+`_nmod_poly_is_irreducible_berlekamp_u8` for $p = 2$ and $n \le 4096$,
+$p = 3$ and $n \le 1024$, and $p \in \{5, 7\}$ and $n \le 512$
+(within the range of `_nmod_poly_is_irreducible_berlekamp_u8_is_fast`);
+in builds without AVX2 the limits for $p = 3$ and $p \in \{5, 7\}$ are
+512 and 256.
+The choice of
 defining polynomials for finite fields is discussed in
 [](algorithms/finite-fields/defining-polynomials).
 :::

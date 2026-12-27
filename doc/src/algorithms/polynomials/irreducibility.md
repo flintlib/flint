@@ -110,7 +110,22 @@ For large irreducible inputs Rabin's test with the Frobenius ladder needs
 $O(\log n)$ compositions against $O(\sqrt{n})$ for the distinct-degree
 test, so the crossover is at a moderate degree; the filter in step 3
 keeps the early exit for random inputs, whose smallest factor usually
-has small degree. The generic functions return `T_UNKNOWN` when they
+has small degree.
+
+`nmod_poly_is_irreducible` departs from this for $p \le 13$ and a range
+of degrees given by `_nmod_poly_is_irreducible_berlekamp_u8_is_fast`
+(from 8 to 8192 for $p = 2$, narrower for larger $p$): after the root
+test, the squarefreeness test and the search for factors of degree at
+most 4, it decides by the rank of the compressed Berlekamp matrix stored
+one entry per byte
+([](algorithms/polynomials/factoring-finite-fields#berlekamp-u8)), since
+a squarefree $f$ is irreducible if and only if $Q - I$ has nullity 1.
+Only an LU decomposition is needed, and in this range the byte linear
+algebra is faster than Rabin's test or the distinct-degree test by a
+factor of about 4 to 15 for $p = 2$, 2 to 6 for $p = 3$ and 1.2 to 5 for
+$p = 5, \ldots, 13$ (measured on x86-64), on irreducible inputs as well
+as on products of factors of large degree; random inputs, mostly
+rejected by the filters, take about as long as before. The generic functions return `T_UNKNOWN` when they
 cannot decide (for example over a context that is not known to be a
 finite field); the type-specific wrappers throw an exception in that
 case, and, unlike the generic functions, consider constants
@@ -125,8 +140,13 @@ the $q^n$ monic polynomials, so about $n$ trials are needed on average
 For finite field arithmetic sparse polynomials are preferable, because
 reduction modulo a trinomial or pentanomial is cheap;
 `nmod_poly_minimal_irreducible` searches binomials, trinomials,
-tetranomials and pentanomials in a fixed order with
-`nmod_poly_is_irreducible_ddf`. Conway polynomials, which make the
+tetranomials and pentanomials in a fixed order, discarding candidates
+with roots or (for small $p$) factors of small degree by a sieve and
+testing the rest with `nmod_poly_is_irreducible_ddf`, or for
+$p \le 7$ and moderate $n$ with the byte Berlekamp rank test (most
+candidates are reducible, and the distinct-degree test stops at the
+first factor, so the rank test pays off over a smaller range of degrees
+than in `nmod_poly_is_irreducible`). Conway polynomials, which make the
 embeddings between different extension fields compatible, cannot be
 computed efficiently in general and are taken from a table
 ([@Lüb2004]; `_nmod_poly_conway`). The finite field contexts such as

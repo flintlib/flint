@@ -572,6 +572,19 @@ Elias Tsigaridas
 
   Real root isolation for integer polynomials.
 
+Xuda Ye
+
+  Methods for factoring integer polynomials from the Prism implementation
+  (with Zhihan Zhang): word-size knapsack recombination with an exact
+  certificate, block search by traces, symmetry splitting, certificates
+  for sums of radicals, and the compressed Berlekamp matrix modulo small
+  primes.
+
+Zhihan Zhang
+
+  Methods for factoring integer polynomials from the Prism implementation
+  (with Xuda Ye).
+
 
 
 Other contributors
