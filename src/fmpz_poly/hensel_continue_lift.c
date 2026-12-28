@@ -32,11 +32,13 @@ slong _fmpz_poly_hensel_continue_lift(fmpz_poly_factor_t lifted_fac,
 
     if (fmpz_is_one(fmpz_poly_lead(f)))
     {
-        fmpz_poly_set(monic_f, f);
+        /* only f mod P is needed */
+        fmpz_poly_scalar_smod_fmpz(monic_f, f, P);
     }
     else if (fmpz_cmp_si(fmpz_poly_lead(f), -1) == 0)
     {
         fmpz_poly_neg(monic_f, f);
+        fmpz_poly_scalar_smod_fmpz(monic_f, monic_f, P);
     }
     else
     {

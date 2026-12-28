@@ -104,6 +104,10 @@ void fmpz_poly_CLD_bound(fmpz_t res, const fmpz_poly_t f, slong n)
    slong hi_exp = 0, lo_exp = 0;
    slong rbits, max_exp, rexp = 0;
    int too_much = 0;
+   /* the step grows geometrically until the first reversal
+      (the minimising radius can be 2^hundreds) */
+   int expanding = 1;
+   slong moves = 0;
    double * hi_d, * hi_d_m, * lo_d, * lo_d_m;
    slong * hi_d_exp, * lo_d_exp;
    slong i;
@@ -173,16 +177,26 @@ void fmpz_poly_CLD_bound(fmpz_t res, const fmpz_poly_t f, slong n)
          {
             /* lo_eval is too small */
             if (step >= 0.0)
+            {
                step = -step/2.0;
+               if (moves > 0) expanding = 0;
+            }
 
             rpow += step;
+            if (expanding) step *= 2.0;
+            moves++;
          } else if (lo_eval > 1.5*hi_eval)
          {
             /* lo_eval is too big */
             if (step < 0.0)
+            {
                step = -step/2.0;
+               if (moves > 0) expanding = 0;
+            }
 
             rpow += step;
+            if (expanding) step *= 2.0;
+            moves++;
          } else if (hi_eval != hi_eval || lo_eval != lo_eval)
          {
             /* doubles were insufficient after all */
@@ -235,13 +249,23 @@ void fmpz_poly_CLD_bound(fmpz_t res, const fmpz_poly_t f, slong n)
          {
          case 2:
             if (step >= 0.0)
+            {
                step = -step/2.0;
+               if (moves > 0) expanding = 0;
+            }
             rpow += step;
+            if (expanding) step *= 2.0;
+            moves++;
             break;
          case -2:
             if (step < 0.0)
+            {
                step = -step/2.0;
+               if (moves > 0) expanding = 0;
+            }
             rpow += step;
+            if (expanding) step *= 2.0;
+            moves++;
             break;
          case 1:
             /* we adjust due to rounding errors in horner's evaluation */
