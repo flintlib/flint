@@ -186,6 +186,9 @@ to the size of $G$ rather than to an a priori bound:
   more primes if needed, until they stabilise; then $C \cdot (A/C) = A$
   follows from the congruences if the modulus exceeds twice a bound
   for both sides, and is otherwise checked with one multiplication.
+  The verified quotients are the cofactors $A/C$ and $B/C$ up to the
+  contents, so `fmpz_poly_gcd_cofactors` returns them at no extra cost
+  (as does the heuristic GCD, whose verification also divides).
 
 ## Extended GCD and cofactors {#xgcd}
 
@@ -217,4 +220,4 @@ divisible by a modulus larger than its coefficients, so it is zero.
 - The multivariate analogues are in `fmpz_mpoly`
   ([](algorithms/multivariate/overview)).
 
-::: functions fmpz_poly_gcd fmpz_poly_gcd_modular fmpz_poly_gcd_heuristic fmpz_poly_gcd_subresultant fmpz_poly_xgcd_modular :::
+::: functions fmpz_poly_gcd fmpz_poly_gcd_cofactors fmpz_poly_gcd_modular fmpz_poly_gcd_heuristic fmpz_poly_gcd_subresultant fmpz_poly_xgcd_modular :::

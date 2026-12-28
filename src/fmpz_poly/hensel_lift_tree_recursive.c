@@ -12,6 +12,7 @@
 
 #include <stdlib.h>
 #include "fmpz.h"
+#include "thread_support.h"
 #include "fmpz_vec.h"
 #include "fmpz_poly.h"
 #include "gr.h"
@@ -553,13 +554,71 @@ _hensel_lift_node(fmpz_poly_t G, fmpz_poly_t H, fmpz_poly_t A, fmpz_poly_t B,
 static void
 _hensel_lift_tree_recursive(slong * link, fmpz_poly_t * v, fmpz_poly_t * w,
                             fmpz_poly_t f, slong j, int inv,
+                            hensel_ctx_struct * ctx);
+
+/*
+    The two subtrees of a node are independent and are lifted in parallel
+    when threads are available and both are large enough (length times
+    bits(P) at least HENSEL_PAR_MIN). Each job gets its own context (the gr
+    rings are built lazily).
+*/
+#define HENSEL_PAR_MIN 16384
+
+typedef struct
+{
+    slong * link;
+    fmpz_poly_struct * v;
+    fmpz_poly_struct * w;
+    fmpz_poly_struct * f;
+    slong j;
+    int inv;
+    const fmpz * p0;
+    const fmpz * p1;
+}
+_hensel_job_struct;
+
+static void
+_hensel_job_worker(slong i, void * args)
+{
+    _hensel_job_struct * J = ((_hensel_job_struct *) args) + i;
+    hensel_ctx_t ctx;
+
+    _hensel_ctx_init(ctx, J->p0, J->p1, J->f);
+    _hensel_lift_tree_recursive(J->link, (fmpz_poly_t *) J->v, (fmpz_poly_t *) J->w,
+                                J->f, J->j, J->inv, ctx);
+    _hensel_ctx_clear(ctx);
+}
+
+static void
+_hensel_lift_tree_recursive(slong * link, fmpz_poly_t * v, fmpz_poly_t * w,
+                            fmpz_poly_t f, slong j, int inv,
                             hensel_ctx_struct * ctx)
 {
     if (j >= 0)
     {
+        slong bits;
+
         _hensel_lift_node(v[j], v[j + 1], w[j], w[j + 1], f, inv, ctx);
-        _hensel_lift_tree_recursive(link, v, w, v[j], link[j], inv, ctx);
-        _hensel_lift_tree_recursive(link, v, w, v[j + 1], link[j + 1], inv, ctx);
+
+        bits = fmpz_bits(ctx->P);
+        if (link[j] >= 0 && link[j + 1] >= 0 &&
+            v[j]->length * bits >= HENSEL_PAR_MIN &&
+            v[j + 1]->length * bits >= HENSEL_PAR_MIN &&
+            flint_get_num_available_threads() > 0)
+        {
+            _hensel_job_struct J[2];
+
+            J[0].link = link; J[0].v = (fmpz_poly_struct *) v; J[0].w = (fmpz_poly_struct *) w;
+            J[0].f = v[j]; J[0].j = link[j]; J[0].inv = inv; J[0].p0 = ctx->p0; J[0].p1 = ctx->p1;
+            J[1] = J[0];
+            J[1].f = v[j + 1]; J[1].j = link[j + 1];
+            flint_parallel_do(_hensel_job_worker, J, 2, 0, FLINT_PARALLEL_UNIFORM);
+        }
+        else
+        {
+            _hensel_lift_tree_recursive(link, v, w, v[j], link[j], inv, ctx);
+            _hensel_lift_tree_recursive(link, v, w, v[j + 1], link[j + 1], inv, ctx);
+        }
     }
 }
 

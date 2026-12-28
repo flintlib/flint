@@ -851,9 +851,11 @@ _num_threads_for_batch(slong batch_size, slong len)
     If the quotient is expected to need many more primes than those
     stored (P has much larger coefficients than G), or if G or the
     quotient is short, exact division over Z is cheaper.
+
+    If Qout is not NULL, the quotient P / G is written to it on success.
 */
 static int
-_verify_divides(const fmpz * P, slong lenP, const fmpz * G, slong lenG,
+_verify_divides(fmpz * Qout, const fmpz * P, slong lenP, const fmpz * G, slong lenG,
     nn_srcptr Hres, slong Hstride, slong Poff, nn_srcptr Hprimes,
     slong num_stored, slong stored_bits,
     const fmpz_t gamma, int trailing, _prime_iter_t * it)
@@ -890,6 +892,9 @@ _verify_divides(const fmpz * P, slong lenP, const fmpz * G, slong lenG,
                 && _check_product(P, lenP, G, lenG, Q, lenQ, T);
         else
             result = _fmpz_poly_divides(Q, P, lenP, G, lenG);
+
+        if (result && Qout != NULL)
+            _fmpz_vec_swap(Qout, Q, lenQ);
 
         _fmpz_vec_clear(Q, lenQ);
         _fmpz_vec_clear(T, lenP);
@@ -937,6 +942,8 @@ _verify_divides(const fmpz * P, slong lenP, const fmpz * G, slong lenG,
             if (_check_product_mod(P, lenP, G, lenG, Q, lenQ, T, mbits))
             {
                 result = 1;
+                if (Qout != NULL)
+                    _fmpz_vec_swap(Qout, Q, lenQ);
                 break;
             }
 
@@ -1065,10 +1072,11 @@ _verify_divides(const fmpz * P, slong lenP, const fmpz * G, slong lenG,
 /*
     Certify that the candidate G (primitive, positive leading coefficient,
     length lenG > 1) divides A and B. Hres contains, for num_stored primes,
-    the images of H followed by the images of A and B.
+    the images of H followed by the images of A and B. If QA and QB are not
+    NULL, the quotients A / G and B / G are written to them on success.
 */
 static int
-_verify_candidate(const fmpz * G, slong lenG,
+_verify_candidate(fmpz * QA, fmpz * QB, const fmpz * G, slong lenG,
     const fmpz * A, slong len1, const fmpz * B, slong len2,
     nn_srcptr Hres, slong Hstride, nn_srcptr Hprimes, slong num_stored,
     const fmpz_t gamma, int trailing, _prime_iter_t * it)
@@ -1083,9 +1091,9 @@ _verify_candidate(const fmpz * G, slong lenG,
         stored_bits += FLINT_BIT_COUNT(Hprimes[k]) - 1;
 
     /* B first: it is usually cheaper */
-    return _verify_divides(B, len2, G, lenG, Hres, Hstride, lenG + len1,
+    return _verify_divides(QB, B, len2, G, lenG, Hres, Hstride, lenG + len1,
                 Hprimes, num_stored, stored_bits, gamma, trailing, it)
-        && _verify_divides(A, len1, G, lenG, Hres, Hstride, lenG,
+        && _verify_divides(QA, A, len1, G, lenG, Hres, Hstride, lenG,
                 Hprimes, num_stored, stored_bits, gamma, trailing, it);
 }
 
@@ -1100,9 +1108,13 @@ _fmpz_vec_log2_norm_upper(const fmpz * A, slong len)
 
 /* If first_prime is nonzero, use the primes greater than first_prime
    (in increasing order) instead of the default sequence (for testing).
-   Requires first_prime < 2^(FLINT_BITS - 1). */
-void _fmpz_poly_gcd_modular_primes(fmpz * res, const fmpz * poly1, slong len1,
-                    const fmpz * poly2, slong len2, ulong first_prime)
+   Requires first_prime < 2^(FLINT_BITS - 1). If Abar is not NULL, the
+   cofactors poly1 / res and poly2 / res are also computed, from the
+   quotients computed by the verification. Returns the length of res. */
+static slong
+_gcd_modular(fmpz * res, fmpz * Abar, fmpz * Bbar,
+             const fmpz * poly1, slong len1, const fmpz * poly2, slong len2,
+             ulong first_prime)
 {
     fmpz_t ac, bc, d, gamma;
     const fmpz * A, * B;
@@ -1121,6 +1133,7 @@ void _fmpz_poly_gcd_modular_primes(fmpz * res, const fmpz * poly1, slong len1,
     slong res_len = 0;
     _prime_iter_t it;
     _probe_t P;
+    fmpz * QA = NULL, * QB = NULL;
 
     fmpz_init(ac);
     fmpz_init(bc);
@@ -1134,12 +1147,18 @@ void _fmpz_poly_gcd_modular_primes(fmpz * res, const fmpz * poly1, slong len1,
     /* special case, one of the polys is a constant */
     if (len2 == 1) /* if len1 == 1 then so does len2 */
     {
+        if (Abar != NULL)
+        {
+            _fmpz_vec_scalar_divexact_fmpz(Abar, poly1, len1, d);
+            _fmpz_vec_scalar_divexact_fmpz(Bbar, poly2, len2, d);
+        }
+
         fmpz_set(res, d);
 
         fmpz_clear(ac);
         fmpz_clear(bc);
         fmpz_clear(d);
-        return;
+        return 1;
     }
 
     /* We work with A and B primitive and ensure that B has positive
@@ -1171,10 +1190,14 @@ void _fmpz_poly_gcd_modular_primes(fmpz * res, const fmpz * poly1, slong len1,
         B = Bcopy;
     }
 
-    fmpz_clear(ac);
-    fmpz_clear(bc);
-
     Gc = _fmpz_vec_init(len2);
+
+    /* the quotients A / Gc and B / Gc */
+    if (Abar != NULL)
+    {
+        QA = _fmpz_vec_init(len1);
+        QB = _fmpz_vec_init(len2);
+    }
 
     /* The images of the gcd modulo p are normalised to have leading
        coefficient gamma = gcd(lc(A), lc(B)), making them images of
@@ -1294,6 +1317,11 @@ void _fmpz_poly_gcd_modular_primes(fmpz * res, const fmpz * poly1, slong len1,
                 fmpz_one(Gc);
                 res_len = 1;
                 done = 1;
+                if (QA != NULL)
+                {
+                    _fmpz_vec_set(QA, A, len1);
+                    _fmpz_vec_set(QB, B, len2);
+                }
                 break;
             }
 
@@ -1342,7 +1370,7 @@ void _fmpz_poly_gcd_modular_primes(fmpz * res, const fmpz * poly1, slong len1,
             {
                 /* Degree of the image equals deg(B): either B | A, or the
                    prime is unlucky. */
-                if (_verify_candidate(B, len2, A, len1, B, len2,
+                if (_verify_candidate(QA, QB, B, len2, A, len1, B, len2,
                         Hres, Hstride, primes, num_stored, gamma, trailing, &it))
                 {
                     _fmpz_vec_set(Gc, B, len2);
@@ -1382,7 +1410,7 @@ void _fmpz_poly_gcd_modular_primes(fmpz * res, const fmpz * poly1, slong len1,
                 _fmpz_vec_scalar_divexact_fmpz(Gc, Gc, hlen_cur, cont);
             fmpz_clear(cont);
 
-            ok = _verify_candidate(Gc, hlen_cur, A, len1, B, len2,
+            ok = _verify_candidate(QA, QB, Gc, hlen_cur, A, len1, B, len2,
                     Hres, Hstride, primes, num_stored, gamma, trailing, &it);
 
             if (ok)
@@ -1410,6 +1438,25 @@ void _fmpz_poly_gcd_modular_primes(fmpz * res, const fmpz * poly1, slong len1,
         }
     }
 
+    /* the cofactors: poly1 / res = (ac / d) A / Gc, and likewise with
+       bc (whose sign makes B have positive leading coefficient) */
+    if (Abar != NULL)
+    {
+        slong lq1 = len1 - res_len + 1, lq2 = len2 - res_len + 1;
+
+        fmpz_divexact(ac, ac, d);
+        fmpz_divexact(bc, bc, d);
+        _fmpz_vec_scalar_mul_fmpz(Abar, QA, lq1, ac);
+        _fmpz_vec_scalar_mul_fmpz(Bbar, QB, lq2, bc);
+        _fmpz_vec_zero(Abar + lq1, len1 - lq1);
+        _fmpz_vec_zero(Bbar + lq2, len2 - lq2);
+        _fmpz_vec_clear(QA, len1);
+        _fmpz_vec_clear(QB, len2);
+    }
+
+    fmpz_clear(ac);
+    fmpz_clear(bc);
+
     /* finally multiply by content */
     if (fmpz_is_one(d))
         _fmpz_vec_swap(res, Gc, res_len);
@@ -1431,12 +1478,26 @@ void _fmpz_poly_gcd_modular_primes(fmpz * res, const fmpz * poly1, slong len1,
     if (Bcopy != NULL)
         _fmpz_vec_clear(Bcopy, len2);
     _fmpz_vec_clear(Gc, len2);
+
+    return res_len;
+}
+
+void _fmpz_poly_gcd_modular_primes(fmpz * res, const fmpz * poly1, slong len1,
+                    const fmpz * poly2, slong len2, ulong first_prime)
+{
+    _gcd_modular(res, NULL, NULL, poly1, len1, poly2, len2, first_prime);
 }
 
 void _fmpz_poly_gcd_modular(fmpz * res, const fmpz * poly1, slong len1,
                                         const fmpz * poly2, slong len2)
 {
-    _fmpz_poly_gcd_modular_primes(res, poly1, len1, poly2, len2, 0);
+    _gcd_modular(res, NULL, NULL, poly1, len1, poly2, len2, 0);
+}
+
+slong _fmpz_poly_gcd_modular_cofactors(fmpz * res, fmpz * Abar, fmpz * Bbar,
+        const fmpz * poly1, slong len1, const fmpz * poly2, slong len2)
+{
+    return _gcd_modular(res, Abar, Bbar, poly1, len1, poly2, len2, 0);
 }
 
 void

@@ -169,8 +169,8 @@ f has 6 irreducible factors:
   x+1
   x-1
   x^2+1
-  x^2-x+1
   x^2+x+1
+  x^2-x+1
   x^4-x^2+1
 ```
 

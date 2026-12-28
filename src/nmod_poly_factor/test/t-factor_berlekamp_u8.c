@@ -20,8 +20,8 @@ TEST_FUNCTION_START(nmod_poly_factor_berlekamp_u8, state)
 
     for (iter = 0; iter < 1000 * flint_test_multiplier(); iter++)
     {
-        static const ulong primes[6] = {2, 3, 5, 7, 11, 13};
-        ulong p = primes[n_randint(state, 6)];
+        static const ulong primes[11] = {2, 3, 5, 7, 11, 13, 17, 31, 61, 101, 127};
+        ulong p = primes[n_randint(state, 11)];
         nmod_poly_t f, g, prod;
         nmod_poly_factor_t F, G;
         slong i, r;
@@ -32,7 +32,7 @@ TEST_FUNCTION_START(nmod_poly_factor_berlekamp_u8, state)
         nmod_poly_factor_init(F);
         nmod_poly_factor_init(G);
 
-        switch (n_randint(state, 4))
+        switch (n_randint(state, 5))
         {
             case 0:
                 /* small random squarefree, including degree < p */
@@ -47,6 +47,25 @@ TEST_FUNCTION_START(nmod_poly_factor_berlekamp_u8, state)
                     nmod_poly_randtest_monic(f, state,
                         3 + n_randint(state, n_randint(state, 4) == 0 ? 400 : 120));
                 while (!nmod_poly_is_squarefree(f));
+                break;
+            case 2:
+                /* products of irreducibles of one or two moderate degrees
+                   (the byte DDF stage, and the splitting of factors of
+                   equal degree) */
+                nmod_poly_one(f);
+                {
+                    slong d1 = 1 + n_randint(state, 12), d2 = 1 + n_randint(state, 30);
+                    r = 2 + n_randint(state, 12);
+                    for (i = 0; i < r; i++)
+                    {
+                        nmod_poly_randtest_monic_irreducible(g, state, 1 + (n_randint(state, 3) ? d1 : d2));
+                        nmod_poly_mul(g, f, g);
+                        if (nmod_poly_is_squarefree(g))
+                            nmod_poly_swap(f, g);
+                    }
+                }
+                if (f->length < 2)
+                    nmod_poly_set_coeff_ui(f, 1, 1);
                 break;
             default:
                 /* products of many distinct small irreducibles */
@@ -71,7 +90,7 @@ TEST_FUNCTION_START(nmod_poly_factor_berlekamp_u8, state)
         }
 
         r = _nmod_poly_factor_berlekamp_u8(F, f, state);
-        nmod_poly_factor(G, f);
+        nmod_poly_factor_cantor_zassenhaus(G, f);
 
         if (r != F->num || r != G->num)
         {

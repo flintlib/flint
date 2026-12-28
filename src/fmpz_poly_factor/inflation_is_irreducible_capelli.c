@@ -11,6 +11,7 @@
 */
 
 #include "nmod_poly.h"
+#include "nmod_poly_factor.h"
 #include "ulong_extras.h"
 #include "fmpz.h"
 #include "fmpz_poly.h"
@@ -300,10 +301,76 @@ _fmpz_poly_factor_inflation_is_irreducible_capelli(const fmpz_poly_t T, ulong p)
                Galois group of its splitting field is not an abelian
                p-group, a witness has positive density (typically about
                1/2) among these candidates, so a handful suffice. */
-            nmod_poly_derivative(dT, Tq);
-            nmod_poly_gcd(sf, Tq, dT);
+            int use_u8 = (q <= 127 && m >= 32);
+            int sqfree;
 
-            if (nmod_poly_degree(sf) == 0)
+            if (use_u8)
+                sqfree = _nmod_poly_is_squarefree_u8_small(Tq);
+            else
+            {
+                nmod_poly_derivative(dT, Tq);
+                nmod_poly_gcd(sf, Tq, dT);
+                sqfree = (nmod_poly_degree(sf) == 0);
+            }
+
+            if (sqfree && use_u8)
+            {
+                /* the same scan with the byte DDF (Frobenius
+                   matrix and byte gcds), truncated at degree fmax */
+                slong mleqp = 0, dfseen = 0, ctested = 0, j;
+                nmod_poly_factor_t dd;
+                slong * degs = flint_malloc(sizeof(slong) * (m + 1));
+
+                candA++;
+                fmax = FLINT_MAX(WORD(6), FLINT_MIN(m, (slong) p));
+
+                nmod_poly_make_monic(R, Tq);
+                nmod_poly_factor_init(dd);
+                _nmod_poly_factor_distinct_deg_u8_partial(dd, &degs, R, fmax);
+
+                for (j = 0; j < dd->num && !found; j++)
+                {
+                    fmpz_t e;
+                    f = degs[j];
+                    nmod_poly_set(Pf, dd->p + j);
+
+                    dfseen++;
+                    if (f <= (slong) p)
+                        mleqp += nmod_poly_degree(Pf);
+
+                    fmpz_init_set_ui(e, q);
+                    fmpz_pow_ui(e, e, (ulong) f);
+                    fmpz_sub_ui(e, e, 1);
+
+                    if (fmpz_fdiv_ui(e, p) == 0)
+                    {
+                        fmpz_divexact_ui(e, e, p);
+                        ctested += nmod_poly_degree(Pf) / f;
+                        nmod_poly_rem(tmp, xp, Pf);
+                        _capelli_preinv(Fi, Pf);
+                        nmod_poly_powmod_fmpz_binexp_preinv(E, tmp, e, Pf, Fi);
+                        found = _capelli_euler_witness(E, Pf, p, tmp);
+                    }
+                    fmpz_clear(e);
+                }
+
+                nmod_poly_factor_clear(dd);
+                flint_free(degs);
+
+                if (!found && mleqp != m)
+                    phaseB_ok = 0;
+
+                if (!found && dfseen >= 2)
+                {
+                    powbits += ctested;
+                    if (powbits >= 12)
+                    {
+                        candA = 16;
+                        phaseB_ok = 0;
+                    }
+                }
+            }
+            else if (sqfree)
             {
                 slong mleqp = 0, dfseen = 0, ctested = 0;
 

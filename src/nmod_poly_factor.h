@@ -96,8 +96,10 @@ void nmod_poly_factor_kaltofen_shoup(nmod_poly_factor_t res,
 
 void nmod_poly_factor_squarefree(nmod_poly_factor_t res, const nmod_poly_t f);
 
-/* Berlekamp with a byte matrix for p <= 13 (f monic squarefree) */
+/* Berlekamp with a byte matrix for p <= 127 (f monic squarefree); the
+   matrix products are about twice as fast for p <= 13 */
 #define NMOD_POLY_FACTOR_BERLEKAMP_U8_MAX_P 13
+#define NMOD_POLY_FACTOR_BERLEKAMP_U8_WIDE_MAX_P 127
 
 slong _nmod_poly_factor_berlekamp_u8(nmod_poly_factor_t res,
     const nmod_poly_t f, flint_rand_t state);
@@ -123,12 +125,26 @@ _nmod_poly_factor_berlekamp_u8_is_fast(ulong p, slong n)
         return n >= 96 && n <= 8192;
     if (p <= NMOD_POLY_FACTOR_BERLEKAMP_U8_MAX_P)
         return n >= 128 && n <= 8192;
+    if (p <= NMOD_POLY_FACTOR_BERLEKAMP_U8_WIDE_MAX_P)
+        return n >= 448 && n <= 2560;
     return 0;
 }
 
 /* whether f (squarefree, degree >= 2, p <= 13) is irreducible, by the rank
    of the compressed byte Berlekamp matrix */
 int _nmod_poly_is_irreducible_berlekamp_u8(const nmod_poly_t f);
+
+/* byte arithmetic for p <= 127 (f monic squarefree unless stated):
+   squarefree test (any f), distinct-degree factorisation (complete, or
+   of the factors of degree <= kmax with the cofactor dropped), and
+   equal-degree factorisation of a product of factors of degree d */
+int _nmod_poly_is_squarefree_u8_small(const nmod_poly_t f);
+void _nmod_poly_factor_distinct_deg_u8_small(nmod_poly_factor_t res,
+    slong * const * degs, const nmod_poly_t f);
+void _nmod_poly_factor_distinct_deg_u8_partial(nmod_poly_factor_t res,
+    slong * const * degs, const nmod_poly_t f, slong kmax);
+void _nmod_poly_factor_equal_deg_u8_small(nmod_poly_factor_t res,
+    const nmod_poly_t g, slong d, flint_rand_t state);
 
 /* whether nmod_poly_is_irreducible uses it (after cheap filters) in place
    of Rabin's test; measured on x86-64 */

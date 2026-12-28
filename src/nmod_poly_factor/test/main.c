@@ -19,6 +19,7 @@
 #include "t-factor_distinct_deg_threaded.c"
 #include "t-factor_kaltofen_shoup.c"
 #include "t-factor_squarefree.c"
+#include "t-factor_u8_small.c"
 #include "t-is_irreducible.c"
 #include "t-is_irreducible_berlekamp_u8.c"
 #include "t-is_irreducible_ddf.c"
@@ -39,6 +40,7 @@ test_struct tests[] =
     TEST_FUNCTION(nmod_poly_factor_distinct_deg_threaded),
     TEST_FUNCTION(nmod_poly_factor_kaltofen_shoup),
     TEST_FUNCTION(nmod_poly_factor_squarefree),
+    TEST_FUNCTION(nmod_poly_factor_u8_small),
     TEST_FUNCTION(nmod_poly_factor_is_irreducible),
     TEST_FUNCTION(nmod_poly_is_irreducible_berlekamp_u8),
     TEST_FUNCTION(nmod_poly_factor_is_irreducible_ddf),

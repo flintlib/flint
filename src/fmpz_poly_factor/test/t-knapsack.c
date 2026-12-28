@@ -140,7 +140,8 @@ TEST_FUNCTION_START(fmpz_poly_factor_knapsack, state)
             ulong q = n_randprime(state, n_randint(state, 12) + 2, 0);
             nmod_poly_init(fp, q);
             fmpz_poly_get_nmod_poly(fp, f);
-            if (fp->length == f->length && nmod_poly_is_squarefree(fp))
+            if (fp->length == f->length && fp->coeffs[0] != 0 &&
+                nmod_poly_is_squarefree(fp))
             {
                 p = q;
                 nmod_poly_clear(fp);
