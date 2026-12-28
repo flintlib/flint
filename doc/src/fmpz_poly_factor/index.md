@@ -306,8 +306,9 @@ with multiplicity `exp` and 1 is returned; otherwise 0 is returned and
 ::: function
 slong _fmpz_poly_factor_knapsack_classes(slong * cls, const fmpz_poly_t f, const fmpz_poly_struct * g, slong r, const fmpz_t P, slong * need_bits)
 
-Given the $r \ge 2$ lifted factors `g` of the squarefree polynomial $f$
-(with $f(0) \ne 0$) modulo $P = p^a$, computes classes of the factors
+Given the $r \ge 2$ monic lifted factors `g` of the squarefree
+polynomial $f$ modulo $P = p^a$, where $p$ divides neither the leading
+coefficient nor the constant term of $f$, computes classes of the factors
 by one lattice reduction in machine words, writing the class index of
 factor $i$ to `cls[i]` and returning the number of classes. The classes
 are guaranteed to refine the factorisation of $f$ over $\Z$: factors
