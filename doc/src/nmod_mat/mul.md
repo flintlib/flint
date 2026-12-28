@@ -57,7 +57,9 @@ The [register tiles](algorithms/linear-algebra/modular-matrix-kernels#tiles)
 take the shapes where they were measured faster than the following cases,
 with bounds on $m$, $k$, $n$ that depend on the size of $N$ and on the
 instruction set. They leave to these cases mainly the tiniest shapes, the
-narrow $B$ with $k > 8n$, very large $B$ with $m \le 4$, and, except
+narrow $B$ with $k > 8n$, very large $B$ with few rows ($m \le 8$ for
+$N < 2^{31}$ and, with AVX512-IFMA, for $N < 2^{52}$; otherwise
+$m \le 4$), and, except
 with AVX512-IFMA, the products where $mk$ is large (more than 512 to
 8192 according to $N$; on x86-64, no bound for $2^{32} < N < 2^{50}$ nor
 for $N > 2^{52}$). `nmod_mat_addmul` and `nmod_mat_submul` use them

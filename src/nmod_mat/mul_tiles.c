@@ -769,7 +769,8 @@ _nmod_mat_mul_tiles_kind(slong k, ulong n)
 
     - to the dot products of the few-columns path and of the classical code,
       for few columns and large k (mt_too_long);
-    - to the rows path, with 4 rows or fewer, when B is out of the caches;
+    - to the rows path, with few rows (mt_few_rows), when B is out of the
+      caches;
     - to the packed kernels when m k is large, where the sums of the tiles
       take more operations per product: folds of the one-word sums, sooner
       for the last bits below 2^31, two words or two doubles (mt_too_large);
@@ -783,13 +784,42 @@ mt_too_long(slong k, slong n)
     return n < 24 && k > 8 * n;
 }
 
+/*
+    For a B with e = k n entries, out of the caches: the rows path is used up
+    to this number of rows of A, and the tiles copy B from the next one. The
+    rows path reads B once; in place, the tiles read it once per tile of rows,
+    which took up to 5 times as long as the rows path. The time of the tiles
+    with copies over that of the rows path was, on average, on Meteor Lake,
+    Cascade Lake, and Zen 4 and Ice Lake SP (AVX2 code; IFMA code where
+    indicated):
+
+        up to 31 bits, e >= 2^20:             1.0 to 1.5 for 8 rows
+                                              0.8 to 1.2 for 11 rows
+        up to 52 bits, IFMA, e >= 2^20:       1.1 to 1.4 for 8 rows
+        33 to 61 bits, e >= 2^17:             0.85 to 0.93 for 5 rows
+*/
+static int
+mt_few_rows(slong e, int bits)
+{
+#if NMOD_MAT_HAVE_MUL_U52
+    return bits <= 52 ? NMOD_MAT_MUL_ROWS_MAX : 4;
+#else
+    if (bits > 31)
+        return 4;
+    return e >= (WORD(1) << 18) ? NMOD_MAT_MUL_ROWS_MAX : 5;
+#endif
+}
+
 static int
 mt_too_large(slong m, slong k, slong n, int bits)
 {
     slong mk;
 
 #if !NMOD_MAT_HAVE_VECMAT_NEON
-    if (m <= 4 && k * n >= (WORD(1) << (NMOD_MAT_HAVE_MUL_U52 ? 20 : 17)))
+    /* for k <= 32, the tiles took 0.3 to 0.6 of the time of the rows path on
+       average, whatever the size of B */
+    if (m <= mt_few_rows(k * n, bits) && k > 32
+            && k * n >= (WORD(1) << (NMOD_MAT_HAVE_MUL_U52 ? 20 : 17)))
         return 1;
 #endif
 
@@ -904,8 +934,10 @@ _nmod_mat_mul_tiles_route(slong m, slong k, slong n, ulong modn, int acc)
         return 0;
 #endif
 
-    /* copies of B: the more rows, the better they share their cost */
-    if (copy_min > 0 && m >= 6 && k >= 16
+    /* copies of B: the more rows, the better they share their cost (for
+       k = 16 to 32, they took longer than B in place up to 20 rows) */
+    if (copy_min > 0 && m > mt_few_rows(k * n, bits)
+            && k > (m >= 32 ? 15 : 32)
             && 8 * (k * n) >= copy_min * (m >= 32 ? 1 : m >= 12 ? 8
                                           : NMOD_MAT_HAVE_MUL_U52 ? 32 : 16))
         return 2;
