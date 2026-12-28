@@ -1015,6 +1015,19 @@ DC(_apply_2x2_scalar)(DC(ptr) u, DC(ptr) v, slong stride, slong len, const DF(st
 }
 
 #ifdef DFLOAT_HAVE_SIMD
+/* the rare non-finite case, out of line (one copy per variant, so that
+   each stays specialized) */
+static DFLOAT_NOINLINE DC_COLD void
+DC(_apply_2x2_scalar_cold)(DC(ptr) u, DC(ptr) v, slong stride, slong len, const DF(struct) * cf, int variant)
+{
+    if (variant == DC_APPLY_REAL)
+        DC(_apply_2x2_scalar)(u, v, stride, len, cf, DC_APPLY_REAL);
+    else if (variant == DC_APPLY_REAL_DIAG)
+        DC(_apply_2x2_scalar)(u, v, stride, len, cf, DC_APPLY_REAL_DIAG);
+    else
+        DC(_apply_2x2_scalar)(u, v, stride, len, cf, DC_APPLY_GENERIC);
+}
+
 /* one part of the output in the lanes, as DC(_apply_2x2_part) */
 FLINT_FORCE_INLINE void
 DC(_vapply_2x2_part)(vec4d * r, const vec4d (* c)[N], vec4d (* x)[N], int part, int variant)
@@ -1066,7 +1079,7 @@ DC(_apply_2x2_block)(DC(ptr) u, DC(ptr) v, slong stride, slong cnt,
 
     if (FLINT_UNLIKELY(DC(_vany_nonfinite4)(o[0], o[1], o[2], o[3])))
     {
-        DC(_apply_2x2_scalar)(u, v, stride, cnt, cf, variant);
+        DC(_apply_2x2_scalar_cold)(u, v, stride, cnt, cf, variant);
     }
     else if (cnt == 4)
     {
