@@ -64,10 +64,15 @@ static int multiplies_out(fmpz * P, slong len, const fmpz * Q, slong qlen,
    return divides;
 }
 
-/* Assumes len1 != 0 != len2 */
-int
-_fmpz_poly_gcd_heuristic(fmpz * res, const fmpz * poly1, slong len1,
-                                        const fmpz * poly2, slong len2)
+/*
+    Assumes len1 != 0 != len2. If Abar is not NULL (then len2 >= 3), the
+    cofactors poly1 / res and poly2 / res are also computed on success,
+    from the quotients computed by the verification, and written to Abar
+    and Bbar with zero padding to len1 and len2.
+*/
+static int
+_gcd_heuristic(fmpz * res, fmpz * Abar, fmpz * Bbar,
+               const fmpz * poly1, slong len1, const fmpz * poly2, slong len2)
 {
    slong bits1, bits2, max_bits, pack_bits, bound_bits, bits_G, bits_Q;
    ulong limbs1, limbs2, limbsg, pack_limbs, qlimbs, qlimbs2;
@@ -104,8 +109,6 @@ _fmpz_poly_gcd_heuristic(fmpz * res, const fmpz * poly1, slong len1,
    B = _fmpz_vec_init(len2);
    _fmpz_vec_scalar_divexact_fmpz(A, poly1, len1, ac);
    _fmpz_vec_scalar_divexact_fmpz(B, poly2, len2, bc);
-   fmpz_clear(ac);
-   fmpz_clear(bc);
 
 	/* special case, one of the polys is length 2 */
    if (len2 == 2) /* if len1 == 2 then so does len2 */
@@ -124,6 +127,8 @@ _fmpz_poly_gcd_heuristic(fmpz * res, const fmpz * poly1, slong len1,
       }
 
 		fmpz_clear(d);
+      fmpz_clear(ac);
+      fmpz_clear(bc);
 		_fmpz_vec_clear(A, len1);
       _fmpz_vec_clear(B, len2);
       _fmpz_vec_clear(Q, len1 - len2 + 1);
@@ -236,6 +241,17 @@ _fmpz_poly_gcd_heuristic(fmpz * res, const fmpz * poly1, slong len1,
 		if (divides) /* quotient really was exact */
 		{
            divides = 0;
+
+           /* poly1 / res = (ac / d) sign1 Q */
+           if (Abar != NULL)
+           {
+              fmpz_divexact(ac, ac, d);
+              if (sign1 < 0)
+                 fmpz_neg(ac, ac);
+              _fmpz_vec_scalar_mul_fmpz(Abar, Q, qlen, ac);
+              _fmpz_vec_zero(Abar + qlen, len1 - qlen);
+           }
+
            flint_mpn_zero(q, qlimbs);
 
          if (flint_mpn_divides(q, array2, limbs2, arrayg, limbsg, temp))
@@ -252,7 +268,17 @@ _fmpz_poly_gcd_heuristic(fmpz * res, const fmpz * poly1, slong len1,
 			divides = (bits_G + bits_Q + log_length < (ulong) pack_bits);
 
             if (!divides) /* we need to multiply out */
-               divides = multiplies_out(B, len2, Q, qlen2, G, glen, sign1, t);
+               divides = multiplies_out(B, len2, Q, qlen2, G, glen, sign2, t);
+
+            /* poly2 / res = (bc / d) sign2 Q */
+            if (divides && Bbar != NULL)
+            {
+               fmpz_divexact(bc, bc, d);
+               if (sign2 < 0)
+                  fmpz_neg(bc, bc);
+               _fmpz_vec_scalar_mul_fmpz(Bbar, Q, qlen2, bc);
+               _fmpz_vec_zero(Bbar + qlen2, len2 - qlen2);
+            }
 			}
 		}
 
@@ -266,6 +292,8 @@ _fmpz_poly_gcd_heuristic(fmpz * res, const fmpz * poly1, slong len1,
 	flint_free(array1);
 	flint_free(array2);
 	fmpz_clear(gc);
+   fmpz_clear(ac);
+   fmpz_clear(bc);
 
 	_fmpz_vec_clear(A, len1);
 	_fmpz_vec_clear(B, len2);
@@ -281,6 +309,21 @@ _fmpz_poly_gcd_heuristic(fmpz * res, const fmpz * poly1, slong len1,
    _fmpz_vec_clear(G, glen);
 
    return divides;
+}
+
+int
+_fmpz_poly_gcd_heuristic(fmpz * res, const fmpz * poly1, slong len1,
+                                        const fmpz * poly2, slong len2)
+{
+   return _gcd_heuristic(res, NULL, NULL, poly1, len1, poly2, len2);
+}
+
+int
+_fmpz_poly_gcd_heuristic_cofactors(fmpz * res, fmpz * Abar, fmpz * Bbar,
+        const fmpz * poly1, slong len1, const fmpz * poly2, slong len2)
+{
+   FLINT_ASSERT(len1 >= len2 && len2 >= 3);
+   return _gcd_heuristic(res, Abar, Bbar, poly1, len1, poly2, len2);
 }
 
 int

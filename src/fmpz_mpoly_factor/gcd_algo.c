@@ -688,22 +688,27 @@ static int _do_univar(
     _fmpz_mpoly_to_fmpz_poly_deflate(a, A, v_in_both, I->Amin_exp, I->Gstride, ctx);
     _fmpz_mpoly_to_fmpz_poly_deflate(b, B, v_in_both, I->Bmin_exp, I->Gstride, ctx);
 
-    fmpz_poly_gcd(g, a, b);
+    if (Abar != NULL && Bbar != NULL)
+        fmpz_poly_gcd_cofactors(g, t, r, a, b);
+    else
+        fmpz_poly_gcd(g, a, b);
 
     _fmpz_mpoly_from_fmpz_poly_inflate(G, I->Gbits, g, v_in_both,
                                                  I->Gmin_exp, I->Gstride, ctx);
 
     if (Abar != NULL)
     {
-        fmpz_poly_divrem(t, r, a, g);
+        if (Bbar == NULL)
+            fmpz_poly_divexact(t, a, g);
         _fmpz_mpoly_from_fmpz_poly_inflate(Abar, I->Abarbits, t, v_in_both,
                                               I->Abarmin_exp, I->Gstride, ctx);
     }
 
     if (Bbar != NULL)
     {
-        fmpz_poly_divrem(t, r, b, g);
-        _fmpz_mpoly_from_fmpz_poly_inflate(Bbar, I->Bbarbits, t, v_in_both,
+        if (Abar == NULL)
+            fmpz_poly_divexact(r, b, g);
+        _fmpz_mpoly_from_fmpz_poly_inflate(Bbar, I->Bbarbits, r, v_in_both,
                                               I->Bbarmin_exp, I->Gstride, ctx);
     }
 

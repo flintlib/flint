@@ -79,6 +79,7 @@
 #include "t-evaluate_mod.c"
 #include "t-fibonacci.c"
 #include "t-gcd.c"
+#include "t-gcd_cofactors.c"
 #include "t-gcd_heuristic.c"
 #include "t-gcd_modular.c"
 #include "t-gcd_subresultant.c"
@@ -274,6 +275,7 @@ test_struct tests[] =
     TEST_FUNCTION(fmpz_poly_evaluate_mod),
     TEST_FUNCTION(fmpz_poly_fibonacci),
     TEST_FUNCTION(fmpz_poly_gcd),
+    TEST_FUNCTION(fmpz_poly_gcd_cofactors),
     TEST_FUNCTION(fmpz_poly_gcd_heuristic),
     TEST_FUNCTION(fmpz_poly_gcd_modular),
     TEST_FUNCTION(fmpz_poly_gcd_subresultant),

@@ -64,8 +64,9 @@ primitive polynomials with nonzero constant term:
    only the content is removed. Failing that,
    `fmpz_poly_factor_squarefree` computes the squarefree
    factorisation $f = \prod_i g_i^i$ by Yun's algorithm [@Yun1976]
-   ([](algorithms/polynomials/squarefree)), with the GCDs of
-   [](algorithms/polynomials/gcd-integers). Each squarefree part is
+   ([](algorithms/polynomials/squarefree)), with the GCDs and cofactors
+   of [](algorithms/polynomials/gcd-integers) (`fmpz_poly_gcd_cofactors`,
+   which saves the exact divisions). Each squarefree part is
    factored by `_fmpz_poly_factor_zassenhaus`.
 
 ### Deflation and Capelli's theorem {#deflation}

@@ -1512,6 +1512,26 @@ $\mathit{len1} \ge \mathit{len2} > 0$ and writes `len2` coefficients
 :::
 
 ::: function
+slong _fmpz_poly_gcd_cofactors(fmpz * G, fmpz * Abar, fmpz * Bbar, const fmpz * A, slong lenA, const fmpz * B, slong lenB)
+void fmpz_poly_gcd_cofactors(fmpz_poly_t G, fmpz_poly_t Abar, fmpz_poly_t Bbar, const fmpz_poly_t A, const fmpz_poly_t B)
+
+Set `G` to the GCD of `A` and `B` (as computed by `fmpz_poly_gcd`, with
+positive leading coefficient) and `Abar`, `Bbar` to the cofactors $A/G$
+and $B/G$. If both inputs are zero, all three outputs are zero. This is
+faster than dividing after `fmpz_poly_gcd`: the heuristic and the
+multimodular algorithms verify the GCD by computing these quotients, and
+they are returned; only for short inputs are the cofactors computed by
+division. The outputs may alias the inputs.
+
+The underscore version requires $\mathit{lenA} \ge \mathit{lenB} > 0$
+and no aliasing between outputs and inputs. It writes `lenB`
+coefficients to `G`, `lenA` to `Abar` and `lenB` to `Bbar` (zero
+padded) and returns the length $\mathit{lenG}$ of the GCD; the cofactors
+have lengths $\mathit{lenA} - \mathit{lenG} + 1$ and $\mathit{lenB} -
+\mathit{lenG} + 1$.
+:::
+
+::: function
 void _fmpz_poly_gcd_modular(fmpz * res, const fmpz * poly1, slong len1, const fmpz * poly2, slong len2)
 void fmpz_poly_gcd_modular(fmpz_poly_t res, const fmpz_poly_t poly1, const fmpz_poly_t poly2)
 
@@ -1549,6 +1569,18 @@ Return 1 on success, when the reconstructed polynomial is verified to
 divide both inputs, and 0 on failure, in which case `res` is
 undefined. The underscore version has the conventions of
 `_fmpz_poly_gcd`.
+:::
+
+::: function
+slong _fmpz_poly_gcd_modular_cofactors(fmpz * res, fmpz * Abar, fmpz * Bbar, const fmpz * poly1, slong len1, const fmpz * poly2, slong len2)
+int _fmpz_poly_gcd_heuristic_cofactors(fmpz * res, fmpz * Abar, fmpz * Bbar, const fmpz * poly1, slong len1, const fmpz * poly2, slong len2)
+
+Like `_fmpz_poly_gcd_modular` and `_fmpz_poly_gcd_heuristic`, but also
+return the cofactors with the conventions of `_fmpz_poly_gcd_cofactors`
+(the quotients computed by the verification). The modular version
+returns the length of the GCD. The heuristic version requires
+$\mathit{len2} \ge 3$ and returns 0 on failure (with undefined
+outputs), and 1 otherwise. Outputs and inputs must not alias.
 :::
 
 ::: function

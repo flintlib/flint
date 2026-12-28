@@ -583,6 +583,18 @@ void _fmpz_poly_gcd(fmpz * res, const fmpz * poly1, slong len1,
 void fmpz_poly_gcd(fmpz_poly_t res, const fmpz_poly_t poly1,
                                                       const fmpz_poly_t poly2);
 
+int _fmpz_poly_gcd_heuristic_cofactors(fmpz * res, fmpz * Abar, fmpz * Bbar,
+        const fmpz * poly1, slong len1, const fmpz * poly2, slong len2);
+
+slong _fmpz_poly_gcd_modular_cofactors(fmpz * res, fmpz * Abar, fmpz * Bbar,
+        const fmpz * poly1, slong len1, const fmpz * poly2, slong len2);
+
+slong _fmpz_poly_gcd_cofactors(fmpz * G, fmpz * Abar, fmpz * Bbar,
+        const fmpz * A, slong lenA, const fmpz * B, slong lenB);
+
+void fmpz_poly_gcd_cofactors(fmpz_poly_t G, fmpz_poly_t Abar, fmpz_poly_t Bbar,
+        const fmpz_poly_t A, const fmpz_poly_t B);
+
 void _fmpz_poly_lcm(fmpz * res, const fmpz * poly1, slong len1,
                                                const fmpz * poly2, slong len2);
 
