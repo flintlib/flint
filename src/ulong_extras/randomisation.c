@@ -14,7 +14,6 @@
 */
 
 #include "ulong_extras.h"
-#include "fmpz.h"
 
 ulong n_randlimb(flint_rand_t state)
 {

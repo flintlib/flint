@@ -9,7 +9,6 @@
     (at your option) any later version.  See <https://www.gnu.org/licenses/>.
 */
 
-#include "fmpz.h"
 #include "mpn_extras.h"
 
 int flint_mpn_divides(mp_ptr q, mp_srcptr array1,

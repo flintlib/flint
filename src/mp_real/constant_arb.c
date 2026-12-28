@@ -12,7 +12,6 @@
 #include "flint.h"
 #include "arb.h"
 #include "mp_real.h"
-#include "impl.h"
 
 /* res = f(x, n) as an arb ball accurate to prec bits: the mp_real
    constants give about FLINT_BITS (n - 1) bits, so two extra limbs

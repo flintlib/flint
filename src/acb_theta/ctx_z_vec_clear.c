@@ -10,7 +10,6 @@
 */
 
 #include "arb.h"
-#include "acb.h"
 #include "acb_theta.h"
 
 void

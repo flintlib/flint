@@ -11,8 +11,6 @@
 
 #include "fmpz.h"
 #include "fmpz_vec.h"
-#include "fmpz_poly.h"
-#include "nmod_poly.h"
 
 void
 _fmpz_vec_get_nmod_vec(nn_ptr res, const fmpz * poly, slong len, nmod_t mod)

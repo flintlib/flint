@@ -21,7 +21,6 @@
 #include "arf.h"
 #include "arb.h"
 #include "mag.h"
-#include "gr.h"
 
 /* exact: the components are doubles */
 void

@@ -11,7 +11,6 @@
 
 #include "mpn_extras.h"
 #include "mp_real.h"
-#include "impl.h"
 
 /* _mp_real_exp_notab: exp(x) for any x in [0, 1) without table-based
    argument reduction.  The number of leading zero bits z of x is

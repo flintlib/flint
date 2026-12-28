@@ -11,7 +11,6 @@
 
 #include "acb.h"
 #include "fmpz_mpoly_q.h"
-#include "gr.h"
 #include "gr_generic.h"
 
 void

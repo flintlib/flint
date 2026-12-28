@@ -17,7 +17,6 @@
 #include "gr.h"
 #include "gr_vec.h"
 #include "gr_poly.h"
-#include "mpn_mod.h"
 
 /*
     One node of the Hensel tree.

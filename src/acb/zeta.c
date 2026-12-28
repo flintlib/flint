@@ -10,7 +10,6 @@
 */
 
 #include "acb.h"
-#include "acb_poly.h"
 #include "acb_dirichlet.h"
 
 void

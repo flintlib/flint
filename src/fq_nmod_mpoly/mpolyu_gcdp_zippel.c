@@ -10,7 +10,6 @@
 */
 
 #include "nmod_poly.h"
-#include "nmod_mpoly.h"
 #include "fmpz.h"
 #include "fq_nmod.h"
 #include "fq_nmod_mat.h"

@@ -17,7 +17,6 @@
 #include "fmpz_mod_mpoly_q.h"
 #include "gr_vec.h"
 #include "gr_ore_poly.h"
-#include "gr_poly.h"
 #include "gr_generic.h"
 #include "long_extras.h"
 #include "mpoly.h"

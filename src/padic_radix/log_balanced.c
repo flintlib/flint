@@ -13,7 +13,6 @@
 #include "ulong_extras.h"
 #include "padic_radix.h"
 #include "arb/impl.h"
-#include "gr.h"
 
 /* For 2 <= b - a < this bound, and when the block value x = p^vr ru fits in a
    single limb, the binary-splitting leaf is evaluated by an iterative mpn

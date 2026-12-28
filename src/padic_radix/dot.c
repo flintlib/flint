@@ -14,7 +14,6 @@
 #include "padic_radix.h"
 #include "impl.h"
 int _padic_radix_addmul_sub(padic_radix_t res, const padic_radix_t x, const padic_radix_t y, int sub, gr_ctx_t ctx);
-#include "gr.h"
 #include "longlong.h"
 #include "mpn_extras.h"
 

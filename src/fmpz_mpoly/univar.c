@@ -11,7 +11,6 @@
 
 #include "fmpz.h"
 #include "fmpz_vec.h"
-#include "fmpz_poly.h"
 #include "mpoly.h"
 #include "fmpz_mpoly.h"
 

@@ -11,7 +11,6 @@
 
 #include "longlong.h"
 #include "mpn_extras.h"
-#include "gr.h"
 #include "nfloat.h"
 #include "arf/mpn_small.h"
 #include "impl.h"

@@ -10,7 +10,6 @@
 */
 
 #include "fmpz.h"
-#include "fmpz_poly.h"
 #include "mpn_extras.h"
 #include "ulong_extras.h"
 

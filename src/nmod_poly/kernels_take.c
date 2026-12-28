@@ -10,7 +10,6 @@
 */
 
 #include "nmod.h"
-#include "nmod_poly.h"
 #include "impl.h"
 
 /* see impl.h */

@@ -13,7 +13,6 @@
 
 #include "gmpcompat.h"
 #include "mpn_extras.h"
-#include "nmod.h"
 #include "fmpz.h"
 #include "fmpz/impl.h"
 

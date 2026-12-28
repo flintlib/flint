@@ -10,7 +10,6 @@
 */
 
 #include "double_extras.h"
-#include "fmpz_poly.h"
 #include "fmpq.h"
 #include "arb.h"
 #include "arb/impl.h"

@@ -14,7 +14,6 @@
 #include "fmpz.h"
 #include "arb/impl.h"
 #include "padic_radix.h"
-#include "gr.h"
 
 /*
     Port of padic_exp_balanced (src/padic/exp_balanced.c) to the padic_radix

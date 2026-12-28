@@ -476,7 +476,6 @@ _mpn_mod_vec_submul_scalar(nn_ptr res, nn_srcptr x, slong len, nn_srcptr y, gr_c
     return GR_SUCCESS;
 }
 
-#include "gr.h"
 
 /*
     Unreduced dot products for the three variants below: computes

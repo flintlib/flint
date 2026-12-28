@@ -10,7 +10,6 @@
 */
 
 #include "fmpz.h"
-#include "fmpz_poly.h"
 #include "fmpq_poly.h"
 
 void fmpq_poly_one(fmpq_poly_t poly)

@@ -11,7 +11,6 @@
 
 #include "decimal.h"
 #include "fmpq.h"
-#include "gr.h"
 
 /* Not performance-critical: optimize for size. */
 PUSH_OPTIONS

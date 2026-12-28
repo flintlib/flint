@@ -13,7 +13,6 @@
 
 #include "nmod.h"
 #include "nmod_vec.h"
-#include "n_poly.h"
 #include "nmod_mpoly.h"
 #include "gr_poly.h"
 

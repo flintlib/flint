@@ -12,7 +12,6 @@
 #include "decimal.h"
 #include "mag.h"
 #include "fmpz_extras.h"
-#include "gr.h"
 
 static void
 _set_rounding_exact(decimal_rounding_info * info, decmag_ptr err, gr_ctx_t ctx)
