@@ -27,7 +27,10 @@ these three functions.
   $D$ to be $C$, which is the usual way to update a matrix in place, but
   not $A$ or $B$.
 - With `flint_set_num_threads`, the large products and most kernels use
-  several threads.
+  several threads. Where vector code is available, a single one is used for
+  $mkn <$ `FLINT_NMOD_MAT_MUL_THREADS_MIN_PRODUCTS` ($2^{20}$ on most
+  processors, and an eighth of it for $N > 2^{52}$), and for $N > 2^{52}$
+  when a dimension is below 20.
 
 All methods compute the exact product modulo $N$, so the result never
 depends on the method chosen.
@@ -57,12 +60,15 @@ The [register tiles](algorithms/linear-algebra/modular-matrix-kernels#tiles)
 take the shapes where they were measured faster than the following cases,
 with bounds on $m$, $k$, $n$ that depend on the size of $N$ and on the
 instruction set. They leave to these cases mainly the tiniest shapes, the
-narrow $B$ with $k > 8n$, very large $B$ with few rows ($m \le 8$ for
+narrow $B$ with $k > 8n$ (for $n < 8$, and for some sizes of $N$ up to
+$n = 23$), very large $B$ with few rows ($m \le 8$ for
 $N < 2^{31}$ and, with AVX512-IFMA, for $N < 2^{52}$; otherwise
 $m \le 4$, or $m \le 3$ for $N > 2^{61}$ without AVX512-IFMA), and, except
-with AVX512-IFMA, the products where $mk$ is large (more than 512 to
-8192 according to $N$; on x86-64, no bound for $2^{32} < N < 2^{50}$ nor
-for $N > 2^{52}$). `nmod_mat_addmul` and `nmod_mat_submul` use them
+with AVX512-IFMA, the products with $m \ge 12$ where $mk$ is
+large (more than 512 to 8192 according to $N$; for $N < 2^{31}$ and a very
+large $B$, only from $m = 24$ or $m = 64$; on x86-64, no bound for
+$2^{32} < N < 2^{50}$ nor for $N > 2^{52}$). `nmod_mat_addmul` and
+`nmod_mat_submul` use them
 for smaller shapes too, since the other methods need a temporary
 matrix. There are no tiles for some even $N$ (with AVX512-IFMA, the
 multiples of $2^{52}$ above $2^{52}$; otherwise, the multiples of $2^{32}$

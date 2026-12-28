@@ -11,6 +11,7 @@
 
 #include "test_helpers.h"
 #include "ulong_extras.h"
+#include "nmod_vec.h"
 #include "nmod_mat.h"
 #include "nmod_mat/impl.h"
 
@@ -128,6 +129,34 @@ TEST_FUNCTION_START(nmod_mat_mul_tiles, state)
                         "m = %wd, k = %wd, n = %wd, modulus = %wu\n",
                         kind, op, m, k, n, mod);
             }
+
+        /* the route of nmod_mat_mul, and the rows path */
+        nmod_mat_mul_classical(S, A, B0);
+        nmod_mat_mul(D, A, B);
+        if (!nmod_mat_equal(D, S))
+            TEST_FUNCTION_FAIL("end of page: nmod_mat_mul\n"
+                "m = %wd, k = %wd, n = %wd, modulus = %wu\n", m, k, n, mod);
+
+        {
+            const slong r = FLINT_MIN(m, NMOD_MAT_MUL_ROWS_MAX);
+            ulong * d[NMOD_MAT_MUL_ROWS_MAX];
+            const ulong * a[NMOD_MAT_MUL_ROWS_MAX];
+            slong i;
+
+            nmod_mat_set(D, C0);
+            for (i = 0; i < r; i++)
+            {
+                d[i] = nmod_mat_entry_ptr(D, m - r + i, 0);
+                a[i] = nmod_mat_entry_ptr(A, m - r + i, 0);
+            }
+            if (_nmod_mat_mul_rows_simd(d, a, r, k, B))
+                for (i = 0; i < r; i++)
+                    if (!_nmod_vec_equal(d[i],
+                                nmod_mat_entry_ptr(S, m - r + i, 0), n))
+                        TEST_FUNCTION_FAIL("end of page: rows path\n"
+                            "m = %wd, k = %wd, n = %wd, modulus = %wu\n",
+                            r, k, n, mod);
+        }
 
         flint_aligned_free(mem[0]);
         flint_aligned_free(mem[1]);

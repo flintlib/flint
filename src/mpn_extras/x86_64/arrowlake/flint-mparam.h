@@ -173,10 +173,13 @@
                            k = 5 on (0: never)
     TILES_COPY_MIN_ENTRIES entries of B from which the tiles read copies
                            of its columns rather than B in place (0: never)
+    THREADS_MIN_PRODUCTS   number m k n of products from which several
+                           threads are used (an eighth of it above 2^52)
 */
 #define FLINT_NMOD_MAT_MUL_COLS3_MIN_K 0
 #define FLINT_NMOD_MAT_MUL_TILES_U32_MAX_BITS 0
 #define FLINT_NMOD_MAT_MUL_TILES_COPY_MIN_ENTRIES 65536
+#define FLINT_NMOD_MAT_MUL_THREADS_MIN_PRODUCTS 1048576
 
 /*
     nmod_vec_dot: the split-limbs SIMD dot product (AVX2 / AVX-512, moduli

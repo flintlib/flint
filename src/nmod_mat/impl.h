@@ -241,6 +241,8 @@
 
     Large B means k n >= FLINT_NMOD_MAT_MUL_ROWS_STREAM_ENTRIES; a _LARGE
     limit left at its default otherwise takes the value of the other one.
+    There is no limit for 8 to 23 columns and k > 8n where
+    _nmod_mat_mul_rows_long holds.
 
     Measured from 9 to 64 rows, k, n = 64 to 8192, 20 to 63 bits, on Zen 4
     and Ice Lake SP (IFMA), Cascade Lake (AVX-512), Meteor Lake (AVX2) and
@@ -357,7 +359,8 @@
     || !defined(FLINT_NMOD_MAT_MUL_FP50_U32_MAX_K) \
     || !defined(FLINT_NMOD_MAT_MUL_COLS3_MIN_K) \
     || !defined(FLINT_NMOD_MAT_MUL_TILES_U32_MAX_BITS) \
-    || !defined(FLINT_NMOD_MAT_MUL_TILES_COPY_MIN_ENTRIES)
+    || !defined(FLINT_NMOD_MAT_MUL_TILES_COPY_MIN_ENTRIES) \
+    || !defined(FLINT_NMOD_MAT_MUL_THREADS_MIN_PRODUCTS)
 # error "flint-mparam.h must define all FLINT_NMOD_MAT_MUL_* parameters (see src/mpn_extras/generic/flint-mparam.h)"
 #endif
 
@@ -607,6 +610,47 @@ int _nmod_mat_mul_tiles(ulong * D, slong dstride, const ulong * C,
 int _nmod_mat_mul_tiles_route(slong m, slong k, slong n, ulong modn, int acc);
 
 /*
+    The number of threads for the choice of a route for the product of an
+    m x k by a k x n matrix: 1 (the routes for one thread, in particular the
+    tiles) rather than flint_get_num_threads() when the threaded routes do not
+    pay, that is
+
+    - for m k n < FLINT_NMOD_MAT_MUL_THREADS_MIN_PRODUCTS (flint-mparam.h),
+      and an eighth of it above 2^52, where a product costs more. With 2 to
+      8 threads, products of dimension 20 to 60 took 1.3 to 1.9 times as
+      long as with one on average at 20 to 50 bits, depending on the
+      processor. On timings of 59 shapes (dimensions from 6 to 3000) at 20 to
+      63 bits, the time over the best of one thread and several was 1.2 to
+      1.8 on average (up to 17) with the threaded routes only, and is 1.01 to
+      1.06 (up to 2.8) with the limit 2^20 and the condition below, on Zen 4,
+      Meteor Lake, Cascade Lake and Apple M4; on an Ice Lake SP with two
+      sockets, 2.3 becomes 1.05 with 2^23;
+    - above 2^52 (no SIMD kernel) with a dimension below
+      NMOD_MAT_MUL_TRANSPOSE_CUTOFF, where nmod_mat_mul_classical_threaded
+      uses a single thread: up to 7.6 times as long as the tiles.
+*/
+static inline slong
+_nmod_mat_mul_num_threads(slong m, slong k, slong n, ulong modn)
+{
+    slong num_threads = flint_get_num_threads();
+
+#if NMOD_MAT_HAVE_TILES
+    const int large = modn > (UWORD(1) << 52);
+
+    if (num_threads > 1
+            && ((large ? 8.0 : 1.0) * (double) m * (double) k * (double) n
+                    < (double) FLINT_NMOD_MAT_MUL_THREADS_MIN_PRODUCTS
+                || (large && FLINT_MIN(FLINT_MIN(m, k), n)
+                                 < NMOD_MAT_MUL_TRANSPOSE_CUTOFF)))
+        num_threads = 1;
+#else
+    (void) m; (void) k; (void) n; (void) modn;
+#endif
+
+    return num_threads;
+}
+
+/*
     Whether nmod_mat_addmul and nmod_mat_submul (single-threaded, below
     the Strassen cutoff) should compute A * B with nmod_mat_mul and add
     it, rather than with the fused classical _nmod_mat_mul_classical_op:
@@ -648,8 +692,8 @@ _nmod_mat_addmul_want_mul(slong m, slong k, slong n, nmod_t mod)
     D = C + A B (add = 1) or C - A B (add = 0) for a column A and a row B:
     each row of D is a scalar multiple of B added to the row of C, with no
     temporary matrix and no accumulation (see the outer products in
-    nmod_mat_mul). Returns 0, with nothing done, for the other shapes, with
-    several threads, or if D is A or B.
+    nmod_mat_mul). Returns 0, with nothing done, for the other shapes, where
+    several threads are used, or if D is A or B.
 */
 static inline int
 _nmod_mat_addmul_outer(nmod_mat_t D, const nmod_mat_t C, const nmod_mat_t A,
@@ -658,7 +702,7 @@ _nmod_mat_addmul_outer(nmod_mat_t D, const nmod_mat_t C, const nmod_mat_t A,
     slong i;
 
     if (A->c != 1 || B->c < 2 || D == A || D == B
-            || flint_get_num_threads() != 1)
+            || _nmod_mat_mul_num_threads(A->r, 1, B->c, D->mod.n) != 1)
         return 0;
 
     for (i = 0; i < A->r; i++)
@@ -679,7 +723,8 @@ _nmod_mat_addmul_outer(nmod_mat_t D, const nmod_mat_t C, const nmod_mat_t A,
 /*
     D = C + A B (add = 1) or C - A B (add = 0) by tiles, with no temporary
     matrix, for the shapes where nmod_mat_mul uses them. Returns 0, with
-    nothing done, for the other ones, with several threads, or if D is A or B.
+    nothing done, for the other ones, where several threads are used, or if D
+    is A or B.
 */
 static inline int
 _nmod_mat_addmul_tiles(nmod_mat_t D, const nmod_mat_t C, const nmod_mat_t A,
@@ -689,7 +734,8 @@ _nmod_mat_addmul_tiles(nmod_mat_t D, const nmod_mat_t C, const nmod_mat_t A,
     int route;
 
     /* up to 255: nmod_mat_mul_u8 */
-    if (C->mod.n <= 255 || D == A || D == B || flint_get_num_threads() != 1
+    if (C->mod.n <= 255 || D == A || D == B
+            || _nmod_mat_mul_num_threads(m, k, n, C->mod.n) != 1
             || FLINT_MIN(FLINT_MIN(m, k), n) >= NMOD_MAT_MUL_TILES_STRASSEN_CUTOFF)
         return 0;
 

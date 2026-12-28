@@ -281,6 +281,35 @@ _nmod_mat_mul_neon_route(slong m, slong k, slong n, ulong modn)
 #endif
 
 /*
+    Few columns and a long k (8 to 23 columns, k > 8n) for which the rows path
+    is used with one thread for any number of rows of A, by blocks beyond
+    NMOD_MAT_MUL_ROWS_MAX, unless the tiles take the shape. There the kernels
+    pad B to a whole tile, and the few-columns path and the classical code
+    make one dot product per entry. Time over that of the routes used
+    before, on average for m = 2 to 256, k = 128 to 1024: with IFMA, 0.78 to
+    0.91 up to 2^52 (Zen 4, Ice Lake SP); on x86 without IFMA, 0.80 to 0.93
+    at 51-52 bits, and 0.73 to 0.80 up to 2^26, where the tiles take k <= 32n
+    and the partial vectors of columns (Meteor Lake, Cascade Lake, AVX2 code
+    on Zen 4 and Ice Lake SP). The rows path lost at 31 bits without IFMA,
+    and does not gain above 2^52.
+*/
+static int
+_nmod_mat_mul_rows_long(slong k, slong n, ulong modn)
+{
+#if FLINT_BITS == 64
+    if (n < 8 || n >= 24 || k <= 8 * n)
+        return 0;
+    if (NMOD_MAT_HAVE_MUL_U52)
+        return modn <= (UWORD(1) << 52);
+    if (NMOD_MAT_HAVE_VECMAT_U32)
+        return modn < (UWORD(1) << 26)
+            || (modn >= (UWORD(1) << 50) && modn <= (UWORD(1) << 52));
+#endif
+    (void) k; (void) n; (void) modn;
+    return 0;
+}
+
+/*
     Whether nmod_mat_mul tries the rows path for m = 2..NMOD_MAT_MUL_ROWS_MAX
     rows, k >= 2 and n columns, when the modulus modn has one (on top of the
     conditions in nmod_mat_mul). Measured on Zen 4 and Ice Lake SP
@@ -313,6 +342,9 @@ _nmod_mat_mul_rows_wanted(slong m, slong k, slong n, ulong modn,
     int x86_no_ifma = NMOD_MAT_HAVE_VECMAT_U64 && !NMOD_MAT_HAVE_MUL_U52;
 
     (void) kernel_shape;
+
+    if (num_threads == 1 && _nmod_mat_mul_rows_long(k, n, modn))
+        return 1;
 
 #if NMOD_MAT_MUL_NEON_SECTION
     /* NEON: the routes of _nmod_mat_mul_neon_route (the band asks for
@@ -480,7 +512,8 @@ _nmod_mat_mul_rows_band_max(slong k, slong n, ulong modn)
     if (!_nmod_mat_mul_rows_wanted(NMOD_MAT_MUL_ROWS_MAX, k, n, modn, 1))
         return 0;
 
-    if (_nmod_mat_mul_rows_thin(k, n, modn))
+    if (_nmod_mat_mul_rows_thin(k, n, modn)
+            || _nmod_mat_mul_rows_long(k, n, modn))
         return WORD_MAX;
 
 #if FLINT_BITS == 64
@@ -591,7 +624,7 @@ nmod_mat_mul(nmod_mat_t C, const nmod_mat_t A, const nmod_mat_t B)
     slong k = A->c;
     slong n = B->c;
     slong min_dim = FLINT_MIN(FLINT_MIN(m, k), n);
-    slong cutoff;
+    slong cutoff, flint_num_threads;
 
     FLINT_ASSERT(C->r == A->r);
     FLINT_ASSERT(C->c == B->c);
@@ -632,6 +665,8 @@ nmod_mat_mul(nmod_mat_t C, const nmod_mat_t A, const nmod_mat_t B)
         return;
     }
 
+    flint_num_threads = _nmod_mat_mul_num_threads(m, k, n, C->mod.n);
+
     /*
         Outer product: each row of C is a scalar times the row B. The other
         routes below reduce sums of a single product: up to 13 times
@@ -640,16 +675,18 @@ nmod_mat_mul(nmod_mat_t C, const nmod_mat_t A, const nmod_mat_t B)
         _nmod_mat_mul_outer_fp50. C cannot be A or B here.
         TODO handle multithreading
     */
-    if (k == 1 && m >= 2 && n >= 2 && flint_get_num_threads() == 1)
+    if (k == 1 && m >= 2 && n >= 2 && flint_num_threads == 1)
     {
         if (_nmod_mat_mul_outer_fp50(m, n, C->mod.n)
                 && nmod_mat_mul_fp50(C, A, B))
             return;
 
 #if NMOD_MAT_HAVE_MUL_U52
-        /* few columns: the tiles took 0.4-1.0 of the time from 32 rows for
-           n < 2^52 (Sapphire Rapids), and lost at 60 bits */
+        /* few columns: the tiles took 0.67-0.86 of the time on average at 31
+           and 50 bits (Zen 4 and Ice Lake SP, 8 to 1024 rows), but 1.15 to
+           1.3 times as long at 20 bits on Zen 4, and lost at 60 bits */
         if (m >= 32 && n <= (C->mod.n % 2 ? 16 : 8)
+                && C->mod.n >= (UWORD(1) << 26)
                 && C->mod.n < (UWORD(1) << 52)
                 && _nmod_mat_mul_tiles(C->entries, C->stride, NULL, 0,
                                        A->entries, A->stride, m, k, B, 0,
@@ -674,8 +711,6 @@ nmod_mat_mul(nmod_mat_t C, const nmod_mat_t A, const nmod_mat_t B)
         nmod_mat_mul_u8(C, A, B);
         return;
     }
-
-    slong flint_num_threads = flint_get_num_threads();
 
     /*
         B is a single column: use nmod_mat_mul_nmod_vec, also for a few rows

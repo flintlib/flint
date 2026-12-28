@@ -998,7 +998,11 @@ _nmod_mat_mul_tiles_kind(slong k, ulong n)
     times). The tiles lose
 
     - to the dot products of the few-columns path and of the classical code,
-      for few columns and large k (mt_too_long);
+      and to the rows path by blocks, for few columns and large k
+      (mt_too_long). From 8 columns this depends on the modulus: without
+      IFMA they took 0.51 to 0.84 of the time of these routes on average at
+      20, 26, 40 and 50 bits (k = 128 to 1024), but there was no gain at 31
+      bits (0.94 to 1.04, up to 1.46);
     - to the rows path, with few rows (mt_few_rows), when B is out of the
       caches;
     - to the packed kernels when m k is large, where the sums of the tiles
@@ -1009,9 +1013,24 @@ _nmod_mat_mul_tiles_kind(slong k, ulong n)
       same speed for 1 to 8 columns, and the entry otherwise.
 */
 static int
-mt_too_long(slong k, slong n)
+mt_too_long(slong m, slong k, slong n, int bits)
 {
-    return n < 24 && k > 8 * n;
+    if (n >= 24 || k <= 8 * n)
+        return 0;
+
+#if !NMOD_MAT_HAVE_MUL_U52
+    if (m > 1 && n >= 8)
+    {
+        /* on x86, the rows path takes over for whole vectors of columns */
+        if (bits <= 26)
+            return NMOD_MAT_HAVE_VECMAT_NEON ? k > 64 * n
+                       : (k > 32 * n && n % VMU_VL == 0);
+        if (bits > 32 && bits <= 50)
+            return 0;
+    }
+#endif
+
+    return 1;
 }
 
 /*
@@ -1067,6 +1086,15 @@ mt_too_large(slong m, slong k, slong n, int bits)
     /* only where one-word sums are the faster ones: then the u32 kernel,
        which computes the same ones, is fast as well */
     if (FLINT_NMOD_MAT_MUL_TILES_U32_MAX_BITS == 0 || bits <= 26 || bits > 31)
+        return 0;
+#else
+    /* for a B out of the caches, the packed kernels need more rows. For the
+       products below, the tiles took 0.77 to 0.89 of their time on average
+       up to 26 bits, and 0.83 to 0.96 at 31 bits, depending on the processor
+       (14 to 50 rows, m k > mk) */
+    if (k * n >= (WORD(1) << 17)
+            && m < (bits <= 26 ? 64
+                    : bits <= 31 && !NMOD_MAT_HAVE_VECMAT_NEON ? 24 : 12))
         return 0;
 #endif
 
@@ -1175,7 +1203,8 @@ _nmod_mat_mul_tiles_route(slong m, slong k, slong n, ulong modn, int acc)
     const slong copy_min = FLINT_NMOD_MAT_MUL_TILES_COPY_MIN_ENTRIES;
     const int bits = FLINT_BIT_COUNT(modn);
 
-    if (k < 2 || n < 2 || mt_too_long(k, n) || mt_too_large(m, k, n, bits)
+    if (k < 2 || n < 2 || mt_too_long(m, k, n, bits)
+            || mt_too_large(m, k, n, bits)
             || mt_too_small(m, k, n, bits, acc))
         return 0;
 
