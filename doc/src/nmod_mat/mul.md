@@ -59,15 +59,16 @@ with bounds on $m$, $k$, $n$ that depend on the size of $N$ and on the
 instruction set. They leave to these cases mainly the tiniest shapes, the
 narrow $B$ with $k > 8n$, very large $B$ with few rows ($m \le 8$ for
 $N < 2^{31}$ and, with AVX512-IFMA, for $N < 2^{52}$; otherwise
-$m \le 4$), and, except
+$m \le 4$, or $m \le 3$ for $N > 2^{61}$ without AVX512-IFMA), and, except
 with AVX512-IFMA, the products where $mk$ is large (more than 512 to
 8192 according to $N$; on x86-64, no bound for $2^{32} < N < 2^{50}$ nor
 for $N > 2^{52}$). `nmod_mat_addmul` and `nmod_mat_submul` use them
 for smaller shapes too, since the other methods need a temporary
-matrix. There are no tiles for $N \ge 2^{61}$ without
-AVX512-IFMA, nor for the multiples of $2^{52}$ above it (of $2^{32}$ above
-$2^{50}$ without AVX512-IFMA). With an external BLAS, they are not used
-from the dimensions where `nmod_mat_mul_blas` is preferred.
+matrix. There are no tiles for some even $N$ (with AVX512-IFMA, the
+multiples of $2^{52}$ above $2^{52}$; otherwise, the multiples of $2^{32}$
+above $2^{50}$), nor, on AArch64, for $N$ of 62 bits.
+With an external BLAS, they are not used from the dimensions where
+`nmod_mat_mul_blas` is preferred.
 
 The SIMD kernel depends on the bit size $b$ of $N$:
 

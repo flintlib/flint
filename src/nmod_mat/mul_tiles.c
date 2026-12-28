@@ -40,6 +40,9 @@
     - D2, 2^32 < n < 2^61: digits of at most 31 bits, 4 products and
       additions in three accumulators, R = 2^(2s) or 2^(3s) for digits of s
       bits (8; 15 to 25).
+    - D3, without AVX512-IFMA, 2^32 < n < 2^64: a in three digits of 21, 21
+      and 22 bits, b in two halves of 32 bits, 6 products and additions in
+      six accumulators, R = 2^74 (12, or 6 on NEON; 36).
     - I64, with AVX512-IFMA, n < 2^64: digits of 52 and 12 bits, 7
       multiply-adds in three accumulators, R = 2^104 (7; 15).
 
@@ -53,7 +56,8 @@
     congruent to t modulo n' and to T modulo 2^e, up to one subtraction of n.
     This only uses the low bits of T, for about 6 more operations per vector
     of the output, and none per product. For these to be computed with a
-    single product, D2 refuses the multiples of 2^32, and I64 those of 2^52.
+    single product, D2 and D3 refuse the multiples of 2^32, and I64 those of
+    2^52.
 
     This is single-threaded.
 */
@@ -75,15 +79,29 @@
 
 /* rows of a tile */
 #define MT_R 4
-/* the prepared entries of A are two words, for these kinds */
-#define MT_TWO_WORDS(kind) \
-    ((kind) == NMOD_MAT_TILES_D2 || (kind) == NMOD_MAT_TILES_I64)
+/* words of a prepared entry of A: its digits (two of those of D3 share a
+   word on NEON) */
+#if VMU_VL == 2
+# define MT_D3_WORDS 2
+#else
+# define MT_D3_WORDS 3
+#endif
+#define MT_WORDS(kind) \
+    ((kind) == NMOD_MAT_TILES_D3 ? MT_D3_WORDS \
+     : (kind) == NMOD_MAT_TILES_D2 || (kind) == NMOD_MAT_TILES_I64 ? 2 : 1)
+/* rows of a tile for each kind: two rows of D3 take 12 of the 16 registers
+   of AVX2 */
+#define MT_ROWS_MAX(kind) \
+    ((kind) == NMOD_MAT_TILES_D3 && VMU_VL == 4 ? 2 : MT_R)
 /* most csub steps in a reduction */
 #define MT_NC 5
 /* rows of B per call of the tiles (more go by chunks) */
 #define MT_K 256
 /* A is prepared by blocks of about this many words, at least MT_R rows */
 #define MT_BUF 512
+/* the largest space for the prepared entries of A */
+#define MT_AT_LEN ((VMU_VL == 8 && !NMOD_MAT_HAVE_MUL_U52 ? 3 : 2) \
+                   * MT_R * MT_K)
 /* words of a block of columns of B, and its least number of columns: when
    read in place, and when copied */
 #define MT_BLOCK 3072
@@ -123,8 +141,8 @@ mt_ctx_struct;
     A tile: the rows t < r of the outputs d (and of c, to be added, unless
     NULL), nv vectors of columns from column j, the last one with wl
     columns. The prepared entry of A of row t and index l is the word(s)
-    at[w (t k + l)], w = 1 or 2; aux is only used by FP. r and nv are
-    constants at each call site.
+    from at[w (t k + l)], w = 1, 2 or 3; aux is only used by FP. r and nv
+    are constants at each call site.
 */
 #define MT_TILE_ARGS ulong * const * d, const ulong * const * c, \
     const ulong * at, const double * aux, const ulong * b, slong stride, \
@@ -392,6 +410,194 @@ mt_d2_tile(MT_TILE_ARGS)
     MT_FOR(t, v)
         MT_STORE(L[t][v]);
 }
+
+/* three digits by two halves *************************************************/
+
+#if !NMOD_MAT_HAVE_MUL_U52
+
+/* x + y - n if this is nonnegative, else x + y, for x, y < n < 2^64 */
+FLINT_FORCE_INLINE vmu_t
+mt_addmod(vmu_t x, vmu_t y, vmu_t n)
+{
+    const vmu_t z = vmu_sub(n, y), w = vmu_sub(x, z);
+#if VMU_VL == 8
+    return _mm512_mask_add_epi64(w, _mm512_cmplt_epu64_mask(x, z), w, n);
+#elif VMU_VL == 4
+    const vmu_t s = vmu_set1(UWORD(1) << 63);
+    return vmu_add(w, vmu_and(n, _mm256_cmpgt_epi64(_mm256_xor_si256(z, s),
+                                                    _mm256_xor_si256(x, s))));
+#else
+    return vmu_add(w, vmu_and(n, vcltq_u64(x, z)));
+#endif
+}
+
+/* x - y if this is nonnegative, else x - y + n, for x < 2^63 and x, y < n
+   < 2^64 */
+FLINT_FORCE_INLINE vmu_t
+mt_submod(vmu_t x, vmu_t y, vmu_t n)
+{
+    const vmu_t w = vmu_sub(x, y);
+#if VMU_VL == 8
+    return _mm512_mask_add_epi64(w, _mm512_cmplt_epu64_mask(x, y), w, n);
+#elif VMU_VL == 4
+    /* x < 2^63: the borrow is the high bit of y | w */
+    return MT_TO_VMU(_mm256_blendv_pd(MT_TO_FPV(w), MT_TO_FPV(vmu_add(w, n)),
+                                      MT_TO_FPV(vmu_or(y, w))));
+#else
+    return vmu_add(w, vmu_and(n, vcltq_u64(x, y)));
+#endif
+}
+
+/*
+    s0[i] += x a_i, s1[i] += xh a_i for the digits a_0, a_1, a_2 at p (on
+    NEON, in the 32-bit lanes of a), x and xh being the halves of b.
+*/
+#if VMU_VL == 2
+# define MT_D3_MLA(s0, s1, x, xh, a) \
+do { \
+    s0[0] = vmlal_laneq_u32(s0[0], x, a, 0); \
+    s0[1] = vmlal_laneq_u32(s0[1], x, a, 1); \
+    s0[2] = vmlal_laneq_u32(s0[2], x, a, 2); \
+    s1[0] = vmlal_laneq_u32(s1[0], xh, a, 0); \
+    s1[1] = vmlal_laneq_u32(s1[1], xh, a, 1); \
+    s1[2] = vmlal_laneq_u32(s1[2], xh, a, 2); \
+} while (0)
+# define MT_D3_A(p) vreinterpretq_u32_u64(vmu_loadu(p))
+typedef uint32x4_t mt_d3_a;
+#else
+# if defined(__GNUC__)
+/* the digit is broadcast in the same asm block as its two products: GCC
+   otherwise loads the digits of all the rows first, and spills accumulators */
+#  if VMU_VL == 8
+#   define MT_D3_REG "v"
+#  else
+#   define MT_D3_REG "x"
+#  endif
+FLINT_FORCE_INLINE void
+mt_d3_mla2(vmu_t * s0, vmu_t * s1, vmu_t x, vmu_t xh, const ulong * p)
+{
+    vmu_t a, u;
+    __asm__ ("vpbroadcastq %[p], %[a]\n\t"
+             "vpmuludq %[a], %[x], %[u]\n\t"
+             "vpaddq %[u], %[s0], %[s0]\n\t"
+             "vpmuludq %[a], %[xh], %[u]\n\t"
+             "vpaddq %[u], %[s1], %[s1]"
+             : [s0] "+" MT_D3_REG (*s0), [s1] "+" MT_D3_REG (*s1),
+               [a] "=&" MT_D3_REG (a), [u] "=&" MT_D3_REG (u)
+             : [p] "m" (*p), [x] MT_D3_REG (x), [xh] MT_D3_REG (xh));
+}
+# else
+FLINT_FORCE_INLINE void
+mt_d3_mla2(vmu_t * s0, vmu_t * s1, vmu_t x, vmu_t xh, const ulong * p)
+{
+    const vmu_t a = vmu_set1(*p);
+    *s0 = vmu_mla(*s0, x, a);
+    *s1 = vmu_mla(*s1, xh, a);
+}
+# endif
+# define MT_D3_MLA(s0, s1, x, xh, a) \
+do { \
+    mt_d3_mla2(&s0[0], &s1[0], x, xh, a); \
+    mt_d3_mla2(&s0[1], &s1[1], x, xh, a + 1); \
+    mt_d3_mla2(&s0[2], &s1[2], x, xh, a + 2); \
+} while (0)
+# define MT_D3_A(p) (p)
+typedef const ulong * mt_d3_a;
+#endif
+
+/* one row of B; the mask of the last vector is only used (and kept in a
+   register) if it is partial */
+#define MT_D3_ROW(LOAD) \
+{ \
+    vmu_op x[4], xh[4]; \
+    MT_UNROLL for (v = 0; v < nv; v++) \
+    { \
+        const vmu_t y = LOAD; \
+        x[v] = vmu_narrow(y); \
+        xh[v] = vmu_narrow_hi(y); \
+    } \
+    MT_UNROLL for (t = 0; t < r; t++) \
+    { \
+        const mt_d3_a a = MT_D3_A(at + MT_D3_WORDS * (t * k + l)); \
+        MT_UNROLL for (v = 0; v < nv; v++) \
+            MT_D3_MLA(L[t][v], H[t][v], x[v], xh[v], a); \
+    } \
+}
+
+/*
+    With a = a0 + 2^21 a1 + 2^42 a2 and b = b0 + 2^32 b1, L[i] and H[i]
+    accumulate a_i b0 and a_i b1, below 2^62 for k <= 256: the sum T is
+
+        (L[0] + 2^32 H[0]) + 2^21 (L[1] + 2^32 H[1]) + 2^42 (L[2] + 2^32 H[2]).
+
+    Twice, a multiple of n that clears the low 21 bits is added, and the
+    quotient by 2^21 of the first pair goes to the next one. In the last
+    step, L[2] and m n0 have the same low 32 bits for m = L[2] / n mod 2^32
+    and n = n0 + 2^32 n1, so that the last pair minus m n, divided by 2^32,
+    is x - y with
+
+        x = H[2] + floor(L[2] / 2^32),    y = m n1 + floor(m n0 / 2^32).
+
+    Here y < n, and x < k n^2 / 2^74 + n / 2^31 < n, x < 2^63.
+*/
+FLINT_FORCE_INLINE void
+mt_d3_tile(MT_TILE_ARGS)
+{
+    vmu_t L[MT_R][4][3], H[MT_R][4][3];
+    slong l;
+    int t, v, i;
+    (void) aux;
+
+    MT_FOR(t, v)
+        MT_UNROLL for (i = 0; i < 3; i++)
+            L[t][v][i] = H[t][v][i] = vmu_zero();
+
+    if (wl == VMU_VL)
+        for (l = 0; l < k; l++)
+            MT_D3_ROW(vmu_loadu(b + l * stride + j + VMU_VL * v))
+    else
+        for (l = 0; l < k; l++)
+            MT_D3_ROW(mt_load(b + l * stride + j, v, nv, wl))
+
+    MT_FOR(t, v)
+    {
+        vmu_t lo = L[t][v][0], hi = H[t][v][0], x, y;
+        vmu_op m;
+
+        /* the low 32 bits of the sum */
+        const vmu_t W = vmu_add(lo, vmu_slli(L[t][v][1], 21));
+
+        /* ninv = 1 / n, on = -1 / n mod 2^32 */
+        MT_UNROLL for (i = 1; i < 3; i++)
+        {
+            m = vmu_narrow(vmu_and(vmu_op_widen(
+                                vmu_mullo(vmu_narrow(lo), K->on)), K->mask));
+            lo = vmu_mla(lo, m, K->on0);
+            hi = vmu_mla(hi, m, K->on1);
+            lo = vmu_add(vmu_add(L[t][v][i], vmu_srli(lo, 21)),
+                         vmu_slli(vmu_and(hi, K->mask), 11));
+            hi = vmu_add(H[t][v][i], vmu_srli(hi, 21));
+        }
+
+        m = vmu_mullo(vmu_narrow(lo), K->ninv);
+        x = vmu_add(hi, vmu_srli(lo, 32));
+        y = vmu_mla(vmu_srli(vmu_mul(m, K->on0), 32), m, K->on1);
+        x = mt_submod(x, y, K->n);
+
+        if (K->e)
+        {
+            m = vmu_mullo(vmu_narrow(vmu_sub(W, x)), K->ninv);
+            m = vmu_narrow(vmu_and(vmu_op_widen(m), K->em));
+            y = vmu_add(vmu_mul(m, K->on0), vmu_slli(vmu_mul(m, K->on1), 32));
+            x = mt_addmod(x, y, K->n);
+        }
+        if (c != NULL)
+            x = mt_addmod(x, mt_load_c(c[t] + j, v, nv, wl), K->n);
+        mt_store(d[t] + j, NULL, x, v, nv, wl, K->n);
+    }
+}
+
+#endif
 
 /* double precision ***********************************************************/
 
@@ -670,6 +876,18 @@ MT_KIND(mt_u32_rows, mt_u32_tile, 8, 8, 6, 5)
 MT_KIND(mt_fp_rows, mt_fp_tile, 4, 4, 3, 2)
 MT_KIND(mt_d2_rows, mt_d2_tile, 4, 4, 2, 2)
 #endif
+#if !NMOD_MAT_HAVE_MUL_U52
+# if VMU_VL == 8
+MT_KIND(mt_d3_rows, mt_d3_tile, 4, 2, 1, 1)
+# elif VMU_VL == 4
+MT_ROWS(mt_d3_rows, mt_d3_tile, 1, 2)
+MT_ROWS(mt_d3_rows, mt_d3_tile, 2, 1)
+static const mt_rows_f mt_d3_rows[MT_ROWS_MAX(NMOD_MAT_TILES_D3)]
+    = {mt_d3_rows1, mt_d3_rows2};
+# else
+MT_KIND(mt_d3_rows, mt_d3_tile, 4, 2, 1, 1)
+# endif
+#endif
 #if NMOD_MAT_HAVE_MUL_U52
 MT_KIND(mt_lo26_rows, mt_lo26_tile, 8, 8, 6, 6)
 MT_KIND(mt_u52_rows, mt_u52_tile, 8, 6, 4, 3)
@@ -712,6 +930,10 @@ mt_kind_suits(int kind, ulong n)
         case NMOD_MAT_TILES_D2:
             return n > (UWORD(1) << 32) && n < (UWORD(1) << 61)
                 && (n & UWORD(0xFFFFFFFF)) != 0;
+#if !NMOD_MAT_HAVE_MUL_U52
+        case NMOD_MAT_TILES_D3:
+            return n > (UWORD(1) << 32) && (n & UWORD(0xFFFFFFFF)) != 0;
+#endif
 #if NMOD_MAT_HAVE_MUL_U52
         case NMOD_MAT_TILES_LO26:
             return n < (UWORD(1) << 26);
@@ -742,13 +964,14 @@ _nmod_mat_mul_tiles_kind(slong k, ulong n)
     else
         kind = NMOD_MAT_TILES_I64;
 #else
-    (void) k;
     if (n < (UWORD(1) << 31))
         kind = NMOD_MAT_TILES_U32;
     else if (n < (UWORD(1) << 50))
         kind = NMOD_MAT_TILES_FP;
-    else
+    else if (n < (k < 32 ? UWORD(1) << 61 : UWORD(1) << 60))
         kind = NMOD_MAT_TILES_D2;
+    else
+        kind = NMOD_MAT_TILES_D3;
 #endif
 
     return mt_kind_suits(kind, n) ? kind : 0;
@@ -765,7 +988,14 @@ _nmod_mat_mul_tiles_kind(slong k, ulong n)
     256, k = 2 to 512, n = 2 to 4096, squares up to 1024, odd moduli of 20 to
     64 bits. The bounds were then checked for odd and even moduli against
     nmod_mat_mul without tiles, on the same machines. The route is within 3%
-    of the best one on average on each machine. The tiles lose
+    of the best one on average on each machine. For D3 (62 to 64 bits), the
+    conditions keep the shapes where it took, on average, 0.57 to 0.75 of the
+    time of the classical code and of the rows path on x86 without IFMA, and
+    0.73 on Apple M4 (63 and 64 bits; no gain at 62), with about 1% of the
+    timings above 1.1 at most. At 61 bits, D3 takes 0.96 (AVX2) and 0.84
+    (AVX-512) of the time of D2 on average on Cascade Lake for k = 32 to 127;
+    a first version was slower than D2 for k <= 8 on all machines (1.07 to 2
+    times). The tiles lose
 
     - to the dot products of the few-columns path and of the classical code,
       for few columns and large k (mt_too_long);
@@ -797,6 +1027,7 @@ mt_too_long(slong k, slong n)
                                               0.8 to 1.2 for 11 rows
         up to 52 bits, IFMA, e >= 2^20:       1.1 to 1.4 for 8 rows
         33 to 61 bits, e >= 2^17:             0.85 to 0.93 for 5 rows
+        62 to 64 bits (D3), e >= 2^17:        0.8 to 0.96 for 4 rows
 */
 static int
 mt_few_rows(slong e, int bits)
@@ -804,6 +1035,8 @@ mt_few_rows(slong e, int bits)
 #if NMOD_MAT_HAVE_MUL_U52
     return bits <= 52 ? NMOD_MAT_MUL_ROWS_MAX : 4;
 #else
+    if (bits > 61)
+        return 3;
     if (bits > 31)
         return 4;
     return e >= (WORD(1) << 18) ? NMOD_MAT_MUL_ROWS_MAX : 5;
@@ -815,11 +1048,15 @@ mt_too_large(slong m, slong k, slong n, int bits)
 {
     slong mk;
 
-#if !NMOD_MAT_HAVE_VECMAT_NEON
+#if NMOD_MAT_HAVE_VECMAT_NEON
+    if (bits > 61)
+        return 0;
+#else
     /* for k <= 32, the tiles took 0.3 to 0.6 of the time of the rows path on
        average, whatever the size of B */
     if (m <= mt_few_rows(k * n, bits) && k > 32
-            && k * n >= (WORD(1) << (NMOD_MAT_HAVE_MUL_U52 ? 20 : 17)))
+            && k * n >= (WORD(1) << (NMOD_MAT_HAVE_MUL_U52 ? 20
+                                     : bits <= 61 ? 17 : 16)))
         return 1;
 #endif
 
@@ -854,6 +1091,19 @@ mt_too_large(slong m, slong k, slong n, int bits)
 static int
 mt_too_small(slong m, slong k, slong n, int bits, int acc)
 {
+#if !NMOD_MAT_HAVE_MUL_U52
+    /* D3 only, against the classical code and the rows path; one row was not
+       measured. On x86, the limits on k keep out losses of 5 to 20% with
+       AVX2 code */
+    if (bits > 61)
+    {
+        if (NMOD_MAT_HAVE_VECMAT_NEON)
+            return m == 1 || n < (acc ? 16 : 12) || bits == 62;
+        return m == 1 || n < 8 || (m == 2 && n < 12)
+                || (n < 64 && k > (n < 24 ? 2 * n - 8 : 4 * n));
+    }
+#endif
+
     if (acc)
     {
         if (n < ((bits > 50 || NMOD_MAT_HAVE_VECMAT_NEON) ? 4 : 3)
@@ -928,11 +1178,6 @@ _nmod_mat_mul_tiles_route(slong m, slong k, slong n, ulong modn, int acc)
     if (k < 2 || n < 2 || mt_too_long(k, n) || mt_too_large(m, k, n, bits)
             || mt_too_small(m, k, n, bits, acc))
         return 0;
-
-#if !NMOD_MAT_HAVE_MUL_U52
-    if (bits > 61)
-        return 0;
-#endif
 
     /* copies of B: the more rows, the better they share their cost (for
        k = 16 to 32, they took longer than B in place up to 20 rows) */
@@ -1044,6 +1289,20 @@ mt_ctx_init0(mt_ctx_struct * K, slong k, int kind, nmod_t mod)
         return R;
     }
 
+#if !NMOD_MAT_HAVE_MUL_U52
+    if (kind == NMOD_MAT_TILES_D3)
+    {
+        K->mask = vmu_set1((UWORD(1) << 21) - 1);
+        K->ninv = vmu_op_set1((uint32_t) ninv);
+        K->on = vmu_op_set1((uint32_t) (-ninv));
+        K->on0 = K->onp;
+        K->on1 = K->onp1;
+
+        NMOD_RED(R, UWORD(1) << 37, mod);
+        return nmod_mul(R, R, mod);
+    }
+#endif
+
 #if NMOD_MAT_HAVE_MUL_U52
     if (kind == NMOD_MAT_TILES_U52)
     {
@@ -1124,8 +1383,8 @@ mt_prepare(ulong * at, double * aux, const ulong * A, slong stride, slong m,
         return;
     }
 
-    /* two words per entry: first in the second half of the space */
-    ulong * t = MT_TWO_WORDS(K->kind) ? at + N : at;
+    /* several words per entry: first in the last N words of the space */
+    ulong * t = at + (MT_WORDS(K->kind) - 1) * N;
 
     if (stride != k && m > 1)
     {
@@ -1136,7 +1395,24 @@ mt_prepare(ulong * at, double * aux, const ulong * A, slong stride, slong m,
     }
     _nmod_vec_scalar_mul_nmod(t, A, N, R, mod);
 
-    if (t != at)
+    if (K->kind == NMOD_MAT_TILES_D3)
+    {
+        const ulong mask = (UWORD(1) << 21) - 1;
+
+        for (i = 0; i < N; i++)
+        {
+            const ulong x = t[i];
+#if VMU_VL == 2
+            at[2 * i] = (x & mask) | ((x << 11) & (mask << 32));
+            at[2 * i + 1] = x >> 42;
+#else
+            at[3 * i] = x & mask;
+            at[3 * i + 1] = (x >> 21) & mask;
+            at[3 * i + 2] = x >> 42;
+#endif
+        }
+    }
+    else if (t != at)
     {
         const int s = (K->kind == NMOD_MAT_TILES_I64)
                         ? 52 : (FLINT_BIT_COUNT(n) + 1) / 2;
@@ -1159,9 +1435,9 @@ mt_mul(ulong * D, slong dstride, const ulong * C, slong cstride,
 {
     /* words per prepared entry, rows per block, columns per block (with no
        division for small shapes) */
-    const slong w = MT_TWO_WORDS(kind) ? 2 : 1;
-    const slong mb = (m <= MT_R || 2 * MT_R * w * k > MT_BUF) ? MT_R
-                         : MT_BUF / (MT_R * w * k) * MT_R;
+    const slong w = MT_WORDS(kind), rm = MT_ROWS_MAX(kind);
+    const slong mb = (m <= rm || 2 * rm * w * k > MT_BUF) ? rm
+                         : MT_BUF / (rm * w * k) * rm;
     slong nb;
     /* few columns, B ending just before the end of a page: see MT_PAGE_CROSS */
     if (n <= 4 * VMU_VL && n % VMU_VL != 0
@@ -1173,7 +1449,7 @@ mt_mul(ulong * D, slong dstride, const ulong * C, slong cstride,
         : (n < 2 * MT_BLOCK_COLS) ? MT_BLOCK_COLS
         : FLINT_MAX(MT_BLOCK_COLS,
                     MT_BLOCK / (6 * VMU_VL * k) * (6 * VMU_VL));
-    ulong at[2 * MT_R * MT_K], R, * P = NULL;
+    ulong at[MT_AT_LEN], R, * P = NULL;
     double aux[MT_BUF];
     slong i, i0, i1, j, j0, j1, r, l;
     mt_ctx_struct K;
@@ -1222,7 +1498,7 @@ mt_mul(ulong * D, slong dstride, const ulong * C, slong cstride,
                     const ulong * c[MT_R];
                     slong t;
 
-                    r = FLINT_MIN(MT_R, i1 - i);
+                    r = FLINT_MIN(rm, i1 - i);
                     for (t = 0; t < r; t++)
                     {
                         d[t] = D + (i + t) * dstride + j0;
@@ -1257,6 +1533,9 @@ _nmod_mat_mul_tiles(ulong * D, slong dstride, const ulong * C, slong cstride,
         case NMOD_MAT_TILES_U32: rows = mt_u32_rows; break;
         case NMOD_MAT_TILES_FP: rows = mt_fp_rows; break;
         case NMOD_MAT_TILES_D2: rows = mt_d2_rows; break;
+#if !NMOD_MAT_HAVE_MUL_U52
+        case NMOD_MAT_TILES_D3: rows = mt_d3_rows; break;
+#endif
 #if NMOD_MAT_HAVE_MUL_U52
         case NMOD_MAT_TILES_LO26: rows = mt_lo26_rows; break;
         case NMOD_MAT_TILES_U52: rows = mt_u52_rows; break;

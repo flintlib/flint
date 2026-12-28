@@ -594,6 +594,7 @@ slong _nmod_mat_ple_wrap(slong * P, slong * pivots_nonpivots, nmod_mat_t A,
 #define NMOD_MAT_TILES_FP 4
 #define NMOD_MAT_TILES_D2 5
 #define NMOD_MAT_TILES_I64 6
+#define NMOD_MAT_TILES_D3 7
 
 int _nmod_mat_mul_tiles_kind(slong k, ulong n);
 int _nmod_mat_mul_tiles(ulong * D, slong dstride, const ulong * C,

@@ -82,11 +82,13 @@ typedef __m256i vmu_mask_t;
     For mul_tiles.c. vmu_op holds the 32-bit operands of the products (the
     low halves of the lanes on x86), vmu_op_load1 being one word of memory
     in all lanes, and vmu_mullo has the low 32 bits of the products right.
+    vmu_narrow_hi is the operand made of the high halves of the lanes.
     vmu_csub is x - y if x >= y, else x (below 2^63 with 256-bit vectors).
     The _32 forms work on 32-bit lanes.
 */
 typedef vmu_t vmu_op;
 #define vmu_narrow(x)     (x)
+#define vmu_narrow_hi(x)  vmu_srli(x, 32)
 #define vmu_op_set1(x)    vmu_set1(x)
 #define vmu_op_load1(p)   vmu_set1(*(p))
 #define vmu_mullo(x, y)   vmu_mul(x, y)
@@ -146,6 +148,7 @@ typedef uint32x2_t vmu_op;
 #define vmu_srlv(x, c)    vshlq_u64(x, vnegq_s64(vreinterpretq_s64_u64(c)))
 #define vmu_sllv(x, c)    vshlq_u64(x, vreinterpretq_s64_u64(c))
 #define vmu_narrow(x)     vmovn_u64(x)
+#define vmu_narrow_hi(x)  vshrn_n_u64(x, 32)
 #define vmu_op_set1(x)    vdup_n_u32((uint32_t) (x))
 #define vmu_op_load1(p)   vmovn_u64(vld1q_dup_u64((const uint64_t *) (p)))
 #define vmu_mul(x, y)     vmull_u32(x, y)

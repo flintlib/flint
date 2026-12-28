@@ -264,6 +264,7 @@ The sums are accumulated in one of the following ways.
 | $N < 2^{52}$, AVX512-IFMA | low and high halves of 52 bits | 2 |
 | $N < 2^{50}$ | high and low parts in double precision, both exact | 4 |
 | $2^{50} < N < 2^{61}$ | two digits of at most 31 bits, three accumulators | 8 |
+| $2^{61} < N < 2^{64}$, and $2^{60} < N < 2^{61}$ for $k \ge 32$ | $\hat a$ in three digits of 21, 21 and 22 bits, $b$ in two halves of 32 bits, six accumulators | 12 (6 on NEON) |
 | $N > 2^{52}$, AVX512-IFMA | digits of 52 and 12 bits, three accumulators | 7 |
 
 In double precision, with $|\hat a| \le N/2$ and $x = b - \lfloor N/2
@@ -287,8 +288,8 @@ $$
 
 minus $N$ if it is not below $N$. This uses only the low bits of $T$, and
 adds about 6 operations per vector of the output. The case of digits of 52
-and 12 bits excludes the multiples of $2^{52}$, and that of two digits the
-multiples of $2^{32}$.
+and 12 bits excludes the multiples of $2^{52}$, and those of two and of
+three digits the multiples of $2^{32}$.
 
 ## Thin matrices {#thin}
 

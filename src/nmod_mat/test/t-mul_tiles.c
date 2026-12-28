@@ -106,7 +106,7 @@ TEST_FUNCTION_START(nmod_mat_mul_tiles, state)
         mem[1] = init_page_end(C, m, n, C0, mod);
         mem[2] = init_page_end(D, m, n, C0, mod);
 
-        for (kind = 1; kind <= 6; kind++)
+        for (kind = 1; kind <= 7; kind++)
             for (op = 0; op < 4; op++)
             {
                 const int neg = op & 1;
@@ -166,7 +166,7 @@ TEST_FUNCTION_START(nmod_mat_mul_tiles, state)
         randfull_tiles(C, state, n_randint(state, 3));
         nmod_mat_mul_classical(AB, A, B);
 
-        for (kind = 0; kind <= 7; kind++)
+        for (kind = 0; kind <= 8; kind++)
         {
             const int auto_kind = (kind == 0);
             const int kd = auto_kind ? _nmod_mat_mul_tiles_kind(k, mod) : kind;
