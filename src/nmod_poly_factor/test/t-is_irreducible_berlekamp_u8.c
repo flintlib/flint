@@ -37,8 +37,8 @@ TEST_FUNCTION_START(nmod_poly_is_irreducible_berlekamp_u8, state)
 
     for (iter = 0; iter < 150 * flint_test_multiplier(); iter++)
     {
-        static const ulong primes[6] = {2, 3, 5, 7, 11, 13};
-        ulong p = primes[n_randint(state, 6)];
+        static const ulong primes[9] = {2, 3, 5, 7, 11, 13, 17, 61, 127};
+        ulong p = primes[n_randint(state, 9)];
         nmod_poly_t f, g;
         slong n = 2 + n_randint(state, n_randint(state, 10) == 0 ? 400 : 150);
         int expect, got;

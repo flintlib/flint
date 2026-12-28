@@ -403,20 +403,22 @@ expected total is $O(n^\omega + n M(n) \log r + M(n) \log q \log r)$.
 The cubic linear algebra makes the generic implementation uncompetitive
 for large $n$, where it serves mainly as an independent check.
 
-### Byte matrices for very small primes {#berlekamp-u8}
+### Byte matrices for small primes {#berlekamp-u8}
 
-For $p \le 13$ the matrix can instead be stored with one entry per
+For $p \le 127$ the matrix can instead be stored with one entry per
 byte, and the linear algebra becomes fast enough for Berlekamp's
 algorithm to beat the distinct-degree factorisation over a range of
 degrees. `_nmod_poly_factor_berlekamp_u8` implements this variant for
 prime fields, following the Prism implementation of Ye and Zhang
-[@YZ2026].
+[@YZ2026] for $p \le 13$.
 
 - *The matrix.* The rows $x^{p i} \bmod g$ are built one from the
   previous one by a shift by $p$ places, folding in the $p$ top
-  coefficients with tabulated multiples of $x^{n+k} \bmod g$; for $p \le
+  coefficients with tabulated multiples of $x^{n+k} \bmod g$. For $p \le
   13$ a sum of $p + 1$ residues fits in a byte, so each row needs a
-  single reduction.
+  single reduction. For $13 < p \le 127$ a product $c b \bmod p$ is the
+  sum of two table entries indexed by the two nibbles of $b$ (one
+  `pshufb` per table on x86), and every addition is reduced.
 - *Compression.* For $1 \le j \le \lfloor (n-1)/p \rfloor$ the row
   $x^{pj} - x^j$ of $Q - I$ needs no reduction at all, and these rows
   are independent. Working modulo their span, which identifies the
@@ -426,19 +428,53 @@ prime fields, following the Prism implementation of Ye and Zhang
   are recovered by back substitution along the chains.
 - *The kernel.* An LU decomposition in the style of
   `nmod_mat_lu_recursive`, with the Schur complements computed by the
-  byte matrix product `_nmod_mat_mul_u8` and the panels factored after
-  transposition, gives the left kernel without transposing the matrix.
+  byte matrix product `_nmod_mat_mul_u8` (about twice as fast for $p
+  \le 13$) and the panels factored after transposition, gives the left
+  kernel without transposing the matrix.
+- *Splitting.* The factors are separated by gcds of $g$ with $b - a$,
+  $a \in \mathbb{F}_p$ ($p \le 13$), or with $(b + c)^{(p-1)/2} - 1$ for
+  a random constant $c$ ($p > 13$), for random $b$ in the Berlekamp
+  subalgebra. The constant matters: the subalgebra elements built from
+  a kernel basis without the constants can take values $y$ and $-y$ on
+  two factors, which the quadratic character never separates when $p
+  \equiv 1 \pmod 4$.
 
-Factors of small degree are first removed by $\gcd(g, x^{p^d} - x)$ for
-$d = 1, 2, \ldots$ (up to 8, and beyond $d = 2$ only while many factors
-are found), which costs little and makes the matrix smaller. The factors
-are then separated by gcds of $g$ with $b - a$, $a \in \mathbb{F}_p$, for
-random $b$ in the Berlekamp subalgebra. `_nmod_poly_factor_berlekamp_u8_ddf`
-returns the same information as a distinct-degree factorisation (and
-more: the factors found by Berlekamp's algorithm are already
-irreducible), which is what the factorisation of integer polynomials
-needs to choose a prime ([](algorithms/polynomials/factoring-integers#prime)).
+`_nmod_poly_factor_berlekamp_u8_ddf` returns the same information as a
+distinct-degree factorisation (and more: the factors found by
+Berlekamp's algorithm are already irreducible), which is what the
+factorisation of integer polynomials needs to choose a prime
+([](algorithms/polynomials/factoring-integers#prime)). It first runs
+the byte DDF below up to degree 10 ($p \le 3$) or 25, which costs about
+a quarter of the matrix, and three times as far once four factors have
+been found. Inputs with many factors of small or moderate degree, which
+are typical of structured polynomials, then need no matrix at all
+(for example $7^7\, 42^{56}$ modulo 7 for a polynomial of degree 2401),
+and otherwise the matrix of the cofactor is smaller; if the cofactor is
+too small for the matrix to pay off, the byte DDF continues to the end.
+The complete factorisation `_nmod_poly_factor_berlekamp_u8` (used by
+`nmod_poly_factor`) peels only to degree 2, or 8 once four factors have
+been found: on random inputs, which rarely have many factors of small
+degree, the longer peel costs more than it saves.
 The memory is about $n^2 (1 - 1/p)$ bytes.
+
+### The byte DDF {#ddf-u8}
+
+The rows $x^{p i} \bmod g$, $i < n$, are the matrix of the Frobenius map
+on $\mathbb{F}_p[x]/(g)$: if $h = \sum_i c_i x^i$ then $h^p = \sum_i c_i
+x^{p i}$. For $p \le 127$, the classical distinct-degree factorisation
+[](#alg-ddf-classical) can therefore compute $x^{p^{d+1}}$ from $x^{p^d}$
+by one byte vector–matrix product instead of a modular exponentiation,
+with the gcds with the cofactor computed by the classical algorithm in
+bytes. All operations reduce to $r \gets r + c b \bmod p$ on blocks of
+32 bytes with table lookups. This is faster than the word-size
+algorithms for small degrees (below about 72 for $p \le 3$, 192 for
+$p \le 13$ and 448 for $p \le 127$), and as the first stage of the
+byte Berlekamp algorithm above. The same matrix gives a byte
+equal-degree factorisation: for random $a$, the trace $a + a^p +
+\cdots + a^{p^{d-1}} \bmod g$ is constant modulo each irreducible factor
+of degree $d$, so its gcds with $g - c$, $c \in \mathbb{F}_p$, split $g$
+into up to $p$ groups at once. The squarefree test $\gcd(g, g')$ is
+also done in bytes.
 
 ## The complete algorithms and FLINT's choice {#choice}
 
@@ -458,13 +494,14 @@ each squarefree factor separately.
 - `gr_poly_factor_berlekamp` is described above.
 
 `nmod_poly_factor` uses the byte version of Berlekamp's algorithm
-([](#berlekamp-u8)) for each squarefree part when $p \le 13$ and the
+([](#berlekamp-u8)) for each squarefree part when $p \le 127$ and the
 degree lies in a measured band (`_nmod_poly_factor_berlekamp_u8_is_fast`):
 $24 \le n \le 32768$ for $p = 2$, $48 \le n \le 16384$ for $p = 3$, $96
-\le n \le 8192$ for $p = 5, 7$ and $128 \le n \le 8192$ for $p = 11, 13$
-(the crossovers were measured with native, AVX2-only and baseline x86-64
-builds; the upper limits also bound the memory). Otherwise, and for the
-other finite field types,
+\le n \le 8192$ for $p = 5, 7$, $128 \le n \le 8192$ for $p = 11, 13$
+and $448 \le n \le 2560$ for $13 < p \le 127$
+(the crossovers for $p \le 13$ were measured with native, AVX2-only and
+baseline x86-64 builds; the upper limits also bound the memory).
+Otherwise, and for the other finite field types,
 `gr_poly_factor_finite_field` (after deflation) uses Cantor–Zassenhaus
 for degree
 $$
