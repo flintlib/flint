@@ -6296,9 +6296,9 @@ class gr_tower:
         >>> a1 = T.adjoin_sqrt(2); a2 = T.adjoin_sqrt(3)
         >>> R = PolynomialRing(T.field(), "x"); x = R.gen()
         >>> (x**4 + 1).factor()
-        (1, [1 + a1*x + x^2, 1 - a1*x + x^2], [1, 1])
+        (1, [1 - a1*x + x^2, 1 + a1*x + x^2], [1, 1])
         >>> (x**4 - 10*x**2 + 1).roots()
-        ([-a1 + a2, -a1 - a2, a1 - a2, a1 + a2], [1, 1, 1, 1])
+        ([-a1 - a2, a1 + a2, -a1 + a2, a1 - a2], [1, 1, 1, 1])
         >>> (x**3 - 2).factor()
         (1, [-2 + x^3], [1])
 

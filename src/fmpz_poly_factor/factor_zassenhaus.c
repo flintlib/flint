@@ -94,7 +94,110 @@ void fmpz_poly_factor_mignotte(fmpz_t B, const fmpz_poly_t f)
     _fmpz_poly_factor_mignotte(B, f->coeffs, f->length - 1);
 }
 
+/*
+    Root scaling: if s^k divides a_k for all k (s > 1 built from small
+    primes dividing the leading coefficient), then f(x) = F(s x) with
+    F(y) = sum (a_k / s^k) y^k in Z[y], whose roots are s times those of f
+    (for minimal polynomials of algebraic numbers with a denominator, e.g.
+    cosines, F is typically monic). The factors of f are the primitive
+    parts of the G(s x) for the factors G of F.
+*/
+static int
+_fmpz_poly_root_scaling(fmpz_t s, const fmpz_poly_t f)
+{
+    slong n = fmpz_poly_degree(f), k;
+    ulong q;
+    fmpz_t t, Q;
+    int found = 0;
+
+    fmpz_one(s);
+    fmpz_init(t);
+    fmpz_init(Q);
+    for (q = 2; q < 1000; q = n_nextprime(q, 1))
+    {
+        slong e = WORD_MAX;
+        if (!fmpz_divisible_ui(fmpz_poly_lead(f), q))
+            continue;
+        for (k = 1; k <= n && e > 0; k++)
+        {
+            slong v;
+            if (fmpz_is_zero(f->coeffs + k))
+                continue;
+            if (q == 2)
+                v = fmpz_val2(f->coeffs + k);
+            else
+            {
+                fmpz_set_ui(Q, q);
+                v = fmpz_remove(t, f->coeffs + k, Q);
+            }
+            e = FLINT_MIN(e, v / k);
+        }
+        if (e > 0 && e != WORD_MAX)
+        {
+            fmpz_set_ui(t, q);
+            fmpz_pow_ui(t, t, e);
+            fmpz_mul(s, s, t);
+            found = 1;
+        }
+    }
+    fmpz_clear(t);
+    fmpz_clear(Q);
+    return found;
+}
+
+static void
+_fmpz_poly_factor_zassenhaus_unscaled(fmpz_poly_factor_t final_fac,
+               slong exp, const fmpz_poly_t f, slong cutoff, int use_van_hoeij);
+
 void _fmpz_poly_factor_zassenhaus(fmpz_poly_factor_t final_fac,
+               slong exp, const fmpz_poly_t f, slong cutoff, int use_van_hoeij)
+{
+    fmpz_t s;
+
+    fmpz_init(s);
+    if (f->length >= 5 && _fmpz_poly_root_scaling(s, f))
+    {
+        fmpz_poly_t F, G;
+        fmpz_poly_factor_t fac;
+        fmpz_t sk;
+        slong i, k;
+
+        fmpz_poly_init(F);
+        fmpz_poly_init(G);
+        fmpz_init_set_ui(sk, 1);
+        fmpz_poly_fit_length(F, f->length);
+        for (k = 0; k < f->length; k++)
+        {
+            fmpz_divexact(F->coeffs + k, f->coeffs + k, sk);
+            fmpz_mul(sk, sk, s);
+        }
+        _fmpz_poly_set_length(F, f->length);
+        fmpz_poly_factor_init(fac);
+        _fmpz_poly_factor_zassenhaus_unscaled(fac, 1, F, cutoff, use_van_hoeij);
+        for (i = 0; i < fac->num; i++)
+        {
+            fmpz_one(sk);
+            fmpz_poly_fit_length(G, fac->p[i].length);
+            for (k = 0; k < fac->p[i].length; k++)
+            {
+                fmpz_mul(G->coeffs + k, fac->p[i].coeffs + k, sk);
+                fmpz_mul(sk, sk, s);
+            }
+            _fmpz_poly_set_length(G, fac->p[i].length);
+            fmpz_poly_primitive_part(G, G);
+            fmpz_poly_factor_insert(final_fac, G, exp * fac->exp[i]);
+        }
+        fmpz_poly_factor_clear(fac);
+        fmpz_poly_clear(F);
+        fmpz_poly_clear(G);
+        fmpz_clear(sk);
+    }
+    else
+        _fmpz_poly_factor_zassenhaus_unscaled(final_fac, exp, f, cutoff, use_van_hoeij);
+    fmpz_clear(s);
+}
+
+static void _fmpz_poly_factor_zassenhaus_unscaled(fmpz_poly_factor_t final_fac,
                slong exp, const fmpz_poly_t f, slong cutoff, int use_van_hoeij)
 {
     const slong lenF = f->length;

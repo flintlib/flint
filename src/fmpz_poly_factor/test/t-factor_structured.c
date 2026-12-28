@@ -201,6 +201,126 @@ TEST_FUNCTION_START(fmpz_poly_factor_structured, state)
         fmpz_poly_factor_clear(fac);
     }
 
+    /* scaled roots: f = primitive part of F(s x) with s built from small
+       primes, as for minimal polynomials of algebraic numbers with a
+       denominator (root scaling) */
+    for (iter = 0; iter < 30 * flint_test_multiplier(); iter++)
+    {
+        fmpz_poly_t f, g, S;
+        fmpz_poly_factor_t fac;
+        slong m = n_randint(state, 4) + 1, j;
+        ulong s = UWORD(1) << n_randint(state, 6);
+
+        if (n_randint(state, 2))
+            s *= n_pow(3, n_randint(state, 4));
+        if (n_randint(state, 3) == 0)
+            s *= 5;
+        s = FLINT_MAX(s, 2);
+
+        fmpz_poly_init(f); fmpz_poly_init(g); fmpz_poly_init(S);
+        fmpz_poly_factor_init(fac);
+
+        fmpz_poly_one(f);
+        for (j = 0; j < m; j++)
+        {
+            slong d = n_randint(state, 12) + 1;
+            fmpz_poly_randtest(g, state, d + 1, n_randint(state, 20) + 2);
+            fmpz_poly_set_coeff_ui(g, d, 1);
+            fmpz_poly_mul(f, f, g);
+        }
+        fmpz_poly_zero(S);
+        fmpz_poly_set_coeff_ui(S, 1, s);
+        fmpz_poly_compose(f, f, S);
+        fmpz_poly_primitive_part(f, f);
+
+        fmpz_poly_factor(fac, f);
+
+        if (!_check_factorisation(f, fac))
+        {
+            flint_printf("FAIL (scaled roots):\n");
+            flint_printf("f = "); fmpz_poly_print(f); flint_printf("\n");
+            fflush(stdout);
+            flint_abort();
+        }
+
+        fmpz_poly_clear(f); fmpz_poly_clear(g); fmpz_poly_clear(S);
+        fmpz_poly_factor_clear(fac);
+    }
+
+    /* large coefficients and few local factors, irreducible or times a
+       small factor (trace certificate) */
+    for (iter = 0; iter < 20 * flint_test_multiplier(); iter++)
+    {
+        fmpz_poly_t f, g;
+        fmpz_poly_factor_t fac;
+        slong d = n_randint(state, 40) + 8;
+
+        fmpz_poly_init(f); fmpz_poly_init(g);
+        fmpz_poly_factor_init(fac);
+
+        fmpz_poly_randtest(f, state, d + 1, n_randint(state, 2000) + 200);
+        if (fmpz_is_zero(f->coeffs + d))
+            fmpz_poly_set_coeff_ui(f, d, 1);
+        if (n_randint(state, 3) == 0)
+            fmpz_poly_set_coeff_ui(f, d, 1);
+        if (n_randint(state, 3) == 0)
+        {
+            fmpz_poly_randtest(g, state, n_randint(state, 4) + 2, 8);
+            if (fmpz_poly_degree(g) >= 1)
+                fmpz_poly_mul(f, f, g);
+        }
+
+        fmpz_poly_factor(fac, f);
+
+        if (!_check_factorisation(f, fac))
+        {
+            flint_printf("FAIL (large coefficients):\n");
+            flint_printf("f = "); fmpz_poly_print(f); flint_printf("\n");
+            fflush(stdout);
+            flint_abort();
+        }
+
+        fmpz_poly_clear(f); fmpz_poly_clear(g);
+        fmpz_poly_factor_clear(fac);
+    }
+
+    /* S_7(x) S_7(x + 1) (degree 256, 192 local factors modulo every
+       prime): the knapsack beyond 128 leaves, in dimension above 150 */
+    {
+        fmpz_poly_t f, g, s;
+        fmpz_poly_factor_t fac;
+        static const slong a[7] = {2, 3, 5, 7, 11, 13, 17};
+        fmpz_t c;
+        slong j;
+
+        fmpz_poly_init(f); fmpz_poly_init(g); fmpz_poly_init(s);
+        fmpz_poly_factor_init(fac);
+        fmpz_init(c);
+
+        fmpz_poly_zero(s);
+        fmpz_poly_set_coeff_ui(s, 1, 1);
+        for (j = 0; j < 7; j++)
+            _test_radical_step(s, a[j]);
+        fmpz_one(c);
+        fmpz_poly_taylor_shift(g, s, c);
+        fmpz_poly_mul(f, s, g);
+
+        fmpz_poly_factor(fac, f);
+
+        if (fac->num != 2 || !fmpz_is_one(&fac->c) ||
+            !((fmpz_poly_equal(fac->p + 0, s) && fmpz_poly_equal(fac->p + 1, g)) ||
+              (fmpz_poly_equal(fac->p + 0, g) && fmpz_poly_equal(fac->p + 1, s))))
+        {
+            flint_printf("FAIL (S_7 product)\n");
+            fflush(stdout);
+            flint_abort();
+        }
+
+        fmpz_poly_clear(f); fmpz_poly_clear(g); fmpz_poly_clear(s);
+        fmpz_poly_factor_clear(fac);
+        fmpz_clear(c);
+    }
+
     /* leading coefficients or constant terms divisible by all small
        primes (primorials, the first one with more than 10^5 prime
        factors), which make all small primes inadmissible */

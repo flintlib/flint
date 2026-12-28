@@ -31,8 +31,9 @@ implementation of Ye and Zhang [@YZ2026]: the choice of the prime
 lifting in word arithmetic, a *precision ladder* that finds most
 factors far below the precision of the final method ([](#ladder)), a
 symmetry split, and a knapsack lattice reduced in machine words with an
-exact certificate, which replaces van Hoeij's algorithm for up to 128
-local factors ([](#knapsack)). Van Hoeij's and Zassenhaus' algorithms
+exact certificate, which replaces van Hoeij's algorithm for up to 512
+local factors ([](#knapsack)), reduced here column by column with
+certified removal of rows. Van Hoeij's and Zassenhaus' algorithms
 remain the final methods for whatever these leave over.
 
 Throughout, $f$ has degree $n$ and leading coefficient $\ell =
@@ -85,7 +86,10 @@ prime $q$ and a residue field $\mathbb{F}_{q^f}$ of $K$ above $q$ in
 which the image of $\theta$ is not a $p$-th power, which by Euler's
 criterion means $\theta^{(q^f - 1)/p} \ne 1$ when $p \mid q^f - 1$.
 `_fmpz_poly_factor_inflation_is_irreducible_capelli` searches for a
-witness with a budget linear in $\deg h$; if it finds one, $h(x^p)$ is
+witness with a budget linear in $\deg h$ (for $q \le 127$ and $\deg h
+\ge 32$, the factor degrees modulo $q$ come from the byte
+distinct-degree factorisation of
+[](algorithms/polynomials/factoring-finite-fields#ddf-u8)); if it finds one, $h(x^p)$ is
 irreducible, and otherwise $h(x^p)$ is factored by the general
 algorithm at degree $p \deg h$, which is still smaller than factoring
 $f$ from scratch. When $d \deg h \le 128$, $h(x^d)$ is factored
@@ -132,6 +136,20 @@ independent modulo squares, which is decided by factoring them and
 Gaussian elimination over $\mathbb{F}_2$, the product of the lemma is
 rebuilt and compared with $g$. Only an exact match is accepted, so the
 test is a proof of irreducibility; otherwise nothing is claimed.
+
+### Root scaling {#scaling}
+
+Minimal polynomials of algebraic numbers with a denominator, such as
+$2^m \prod (x - \cos(2 \pi k / N))$, have a large leading coefficient
+$\ell$ but simple roots after scaling. If $s^k \mid a_k$ for all
+coefficients $a_k$ of $f$, where $s > 1$ is built from the primes below
+1000 dividing $\ell$, then $f(x) = F(s x)$ with
+$F = \sum_k (a_k / s^k)\, y^k \in \Z[y]$, and the factors of $f$ are
+the primitive parts of $G(s x)$ for the factors $G$ of $F$.
+`_fmpz_poly_factor_zassenhaus` factors $F$ instead, which is often
+monic: the lifting precision then drops by $n \log_2 s$ bits and the
+trace-based methods below, which need a small leading coefficient,
+apply.
 
 ### Cubics {#cubic}
 
@@ -235,9 +253,22 @@ of an impossible degree are skipped during recombination. Following
 
 - Only the distinct-degree factorisation of each image is computed,
   which suffices for the degree sets; the equal-degree splitting is
-  done once, for the chosen prime. For $p \le 13$ and moderate degrees
-  the byte version of Berlekamp's algorithm replaces the distinct-degree
-  factorisation ([](algorithms/polynomials/factoring-finite-fields#berlekamp-u8)).
+  done once, for the chosen prime. For $p \le 127$ the images are
+  handled in bytes: the squarefree test (from degree 64), and the
+  distinct-degree factorisation by the byte DDF for small degrees and by
+  the byte version of Berlekamp's algorithm for larger ones (448 to 2560
+  for $13 < p \le 127$), which itself first separates the factors of
+  small degree by the byte DDF
+  ([](algorithms/polynomials/factoring-finite-fields#berlekamp-u8)).
+- From degree 128, a further prime is examined only while the
+  distinct-degree factorisations together cost less than an estimate of
+  the work after the prime choice: lifting to the precision of the final
+  method (the Mignotte bound if Zassenhaus recombination will be used,
+  van Hoeij's starting precision otherwise, or for at most 20 local
+  factors the precision of the trace certificate below if that is
+  lower), plus the recombination. The estimate is checked again for the
+  actual next admissible prime, which can be much larger than the
+  last.
 - The number of primes depends on the cost of what they can save: one
   to three primes when the degree is large compared with the coefficient
   size $H$ (in bits), since a modular factorisation then costs more than
@@ -503,7 +534,9 @@ $r$ local factors modulo $p$.
    largest power $P = p^a < 2^{\mathrm{FLINT\_BITS} - 2}$ by
    `_fmpz_poly_hensel_start_lift_nmod`, which runs the quadratic
    multifactor lift with `nmod_poly` arithmetic and produces the same
-   Hensel tree as `_fmpz_poly_hensel_start_lift`.
+   Hensel tree as `_fmpz_poly_hensel_start_lift`. Later lifts reduce $f$
+   modulo the target power first, and lift the two subtrees of a node in
+   parallel when threads are available and both are large enough.
 3. *Single factors and pairs.* Each local factor $g_i$, and each pair of
    local factors of total degree at most 4, is tested as a true factor
    (see below).
@@ -514,14 +547,20 @@ $r$ local factors modulo $p$.
    small) are tested again at each level, until the precision reaches
    that of the final method for the remaining cofactor: van Hoeij's
    starting precision, or the Mignotte precision if Zassenhaus
-   recombination will finish.
+   recombination will finish. When the knapsack reduction will be the
+   final method for at least 64 local factors, the target is instead
+   the precision its cheapest columns need, if that is less than half.
+   For 2 to 20 local factors whose final precision is expensive, the
+   lift first goes only as far as the trace certificate below needs
+   (one power sum, then two).
 6. *The final method.* The cofactor is irreducible if one local factor
    remains or if the degree sets admit no proper factor; a remaining
    sum of radicals is certified as in [](#radical-sums). Otherwise
-   the knapsack reduction ([](#knapsack)) is tried for 14 to 128 local
+   the knapsack reduction ([](#knapsack)) is tried for 14 to 512 local
    factors, and then van Hoeij's algorithm, continuing the lift of the
-   ladder when no factor has been removed, or Zassenhaus recombination
-   on the lift of the ladder. Before van Hoeij's algorithm on at least
+   ladder when no factor has been removed (after a failed knapsack on
+   more than 128 local factors, first up to van Hoeij's starting
+   precision), or Zassenhaus recombination on the lift of the ladder. Before van Hoeij's algorithm on at least
    128 local factors of a polynomial of degree at least 512, 12 more
    primes are examined, and one with at most 90% of the local factors
    is used instead.
@@ -534,15 +573,19 @@ if $G$ is primitive with $\|G\|_\infty \le N$, $\operatorname{lc}(G)
 \le D$ and $2 N D < P$, then $\operatorname{lc}(G)\, h \equiv G$ is
 recovered. This requires only about twice the size of the
 coefficients of $G$, however large $\ell$ is, whereas the Zassenhaus
-bound of [](#lem-recover) includes the factor $\ell$. A candidate is
+bound of [](#lem-recover) includes the factor $\ell$. Before that, the
+primitive part of the symmetric residue of $\ell h$ is tried: for a
+factor $G$ with $\operatorname{lc}(G) \mid \ell$ it equals $G$ as soon
+as $P > 2^{16} |\ell| \|G\|_\infty$, about half the precision when
+$\ell$ is small. A candidate is
 accepted if $G \bmod p$ is a scalar multiple of $\prod_{i \in S} g_i
 \bmod p$ and $G$ divides the cofactor modulo a word-size prime $q$.
 For a single local factor $G$ is then irreducible, since $G \bmod p$
 is irreducible of the same degree; a pair or block is factored again
 (by the small-degree methods, the degree sets or Zassenhaus' algorithm),
 since it could be a product of true factors. The accepted factors are
-divided out of the cofactor exactly, by one division when the cofactor
-is next needed. If that division fails, which needs a false positive
+divided out of the cofactor exactly, by one division (by their product,
+built as a balanced tree) when the cofactor is next needed. If that division fails, which needs a false positive
 modulo $q$, everything found by the ladder is discarded and van Hoeij's
 algorithm is run on the original local factors.
 
@@ -565,12 +608,30 @@ is bounded by a budget, and the search is abandoned when many
 proposals fail, which happens for structured inputs whose traces sum
 to zero identically.
 
+**Trace certificate.** Every complex root of $g$ has absolute value
+below $2^R$, with $R$ from Fujiwara's bound. If $G$ is a proper factor
+of the cofactor $g$ with $\operatorname{lc}(G) \mid \ell$ and local
+factors $S$, then $\ell$ times the $k$-th power sum of its roots is an
+integer of absolute value less than $|\ell|^k \deg(G)\, 2^{kR}$, and it
+is congruent to the sum over $S$ of the corresponding values $t_{i,k}$
+of the local factors. When $P$ exceeds twice the bound, a set $S$ whose
+symmetric residue is larger cannot come from a factor. For at most 20
+local factors, all sets of total degree at most $n/2$ are enumerated
+in Gray code order, with a word-size filter on $\lfloor 2^{64} t / P
+\rfloor$ before the exact test, for the first power sum and then the
+first two; if no set passes, $g$ is irreducible. Beyond 12 local
+factors the lift goes this far only if the final method needs that
+precision anyway. This needs
+about $\log_2 |\ell| + R$ bits per power sum instead of the Mignotte
+precision, which proves irreducible polynomials with large coefficients
+and few local factors much sooner.
+
 ### Knapsack reduction in machine words {#knapsack}
 
-For 14 to 128 remaining local factors,
+For 14 to 512 remaining local factors,
 `_fmpz_poly_factor_knapsack_classes` finds the knapsack structure of
-[](#lattice) with a single lattice reduction in machine words, following
-[@YZ2026]. Its output is not a factorisation but a partition of the
+[](#lattice) by lattice reduction in machine words, following [@YZ2026]
+for the data and the word-size arithmetic. Its output is not a factorisation but a partition of the
 local factors into *classes* that is certified to refine the true one:
 local factors of different irreducible factors are never in the same
 class. One class proves that the cofactor is irreducible.
@@ -604,58 +665,76 @@ absolute value when $2^{Wj} > |S|$.
 :::
 
 *Lattice.* With $K$ slice columns of $W_c \le 44$ bits each, the lattice
-is generated by the rows $(2^w e_i, a_i)$, $1 \le i \le r$, where $a_i$
-holds the slices of local factor $i$, and by $2^{W_c}$ times the unit
-vectors of the slice coordinates; it has dimension $m = r + K \le 256$.
-All entries fit in a word. The number of bits, the weight $w$ and the
-LLL parameter $\delta$ depend on $r$ (about $r \log_2 r + r^2/64$
-bits, $w$ from 4 to 7, $\delta$ from 0.82 to 0.96, the tuning of
-[@YZ2026]). By [](#lem-knapsack-rounding), the indicator vector of a
-true factor with at most $\lfloor r/2 \rfloor$ local factors has
-squared norm at most
+$L$ is generated by the rows $(2^w e_i, a_i)$, $1 \le i \le r$, where
+$a_i$ holds the slices of local factor $i$, and by $2^{W_c}$ times the
+unit vectors of the slice coordinates. The number of bits, the weight
+$w$ and the LLL parameter $\delta$ depend on $r$ (about $r \log_2 r +
+r^2/64$ bits, $w$ from 4 to 7, $\delta$ from 0.82 to 0.96, the tuning
+of [@YZ2026]). By [](#lem-knapsack-rounding), the indicator vector of a
+true factor with at most $\lfloor r/2 \rfloor$ local factors, extended
+by its first $c$ slice sums, has squared norm at most
 $$
-\beta = \lfloor r/2 \rfloor 4^w + K \lfloor r/4 \rfloor^2.
+\beta_c = \lfloor r/2 \rfloor 4^w + c \lfloor r/4 \rfloor^2.
 $$
-The basis is reduced by LLL with a floating-point Gram–Schmidt system
-and integer row operations modulo $2^{64}$. Nothing computed in floating
-point is trusted.
+
+*Gradual reduction.* The slice columns are added one at a time. Stage
+$c$ starts from a basis $y_1, \ldots, y_d$ of a lattice $L_{c-1}$ in
+the first $r + c - 1$ coordinates that contains all the targets
+(initially the rows $2^w e_i$). Each row is extended by the exact value
+of its slice combination modulo $2^{W_c}$, reduced to the symmetric
+range, and the row $2^{W_c} e_{r+c}$ is inserted first; projecting out
+its direction leaves the Gram–Schmidt data of the other rows unchanged.
+These rows generate the lattice of vectors $(x, z)$ with $x \in
+L_{c-1}$ and $z$ congruent to the slice combination of $x$, which
+contains the extended targets. The basis is LLL-reduced with a
+floating-point Gram–Schmidt system and exact integer row operations;
+the entries are kept below $2^{60}$ in absolute value (checked), and
+when a size reduction by single words would overflow in an intermediate
+step, the combined update is computed with two words per entry. After
+the stage, trailing rows whose Gram–Schmidt norms provably exceed
+$\beta_c$ are removed:
 
 ::: theorem Certificate {#thm-knapsack-certificate}
-Let $Y$ be the reduced basis, interpreted with entries in
-$[-2^{63}, 2^{63})$, and suppose that
-
-1. every row of $Y$ lies in the lattice (checked exactly, modulo
-   $2^{W_c + w}$ for each slice);
-2. $U = T Y$ for an integral lower triangular $T$ with diagonal entries
-   $2^{b_i}$, and $U U^{\mathsf T} \succeq \operatorname{diag}(D_1,
-   \ldots, D_m)$ with $D_i > 0$;
-3. $\prod_i \|u_i\|^2 < 4 \cdot 4^{\sum_i b_i} \det(L)^2$.
-
-Then $Y$ is a basis of the lattice $L$, and every vector of $L$ of
-squared norm at most $\beta$ is an integer combination of $y_1, \ldots,
-y_k$, where $k$ is the largest index with $D_k \le 4^{b_k} \beta$ (or 0).
+Let $Y$ be a basis with rows $y_1, \ldots, y_m$, and suppose that $U =
+T Y$ for an integral lower triangular $T$ with diagonal entries
+$2^{b_i}$, and that $U U^{\mathsf T} \succeq \operatorname{diag}(D_1,
+\ldots, D_m)$ with $D_i > 0$. Then $\|y_i^*\|^2 \ge D_i / 4^{b_i}$, and
+every vector of the lattice of squared norm at most $\beta$ is an
+integer combination of $y_1, \ldots, y_k$, where $k$ is the largest
+index with $D_k \le 4^{b_k} \beta$ (or 0).
 :::
 
 ::: proof
-By 2, $U U^{\mathsf T}$ is positive definite, so $Y$ is nonsingular,
-and by 1 its rows span a sublattice of $L$. The squared Gram–Schmidt
-lengths of $U$ are $\det G_i / \det G_{i-1}$ for the leading principal
-submatrices $G_i$ of $U U^{\mathsf T}$, that is $1 / (G_i^{-1})_{ii}
-\ge D_i$, since $G_i \succeq \operatorname{diag}(D_1, \ldots, D_i)$. As
-$T$ is lower triangular, $u_i^* = 2^{b_i} y_i^*$, so $\|y_i^*\|^2 \ge
-D_i / 4^{b_i}$. By Hadamard's inequality and 3, $|\det Y| = |\det U| /
-2^{\sum b_i} < 2 \det L$, so the index of the span of $Y$ in $L$ is 1.
-For $i > k$, $\|y_i^*\|^2 > \beta$, and the second statement follows
-from [](#lem-lll-removal).
+The squared Gram–Schmidt lengths of $U$ are $\det G_i / \det G_{i-1}$
+for the leading principal submatrices $G_i$ of $U U^{\mathsf T}$, that
+is $1 / (G_i^{-1})_{ii} \ge D_i$, since $G_i \succeq
+\operatorname{diag}(D_1, \ldots, D_i)$. As $T$ is lower triangular,
+$u_i^* = 2^{b_i} y_i^*$, so $\|y_i^*\|^2 \ge D_i / 4^{b_i}$. For $i >
+k$, $\|y_i^*\|^2 > \beta$, and the second statement follows from
+[](#lem-lll-removal).
 :::
 
-The transformation $T$ is obtained by rounding the inverse Gram–Schmidt
-transformation computed in floating point, scaled so that the entries
-of $U$ stay below $2^{41}$ and all products fit in 128 bits; the
-bound $U U^{\mathsf T} \succeq \operatorname{diag}(D)$ comes from
-weighted Gershgorin bounds on the exact Gram matrix, rounded in the
-safe direction. If the certificate fails, a second reduction with a
-larger $\delta$ is tried.
+Since the rows are exact, they are a basis of the stage lattice by
+construction, and only these lower bounds are needed. The transformation
+$T$ is obtained by rounding the inverse Gram–Schmidt transformation
+computed in floating point, with the scaling chosen row by row from
+known bounds for the entries so that $|U_{ij}| < 2^{56}$ and all inner
+products fit in 128 bits; the bound $U U^{\mathsf T} \succeq
+\operatorname{diag}(D)$ comes from weighted Gershgorin bounds on the
+exact Gram matrix, rounded in the safe direction. Nothing computed in
+floating point is trusted.
+
+The removal is attempted when enough trailing rows look long, and
+always at the stages where the reduction may stop. When the local
+factors combine into few true factors, the dimension soon drops to
+about the number of true factors, and the later stages are cheap. The
+reduction stops after the requested columns if fewer than $r/2$ rows
+remain; otherwise further columns, with as many bits again, are added
+in the same way. The intermediate stages are reduced with $\delta \le
+0.75$, the stages where the reduction may stop with $\delta \ge 0.9$,
+and all stages with $\delta = 0.99$ from dimension 150, where a weakly
+reduced basis makes the floating-point data inaccurate. The dimension
+is at most 1024.
 
 ::: corollary {#cor-knapsack-classes}
 Call two local factors equivalent if they have the same coordinates in
@@ -674,11 +753,13 @@ $j$.
 If the precision is too low for the required bits, the function
 reports the precision that would suffice; the ladder then continues the
 lift once and retries. With $r \ge 48$ and as many classes as local
-factors, it retries with a quarter more bits, and if that or the
-certificate fails, with columns that are random combinations of up to
-32 CLD coefficients with multipliers below $2^{16}$ (the bound of a
-combination is the same combination of the bounds), which avoids
-structural relations between individual coefficients.
+factors, or with more than 128 local factors and a failure, it retries
+with a quarter more bits, and if that fails too, with columns that are
+random combinations of up to 32 CLD coefficients with multipliers below
+$2^{16}$ (the bound of a combination is the same combination of the
+bounds), which avoids structural relations between individual
+coefficients. The local factors are ordered by decreasing degree, which
+makes the reduction faster.
 
 The classes are used as follows. The product of each class but the
 largest is reconstructed and divided out, as in van Hoeij's solution
