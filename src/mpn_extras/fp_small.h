@@ -571,7 +571,8 @@ _flint_mpn_small_sqrt_3(ulong * s2, ulong * s1, ulong * s0, ulong a2, ulong a1, 
     2^-30 (relative errors of a few 2^-53 on a quantity below 2^13, and the
     Newton error (sqrt(N) - s0)^2 / (2 s0) < 2^-38), so that
     s0 + floor(r / (2 y)) is floor(sqrt(N)) or one off, which the exact
-    residual of the result corrects. No overflow: sqrt(N) < B - 1/2.
+    residual of the result corrects. For N close to B^2 it can be B, which
+    wraps around to s0 = 0.
 */
 FLINT_FORCE_INLINE int
 _flint_mpn_isqrt_2_rem_inv(ulong * s, ulong * rem1, ulong * rem0, double * inv2y, ulong n1, ulong n0)
@@ -598,8 +599,8 @@ _flint_mpn_isqrt_2_rem_inv(ulong * s, ulong * rem1, ulong * rem0, double * inv2y
     sub_ddmmss(r1, r0, n1, n0, p1, p0);
     if ((slong) r1 < 0)
     {
-        /* (s0 - 1)^2 = s0^2 - 2 s0 + 1 */
-        add_ssaaaa(r1, r0, r1, r0, UWORD(0), s0);
+        /* (s0 - 1)^2 = s0^2 - 2 s0 + 1, where s0 = 0 stands for B */
+        add_ssaaaa(r1, r0, r1, r0, (ulong) (s0 == 0), s0);
         add_ssaaaa(r1, r0, r1, r0, UWORD(0), s0 - 1);
         s0--;
     }
