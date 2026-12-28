@@ -12,6 +12,7 @@
 /* Include functions *********************************************************/
 
 #include "t-factor_berlekamp.c"
+#include "t-factor_berlekamp_u8.c"
 #include "t-factor.c"
 #include "t-factor_cantor_zassenhaus.c"
 #include "t-factor_distinct_deg.c"
@@ -19,6 +20,7 @@
 #include "t-factor_kaltofen_shoup.c"
 #include "t-factor_squarefree.c"
 #include "t-is_irreducible.c"
+#include "t-is_irreducible_berlekamp_u8.c"
 #include "t-is_irreducible_ddf.c"
 #include "t-is_irreducible_rabin.c"
 #include "t-is_squarefree.c"
@@ -30,6 +32,7 @@
 test_struct tests[] =
 {
     TEST_FUNCTION(nmod_poly_factor_berlekamp),
+    TEST_FUNCTION(nmod_poly_factor_berlekamp_u8),
     TEST_FUNCTION(nmod_poly_factor),
     TEST_FUNCTION(nmod_poly_factor_cantor_zassenhaus),
     TEST_FUNCTION(nmod_poly_factor_distinct_deg),
@@ -37,6 +40,7 @@ test_struct tests[] =
     TEST_FUNCTION(nmod_poly_factor_kaltofen_shoup),
     TEST_FUNCTION(nmod_poly_factor_squarefree),
     TEST_FUNCTION(nmod_poly_factor_is_irreducible),
+    TEST_FUNCTION(nmod_poly_is_irreducible_berlekamp_u8),
     TEST_FUNCTION(nmod_poly_factor_is_irreducible_ddf),
     TEST_FUNCTION(nmod_poly_factor_is_irreducible_rabin),
     TEST_FUNCTION(nmod_poly_factor_is_squarefree),

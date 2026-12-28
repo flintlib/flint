@@ -1,7 +1,7 @@
 /*
     Copyright (C) 2011 Andy Novocin
     Copyright (C) 2016 William Hart
-    Copyright (C) 2024 Fredrik Johansson
+    Copyright (C) 2024, 2026 Fredrik Johansson
 
     This file is part of FLINT.
 
@@ -78,7 +78,7 @@ void factor_poly(const char * file_str, const char * name, slong wanted_factors)
     fmpz_poly_clear(f);
 }
 
-int main(int argc, char *argv[])
+int main(void)
 {
     flint_printf("\n");
     flint_set_num_threads(8);
@@ -99,16 +99,11 @@ int main(int argc, char *argv[])
     factor_poly(MY_DIR"S7_flint", "S7", 1);
     factor_poly(MY_DIR"S8_flint", "S8", 1);
     factor_poly(MY_DIR"C1_flint", "C1", 32);
-
-    /* Not run by default because they are too slow currently */
-    if (argc > 1 && !strcmp(argv[1], "-hard"))
-    {
-        factor_poly(MY_DIR"S9_flint", "S9", 1);     /*  28 seconds */
-        factor_poly(MY_DIR"H2_flint", "H2", 6);     /*  18 seconds */
-        factor_poly(MY_DIR"P7_M12_5_flint", "P7*M12_5", 2);     /*  31 seconds */
-        factor_poly(MY_DIR"P7_M12_6_flint", "P7*M12_6", 3);     /*  53 seconds */
-        factor_poly(MY_DIR"S10_flint", "S10", 1);   /* 1170 seconds */
-    }
+    factor_poly(MY_DIR"S9_flint", "S9", 1);
+    factor_poly(MY_DIR"H2_flint", "H2", 6);
+    factor_poly(MY_DIR"P7_M12_5_flint", "P7*M12_5", 2);
+    factor_poly(MY_DIR"P7_M12_6_flint", "P7*M12_6", 3);
+    factor_poly(MY_DIR"S10_flint", "S10", 1);
 
     return 0;
 }

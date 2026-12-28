@@ -42,10 +42,14 @@ by modular compositions in a baby-step giant-step scheme, about
 $\sqrt{2n}$ compositions and $n/2$ multiplications modulo $g$, independent
 of $p$. Berlekamp's algorithm computes the kernel of an $n \times n$
 matrix over $\mathbb{F}_p$ instead; at $O(n^3)$ (or $O(n^\omega)$) it is
-slower for large $n$, and is mainly useful for checking the others.
+slower for large $n$ in general. For $p \le 13$, however, a version with
+one matrix entry per byte and a compressed matrix is faster than the
+distinct-degree factorisation over a range of moderate degrees, and
+`nmod_poly_factor` uses it there
+([](algorithms/polynomials/factoring-finite-fields#berlekamp-u8)).
 
-`nmod_poly_factor` chooses Cantor–Zassenhaus when the degree $n$ of the
-(deflated) input satisfies $n < 125 / (\log_2 p)^{1.3}$ and
+Apart from that band, `nmod_poly_factor` chooses Cantor–Zassenhaus when
+the degree $n$ of the (deflated) input satisfies $n < 125 / (\log_2 p)^{1.3}$ and
 Kaltofen–Shoup otherwise:
 
 | $p$ | 2 | 3 | 7 | 31 | $\approx 2^8$ | $\approx 2^{16}$ | $\ge 2^{40}$ |

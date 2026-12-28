@@ -166,11 +166,11 @@ f mod g = 66*x^2+120*x+54
 gcd(f, g) = x+1
 f(10) = 999999999999
 f has 6 irreducible factors:
-  x-1
-  x^2+x+1
   x+1
-  x^2-x+1
+  x-1
   x^2+1
+  x^2-x+1
+  x^2+x+1
   x^4-x^2+1
 ```
 

@@ -1,6 +1,7 @@
 /*
     Copyright (C) 2011 Andy Novocin
     Copyright (C) 2011, 2016 William Hart
+    Copyright (C) 2026 Fredrik Johansson
 
     This file is part of FLINT.
 
@@ -48,7 +49,9 @@ static slong _heuristic_van_hoeij_starting_precision(const fmpz_poly_t f,
 
    min_b = FLINT_MIN(fmpz_bits(lead_b), fmpz_bits(trail_b));
 
-   a = (slong) ((2.5*r + min_b)*log(2) + log(f->length)/2.0)/log(p);
+   /* the column test in _fmpz_poly_factor_CLD_mat needs 1.5*max(r, 20)
+      bits beyond the CLD bound; start at least above that */
+   a = (slong) ((2.5*FLINT_MAX(r, 20) + min_b)*log(2) + log(f->length)/2.0)/log(p);
 
    fmpz_clear(trail_b);
    fmpz_clear(lead_b);
@@ -74,15 +77,25 @@ static void fmpz_mat_van_hoeij_resize_matrix(fmpz_mat_t M, slong num_rows)
     fmpz_mat_clear(T);
 }
 
-void fmpz_poly_factor_van_hoeij(fmpz_poly_factor_t final_fac,
-         const nmod_poly_factor_t fac, const fmpz_poly_t f, slong exp, ulong p)
+/*
+   If lifted_in is not NULL, it holds the lifted factors of f (in the order of
+   fac) at precision p^a_in together with the Hensel tree (link_in, v_in,
+   w_in, prev_in) as produced by _fmpz_poly_hensel_start_lift; the lift is
+   continued from there instead of being recomputed. The caller keeps
+   ownership of these objects.
+*/
+void _fmpz_poly_factor_van_hoeij_with_lift(fmpz_poly_factor_t final_fac,
+         const nmod_poly_factor_t fac, const fmpz_poly_t f, slong exp, ulong p,
+         fmpz_poly_factor_struct * lifted_in, slong * link_in,
+         fmpz_poly_t * v_in, fmpz_poly_t * w_in, slong prev_in, slong a_in)
 {
-   fmpz_poly_factor_t lifted_fac;
+   fmpz_poly_factor_struct lifted_own[1];
+   fmpz_poly_factor_struct * lifted_fac;
    fmpz_mat_t M;
    fmpz_t fp, P, B, lc, bound_sum;
    slong i, r = fac->num;
    slong bit_r = FLINT_MAX(r, 20);
-   slong U_exp, a, next_col, num_data_cols, num_coeffs;
+   slong U_exp, a, next_col, num_data_cols, num_coeffs, lo_used, hi_used;
    slong prev_num_coeffs, prev_exp, N, worst_exp, num_rows;
    ulong sqN;
    fmpz_poly_t * v, * w;
@@ -119,20 +132,44 @@ void fmpz_poly_factor_van_hoeij(fmpz_poly_factor_t final_fac,
    /* compute heuristic starting precision */
    a = FLINT_MIN(a, _heuristic_van_hoeij_starting_precision(f, r, p));
 
-   /* start Hensel lift */
-   fmpz_poly_factor_init(lifted_fac);
-
-   v = flint_malloc((2*r - 2)*sizeof(fmpz_poly_t));
-   w = flint_malloc((2*r - 2)*sizeof(fmpz_poly_t));
-   link = flint_malloc((2*r - 2)*sizeof(slong));
-
-   for (i = 0; i < 2*r - 2; i++)
+   if (lifted_in == NULL)
    {
-      fmpz_poly_init(v[i]);
-      fmpz_poly_init(w[i]);
-   }
+      /* start Hensel lift */
+      lifted_fac = lifted_own;
+      fmpz_poly_factor_init(lifted_fac);
 
-   prev_exp = _fmpz_poly_hensel_start_lift(lifted_fac, link, v, w, f, fac, a);
+      v = flint_malloc((2*r - 2)*sizeof(fmpz_poly_t));
+      w = flint_malloc((2*r - 2)*sizeof(fmpz_poly_t));
+      link = flint_malloc((2*r - 2)*sizeof(slong));
+
+      for (i = 0; i < 2*r - 2; i++)
+      {
+         fmpz_poly_init(v[i]);
+         fmpz_poly_init(w[i]);
+      }
+
+      prev_exp = _fmpz_poly_hensel_start_lift(lifted_fac, link, v, w, f, fac, a);
+   }
+   else
+   {
+      /* continue the given lift if it is below the starting precision */
+      lifted_fac = lifted_in;
+      v = v_in;
+      w = w_in;
+      link = link_in;
+      prev_exp = prev_in;
+
+      if (a_in < a)
+      {
+         fmpz_t pp;
+         fmpz_init_set_ui(pp, p);
+         prev_exp = _fmpz_poly_hensel_continue_lift(lifted_fac, link, v, w, f,
+                                                    prev_in, a_in, a, pp);
+         fmpz_clear(pp);
+      }
+      else
+         a = a_in;
+   }
 
    /* compute bound */
    fmpz_set_ui(B, r + 1);
@@ -173,7 +210,8 @@ void fmpz_poly_factor_van_hoeij(fmpz_poly_factor_t final_fac,
 
       do {
          fmpz_mat_init(data, r + 1, 2*num_coeffs);
-         num_data_cols = _fmpz_poly_factor_CLD_mat(data, f, lifted_fac, P, num_coeffs);
+         num_data_cols = _fmpz_poly_factor_CLD_mat_ends(data, f, lifted_fac, P,
+                                                  num_coeffs, &lo_used, &hi_used);
 
          for (next_col = prev_num_coeffs; next_col < num_data_cols - prev_num_coeffs; next_col++)
          {
@@ -217,8 +255,15 @@ void fmpz_poly_factor_van_hoeij(fmpz_poly_factor_t final_fac,
          }
 
          prev_num_coeffs = num_coeffs;
-         num_coeffs = FLINT_MIN(2*num_coeffs, (N + 1)/2);
          fmpz_mat_clear(data);
+
+         /* the usable columns form a prefix from each end; if both prefixes
+            stopped before num_coeffs, asking for more coefficients cannot
+            produce new usable columns at this precision */
+         if (lo_used < num_coeffs && hi_used < num_coeffs)
+            break;
+
+         num_coeffs = FLINT_MIN(2*num_coeffs, (N + 1)/2);
 
       } while (num_coeffs != prev_num_coeffs);
 
@@ -239,15 +284,26 @@ cleanup:
    fmpz_mat_clear(col);
    fmpz_mat_clear(M);
    fmpz_clear(bound_sum);
-   fmpz_poly_factor_clear(lifted_fac);
-
-   for (i = 0; i < 2*r - 2; i++)
+   if (lifted_in == NULL)
    {
-      fmpz_poly_clear(v[i]);
-      fmpz_poly_clear(w[i]);
+      fmpz_poly_factor_clear(lifted_fac);
+
+      for (i = 0; i < 2*r - 2; i++)
+      {
+         fmpz_poly_clear(v[i]);
+         fmpz_poly_clear(w[i]);
+      }
+
+      flint_free(v);
+      flint_free(w);
+      flint_free(link);
    }
-   flint_free(v);
-   flint_free(w);
-   flint_free(link);
 }
 
+
+void fmpz_poly_factor_van_hoeij(fmpz_poly_factor_t final_fac,
+         const nmod_poly_factor_t fac, const fmpz_poly_t f, slong exp, ulong p)
+{
+   _fmpz_poly_factor_van_hoeij_with_lift(final_fac, fac, f, exp, p,
+                                         NULL, NULL, NULL, NULL, 0, 0);
+}

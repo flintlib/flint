@@ -1,6 +1,7 @@
 /*
     Copyright (C) 2011 Andy Novocin
     Copyright (C) 2011, 2016 William Hart
+    Copyright (C) 2026 Fredrik Johansson
 
     This file is part of FLINT.
 
@@ -35,7 +36,7 @@ int fmpz_poly_factor_van_hoeij_check_if_solved(fmpz_mat_t M,
    fmpz_mat_t U;
    nmod_poly_t f2, g2, rem;
    int num_facs, res = 0;
-   slong i, j, r;
+   slong i, j, r, big = 1, bigdeg = -1;
    slong * part;
 
    r = lifted_fac->num;
@@ -66,6 +67,62 @@ int fmpz_poly_factor_van_hoeij_check_if_solved(fmpz_mat_t M,
    }
 
    /*
+      Cheap necessary condition before multiplying out (each product is
+      r multiplications of P-sized polynomials): a true factor G (made
+      primitive) of f, with the leading coefficient of f put on it, has
+      constant term lc * prod g_j(0) mod P (symmetric) and this divides
+      lc * f(0). The reconstruction below assumes the same coefficient
+      bound for every block but the largest (which it obtains as the
+      cofactor), so the largest block is skipped and nothing that the
+      reconstruction could accept is rejected here.
+   */
+   /* the largest block is never reconstructed (it is the cofactor of
+      the others), so its coefficients may exceed P/2 */
+   for (i = 1; i <= num_facs; i++)
+   {
+      slong dg = 0;
+      for (j = 0; j < r; j++)
+         if (part[j] == i)
+            dg += fmpz_poly_degree(lifted_fac->p + j);
+      if (dg > bigdeg)
+      {
+         bigdeg = dg;
+         big = i;
+      }
+   }
+
+   if (!fmpz_is_zero(f->coeffs + 0))
+   {
+      fmpz_t c, d;
+      int ok = 1;
+
+      fmpz_init(c);
+      fmpz_init(d);
+      fmpz_mul(d, lc, f->coeffs + 0);
+      for (i = 1; i <= num_facs && ok; i++)
+      {
+         if (i == big)
+            continue;
+         fmpz_mod(c, lc, P);
+         for (j = 0; j < r; j++)
+         {
+            if (part[j] == i)
+            {
+               fmpz_mul(c, c, lifted_fac->p[j].coeffs + 0);
+               fmpz_mod(c, c, P);
+            }
+         }
+         fmpz_smod(c, c, P);
+         if (fmpz_is_zero(c) || !fmpz_divisible(d, c))
+            ok = 0;
+      }
+      fmpz_clear(c);
+      fmpz_clear(d);
+      if (!ok)
+         goto cleanup;
+   }
+
+   /*
       there is a potential 0-1 basis, so make the potential factors
    */
 
@@ -73,6 +130,10 @@ int fmpz_poly_factor_van_hoeij_check_if_solved(fmpz_mat_t M,
 
    for (i = 1; i <= num_facs; i++)
    {
+      /* the largest block is obtained as the cofactor below */
+      if (i == big)
+         continue;
+
       fmpz_poly_set_fmpz(prod, temp_lc);
 
       for (j = 0; j < r; j++)

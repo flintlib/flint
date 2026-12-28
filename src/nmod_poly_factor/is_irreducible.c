@@ -46,9 +46,75 @@ int nmod_poly_is_irreducible_ddf(const nmod_poly_t poly)
     return _nmod_poly_irreducible_gr(poly, 1);
 }
 
+/*
+    For p <= 13: roots and factors of degree at most 4 (the likely
+    obstructions for random inputs) are found by evaluation and gcds, as in
+    gr_poly_is_irreducible; then the rank of the compressed byte Berlekamp
+    matrix decides, in place of Rabin's test.
+*/
+static int
+_nmod_poly_is_irreducible_small_p(const nmod_poly_t f)
+{
+    nmod_poly_t v, vinv, h, g, x;
+    slong n = f->length - 1, d;
+    ulong p = f->mod.n, a;
+    int res = -1;
+
+    for (a = 0; a < p; a++)
+        if (nmod_poly_evaluate_nmod(f, a) == 0)
+            return 0;
+
+    if (n <= 3)
+        return 1;
+
+    if (!nmod_poly_is_squarefree(f))
+        return 0;
+
+    nmod_poly_init_mod(v, f->mod);
+    nmod_poly_init_mod(vinv, f->mod);
+    nmod_poly_init_mod(h, f->mod);
+    nmod_poly_init_mod(g, f->mod);
+    nmod_poly_init_mod(x, f->mod);
+
+    nmod_poly_make_monic(v, f);
+    nmod_poly_reverse(vinv, v, v->length);
+    nmod_poly_inv_series(vinv, vinv, v->length);
+    nmod_poly_set_coeff_ui(x, 1, 1);
+
+    /* h = x^(p^d) mod v */
+    nmod_poly_powmod_x_ui_preinv(h, p, v, vinv);
+    for (d = 2; d <= 4 && 2 * d <= n; d++)
+    {
+        nmod_poly_powmod_ui_binexp_preinv(h, h, p, v, vinv);
+        nmod_poly_sub(g, h, x);
+        nmod_poly_gcd(g, g, v);
+        if (g->length > 1)
+        {
+            res = 0;
+            break;
+        }
+    }
+
+    if (res == -1)
+        res = _nmod_poly_is_irreducible_berlekamp_u8(v);
+
+    nmod_poly_clear(v);
+    nmod_poly_clear(vinv);
+    nmod_poly_clear(h);
+    nmod_poly_clear(g);
+    nmod_poly_clear(x);
+
+    return res;
+}
+
 int
 nmod_poly_is_irreducible(const nmod_poly_t f)
 {
+    if (f->length > 2 &&
+        _nmod_poly_is_irreducible_berlekamp_u8_is_fast(f->mod.n, f->length - 1) &&
+        n_is_prime(f->mod.n))
+        return _nmod_poly_is_irreducible_small_p(f);
+
     return _nmod_poly_irreducible_gr(f, 0);
 }
 

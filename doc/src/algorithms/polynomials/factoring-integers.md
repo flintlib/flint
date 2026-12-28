@@ -1,6 +1,6 @@
 ---
 title: Factoring polynomials over the integers
-summary: The Zassenhaus algorithm (factor modulo a prime, Hensel lift, recombine subsets of the modular factors) and van Hoeij's knapsack method with CLD data and gradual feeding to LLL, as implemented in fmpz_poly_factor, with the reductions that come first (content, powers of x, deflation with Capelli certificates, squarefree factorisation), the choice of the prime and the bounds that make the result provable.
+summary: The Zassenhaus algorithm (factor modulo a prime, Hensel lift, recombine subsets of the modular factors) and van Hoeij's knapsack method with CLD data and gradual feeding to LLL, as implemented in fmpz_poly_factor, with the reductions that come first (content, powers of x, deflation with Capelli certificates, certificates for sums of radicals, squarefree factorisation), the choice of the prime, the bounds that make the result provable, and the methods of Ye and Zhang's Prism used in front of van Hoeij's algorithm (a precision ladder with fast tests for small factors and blocks, and a knapsack lattice reduced in machine words with an exact certificate).
 complexity: Zassenhaus recombination tries up to $2^{r-1}$ subsets of the $r$ modular factors; van Hoeij's algorithm with gradual feeding runs in time polynomial in the degree and the coefficient size, and in practice its cost is dominated by the modular factorisation and the Hensel lifting.
 order: 70
 ---
@@ -22,8 +22,18 @@ recombination into a knapsack problem solved by lattice reduction,
 which is fast in practice and, with the refinements of Belabas, van
 Hoeij, Klüners and Steel [@BHKS2009], van Hoeij and Novocin
 [@vHN2010], and Hart, van Hoeij and Novocin [@HvHN2011], provably
-polynomial. The implementation in FLINT is due to Novocin and Hart and
-follows [@HvHN2011] and [@Nov2008].
+polynomial. The implementation of van Hoeij's algorithm in FLINT is
+due to Novocin and Hart and follows [@HvHN2011] and [@Nov2008].
+
+Since 2026, `fmpz_poly_factor` incorporates methods of the Prism
+implementation of Ye and Zhang [@YZ2026]: the choice of the prime
+([](#prime)), certificates for sums of radicals ([](#radical-sums)),
+lifting in word arithmetic, a *precision ladder* that finds most
+factors far below the precision of the final method ([](#ladder)), a
+symmetry split, and a knapsack lattice reduced in machine words with an
+exact certificate, which replaces van Hoeij's algorithm for up to 128
+local factors ([](#knapsack)). Van Hoeij's and Zassenhaus' algorithms
+remain the final methods for whatever these leave over.
 
 Throughout, $f$ has degree $n$ and leading coefficient $\ell =
 \operatorname{lc}(f) > 0$, and $\|f\|_2$ is the Euclidean norm of its
@@ -41,14 +51,21 @@ primitive polynomials with nonzero constant term:
    locates from real and 2-adic approximations of the roots
    ([](#cubic)).
 2. The factor $x^k$ is split off.
-3. If $f = g(x^d)$ with $d > 1$, the polynomial $g$ of degree $n/d$ is
+3. If $f$ is monic and recognised as a translated sum of radicals, it is
+   irreducible ([](#radical-sums)).
+4. If $f = g(x^d)$ with $d > 1$, the polynomial $g$ of degree $n/d$ is
    factored, and the inflation $h(x^d)$ of each irreducible factor $h$
    of $g$ is handled separately ([](#deflation)).
-4. Otherwise `fmpz_poly_factor_squarefree` computes the squarefree
+5. Otherwise, if one of a few primes $p \nmid \ell$ (growing
+   geometrically after a failure) gives a squarefree image of $f$, then
+   $f$ is squarefree up to its content, since a repeated factor would
+   survive the reduction (`_fmpz_poly_factor_squarefree_by_prime`), and
+   only the content is removed. Failing that,
+   `fmpz_poly_factor_squarefree` computes the squarefree
    factorisation $f = \prod_i g_i^i$ by Yun's algorithm [@Yun1976]
    ([](algorithms/polynomials/squarefree)), with the GCDs of
-   [](algorithms/polynomials/gcd-integers), and each $g_i$ is factored
-   by `_fmpz_poly_factor_zassenhaus`.
+   [](algorithms/polynomials/gcd-integers). Each squarefree part is
+   factored by `_fmpz_poly_factor_zassenhaus`.
 
 ### Deflation and Capelli's theorem {#deflation}
 
@@ -71,7 +88,50 @@ criterion means $\theta^{(q^f - 1)/p} \ne 1$ when $p \mid q^f - 1$.
 witness with a budget linear in $\deg h$; if it finds one, $h(x^p)$ is
 irreducible, and otherwise $h(x^p)$ is factored by the general
 algorithm at degree $p \deg h$, which is still smaller than factoring
-$f$ from scratch.
+$f$ from scratch. When $d \deg h \le 128$, $h(x^d)$ is factored
+directly by the general algorithm, which is then cheaper than the chain
+of tests.
+
+### Sums of radicals {#radical-sums}
+
+The Swinnerton-Dyer polynomials and their relatives, the minimal
+polynomials of $\sqrt{a_1} + \cdots + \sqrt{a_k}$, have degree $n =
+2^k$ and split into factors of degree at most 2 modulo every prime, the
+worst case for every recombination method. They are recognised and
+certified directly, following [@YZ2026].
+
+::: lemma {#lem-radical-sum}
+Let $a_1, \ldots, a_k$ be integers that are multiplicatively
+independent modulo squares (together with $-1$: no nonempty product of
+them is a square, up to sign). Then $\theta = \sum_i \sqrt{a_i}$ has
+degree $2^k$ over $\mathbb{Q}$, and its minimal polynomial is
+$\prod_{e \in \{\pm 1\}^k} (x - \sum_i e_i \sqrt{a_i})$.
+:::
+
+::: proof
+By Kummer theory $K = \mathbb{Q}(\sqrt{a_1}, \ldots, \sqrt{a_k})$ has
+degree $2^k$, and its Galois group acts on the $\sqrt{a_i}$ by all sign
+changes. The $2^k$ conjugates $\sum_i e_i \sqrt{a_i}$ of $\theta$ are
+distinct (two of them coinciding would give a linear relation between
+the $\sqrt{a_i}$ over $\mathbb{Q}$), so $\theta$ generates $K$.
+:::
+
+`_fmpz_poly_factor_is_radical_sum` takes a monic $f$ of degree $n = 2^k
+\ge 64$, shifts it to $g(x) = f(x + c)$ with $c = -f_{n-1}/n$, which must
+be an integer, and requires $g$ to be even (the coefficient of
+$x^{n-3}$ is checked before the Taylor shift). If $g$ is the polynomial
+of the lemma, its roots $\beta$ satisfy
+$$
+\log \Bigl( 2^{-k} \sum_\beta e^{t \beta} \Bigr) = \sum_{i=1}^k \log
+\cosh (t \sqrt{a_i}),
+$$
+so the power sums of the roots of $g$ determine the power sums of the
+$a_i$, hence a polynomial of degree $k$ with roots $a_i$. If this
+polynomial has $k$ distinct integer roots (of at most 128 bits) that are
+independent modulo squares, which is decided by factoring them and
+Gaussian elimination over $\mathbb{F}_2$, the product of the lemma is
+rebuilt and compared with $g$. Only an exact match is accepted, so the
+test is a proof of irreducibility; otherwise nothing is claimed.
 
 ### Cubics {#cubic}
 
@@ -162,16 +222,38 @@ irreducible factor $g$ of $f$ in $\Z[x]$ reduces to $\operatorname{lc}(g)
 being disjoint. In particular $f$ has at most $r$ irreducible factors,
 and it is irreducible if $r = 1$.
 
-`_fmpz_poly_factor_zassenhaus` factors $f$ modulo the first three
-admissible primes, starting from 2, and keeps the one with the fewest
-factors, since the cost of recombination grows with $r$. The factor
-degrees modulo all three primes are combined: a true factor of degree
-$k$ is a product of modular factors of total degree $k$ modulo each
-prime, so $k$ must be a subset sum of the modular degrees for all
-three. The `zassenhaus_prune` functions maintain the set of such
-degrees; if it contains no degree strictly between 0 and $n$, the
-polynomial is irreducible, and otherwise subsets of an impossible
-degree are skipped during recombination. By Chebotarev's density
+`_fmpz_poly_factor_choose_prime` examines several admissible primes,
+keeps the one with the fewest factors, since the cost of recombination
+grows with $r$, and combines the factor degrees of all of them: a true
+factor of degree $k$ is a product of modular factors of total degree
+$k$ modulo each prime, so $k$ must be a subset sum of the modular
+degrees for every prime examined. The `zassenhaus_prune` functions
+maintain the set of such degrees; if it contains no degree strictly
+between 0 and $n$, the polynomial is irreducible, and otherwise subsets
+of an impossible degree are skipped during recombination. Following
+[@YZ2026], the prime is chosen as follows.
+
+- Only the distinct-degree factorisation of each image is computed,
+  which suffices for the degree sets; the equal-degree splitting is
+  done once, for the chosen prime. For $p \le 13$ and moderate degrees
+  the byte version of Berlekamp's algorithm replaces the distinct-degree
+  factorisation ([](algorithms/polynomials/factoring-finite-fields#berlekamp-u8)).
+- The number of primes depends on the cost of what they can save: one
+  to three primes when the degree is large compared with the coefficient
+  size $H$ (in bits), since a modular factorisation then costs more than
+  the lifting that a better prime would save, and up to 8 (16 when $H
+  \ge 8n$) while the lifting is expensive and the degree set keeps
+  shrinking, or when the best image has unusually many factors, all of
+  the same degree. With a large leading coefficient at least three
+  primes are examined.
+- Inadmissible primes come in runs: products of many low-degree factors
+  are not squarefree modulo many small primes, and the leading
+  coefficient or the constant term may be divisible by all small primes
+  (a primorial, say). After three consecutive failures of squarefreeness,
+  or sixteen of the two coefficients (which are checked first, at little
+  cost), the candidate primes grow geometrically instead of
+  consecutively. Since only the primes dividing $\ell$, $f(0)$ or the
+  discriminant are inadmissible, the search always ends. By Chebotarev's density
 theorem, the factor degrees modulo a random prime are the cycle lengths
 of a random element of the Galois group, so for a polynomial with
 Galois group $S_n$, the typical case, $r$ is about $\log n$ on
@@ -261,7 +343,11 @@ The number of subsets tried is at most $\sum_{k \le r/2}
 cheap by `fmpz_poly_divides`, which first compares the constant
 coefficients and the values at 1. This is fast when $r$ is small, the
 typical case, and hopeless when $r$ is large. FLINT uses Zassenhaus
-recombination for $r \le 8$.
+recombination when few local factors remain after the precision ladder
+([](#ladder)): at most 5 at degree at most 64, or at most 8 when the
+Mignotte precision is less than about four times van Hoeij's starting
+precision; for the few classes left by the knapsack reduction
+([](#knapsack)); and in `fmpz_poly_factor_zassenhaus`.
 
 ## Van Hoeij's algorithm {#van-hoeij}
 
@@ -397,6 +483,218 @@ precision is doubled and the Hensel lift continued with
 50 for $r > 200$) coefficients from each end instead of 10 when $3r >
 n + 1$.
 
+## The precision ladder {#ladder}
+
+`_fmpz_poly_factor_lift_recombine` performs the lifting and
+recombination for `fmpz_poly_factor`. It uses methods of the Prism
+implementation [@YZ2026] to remove as many factors as possible at low
+precision, and hands whatever is left to one of the final methods,
+which certify the result. Let $f$ be squarefree and primitive with
+$r$ local factors modulo $p$.
+
+1. *Symmetry split.* If $r \ge 64$ and $n \ge 192$, the gcds of $f$
+   with $f(-x)$ and with the reversal of $f$ are computed modulo $p$;
+   if one has large degree, the gcd over $\Z$ is a proper factor of
+   $f$, and both parts are factored from scratch. This removes, at the
+   cost of a few multiplications, the factors $h$ that occur together
+   with $h(-x)$ or with their reversal, which would otherwise multiply
+   the number of local factors.
+2. *Lifting in word arithmetic.* The local factors are lifted to the
+   largest power $P = p^a < 2^{\mathrm{FLINT\_BITS} - 2}$ by
+   `_fmpz_poly_hensel_start_lift_nmod`, which runs the quadratic
+   multifactor lift with `nmod_poly` arithmetic and produces the same
+   Hensel tree as `_fmpz_poly_hensel_start_lift`.
+3. *Single factors and pairs.* Each local factor $g_i$, and each pair of
+   local factors of total degree at most 4, is tested as a true factor
+   (see below).
+4. *Block search by traces*, for more than 10 local factors and a
+   leading coefficient of at most 20 bits (see below).
+5. *The ladder.* The precision is doubled, continuing the Hensel lift,
+   and the single factors (and the block search, when the tables are
+   small) are tested again at each level, until the precision reaches
+   that of the final method for the remaining cofactor: van Hoeij's
+   starting precision, or the Mignotte precision if Zassenhaus
+   recombination will finish.
+6. *The final method.* The cofactor is irreducible if one local factor
+   remains or if the degree sets admit no proper factor; a remaining
+   sum of radicals is certified as in [](#radical-sums). Otherwise
+   the knapsack reduction ([](#knapsack)) is tried for 14 to 128 local
+   factors, and then van Hoeij's algorithm, continuing the lift of the
+   ladder when no factor has been removed, or Zassenhaus recombination
+   on the lift of the ladder. Before van Hoeij's algorithm on at least
+   128 local factors of a polynomial of degree at least 512, 12 more
+   primes are examined, and one with at most 90% of the local factors
+   is used instead.
+
+**Tests for factors.** A candidate $G$ for a set $S$ of local factors
+is reconstructed from the monic product $h \equiv \prod_{i \in S} g_i$
+modulo $P$ by rational reconstruction of its coefficients, scaled by
+a common denominator ([](algorithms/number-theory/rational-reconstruction)):
+if $G$ is primitive with $\|G\|_\infty \le N$, $\operatorname{lc}(G)
+\le D$ and $2 N D < P$, then $\operatorname{lc}(G)\, h \equiv G$ is
+recovered. This requires only about twice the size of the
+coefficients of $G$, however large $\ell$ is, whereas the Zassenhaus
+bound of [](#lem-recover) includes the factor $\ell$. A candidate is
+accepted if $G \bmod p$ is a scalar multiple of $\prod_{i \in S} g_i
+\bmod p$ and $G$ divides the cofactor modulo a word-size prime $q$.
+For a single local factor $G$ is then irreducible, since $G \bmod p$
+is irreducible of the same degree; a pair or block is factored again
+(by the small-degree methods, the degree sets or Zassenhaus' algorithm),
+since it could be a product of true factors. The accepted factors are
+divided out of the cofactor exactly, by one division when the cofactor
+is next needed. If that division fails, which needs a false positive
+modulo $q$, everything found by the ladder is discarded and van Hoeij's
+algorithm is run on the original local factors.
+
+**Block search by traces.** Let $s_i = \ell \sum \alpha$ over the
+$p$-adic roots $\alpha$ of $g_i$, computed modulo $P$ from the
+subleading coefficient of $g_i$. For the set $S$ of local factors of a
+true factor $G$ of degree $k$, the sum $\sum_{i \in S} s_i =
+-(\ell / \operatorname{lc}(G))\, G_{k-1}$ is an integer of the size of
+the coefficients of $G$ times $\ell$, hence small when $\ell$ and $G$
+are, whereas the sum over any other set is a random residue modulo $P$.
+The sums over all sets of at most 3 active local factors (of total
+degree at most half the degree of the cofactor) are tabulated and
+sorted by a one-pass bucket sort; blocks of up to 6 local factors are
+found as single entries with a small sum or as pairs of entries with
+a small sum (meet in the middle). Every proposal must pass two more
+necessary conditions: the second power sum of the roots, times
+$\ell^2$, must be small, and the product of the constant terms, times
+$\ell$, must divide $\ell f(0)$. It is then tested as above. The work
+is bounded by a budget, and the search is abandoned when many
+proposals fail, which happens for structured inputs whose traces sum
+to zero identically.
+
+### Knapsack reduction in machine words {#knapsack}
+
+For 14 to 128 remaining local factors,
+`_fmpz_poly_factor_knapsack_classes` finds the knapsack structure of
+[](#lattice) with a single lattice reduction in machine words, following
+[@YZ2026]. Its output is not a factorisation but a partition of the
+local factors into *classes* that is certified to refine the true one:
+local factors of different irreducible factors are never in the same
+class. One class proves that the cofactor is irreducible.
+
+*Data.* Columns are CLD coefficients of $f g_i'/g_i$ at both ends,
+taken in order of increasing CLD bound $B_t$ (computed lazily);
+columns whose values are small for every local factor carry no
+information (for instance half of them when $f$ is even) and are
+dropped. With $s$ usable bits for a column, each value $v_i \in [0, P)$
+is rounded to $x_i = \lfloor v_i 2^s / P \rceil \bmod 2^s$.
+
+::: lemma {#lem-knapsack-rounding}
+If $P \ge 2^{s+2} B_t$ and $S$ is the set of local factors of a true
+factor, then $\sum_{i \in S} x_i$ is congruent modulo $2^s$ to an
+integer of absolute value at most $\lfloor |S|/2 \rfloor$. The same
+holds for the slices $\lfloor x_i / 2^{W j} \rceil \bmod 2^W$ of $x_i$,
+$j \ge 0$, provided that $s \ge W (j + 1)$ and $2^{W j} > |S|$ for $j >
+0$.
+:::
+
+::: proof
+$\sum_{i \in S} v_i = V + mP$ with $|V| \le B_t$ the integer
+coefficient of $f G'/G$. Hence $\sum_i x_i = m 2^s + V 2^s / P + E$
+with $|V 2^s / P| \le 1/4$ and $|E| \le |S|/2$ from the roundings, and
+the integer $\sum_i x_i - m 2^s$ has absolute value at most $|S|/2 +
+1/4$, so at most $\lfloor |S|/2 \rfloor$. For a slice, the sum is $m
+2^{s - Wj} + \epsilon / 2^{Wj} + E'$ with $|\epsilon| \le \lfloor
+|S|/2 \rfloor$ and $|E'| \le |S|/2$; the first term vanishes modulo
+$2^W$, and the rest is less than $\lfloor |S|/2 \rfloor + 1$ in
+absolute value when $2^{Wj} > |S|$.
+:::
+
+*Lattice.* With $K$ slice columns of $W_c \le 44$ bits each, the lattice
+is generated by the rows $(2^w e_i, a_i)$, $1 \le i \le r$, where $a_i$
+holds the slices of local factor $i$, and by $2^{W_c}$ times the unit
+vectors of the slice coordinates; it has dimension $m = r + K \le 256$.
+All entries fit in a word. The number of bits, the weight $w$ and the
+LLL parameter $\delta$ depend on $r$ (about $r \log_2 r + r^2/64$
+bits, $w$ from 4 to 7, $\delta$ from 0.82 to 0.96, the tuning of
+[@YZ2026]). By [](#lem-knapsack-rounding), the indicator vector of a
+true factor with at most $\lfloor r/2 \rfloor$ local factors has
+squared norm at most
+$$
+\beta = \lfloor r/2 \rfloor 4^w + K \lfloor r/4 \rfloor^2.
+$$
+The basis is reduced by LLL with a floating-point Gram–Schmidt system
+and integer row operations modulo $2^{64}$. Nothing computed in floating
+point is trusted.
+
+::: theorem Certificate {#thm-knapsack-certificate}
+Let $Y$ be the reduced basis, interpreted with entries in
+$[-2^{63}, 2^{63})$, and suppose that
+
+1. every row of $Y$ lies in the lattice (checked exactly, modulo
+   $2^{W_c + w}$ for each slice);
+2. $U = T Y$ for an integral lower triangular $T$ with diagonal entries
+   $2^{b_i}$, and $U U^{\mathsf T} \succeq \operatorname{diag}(D_1,
+   \ldots, D_m)$ with $D_i > 0$;
+3. $\prod_i \|u_i\|^2 < 4 \cdot 4^{\sum_i b_i} \det(L)^2$.
+
+Then $Y$ is a basis of the lattice $L$, and every vector of $L$ of
+squared norm at most $\beta$ is an integer combination of $y_1, \ldots,
+y_k$, where $k$ is the largest index with $D_k \le 4^{b_k} \beta$ (or 0).
+:::
+
+::: proof
+By 2, $U U^{\mathsf T}$ is positive definite, so $Y$ is nonsingular,
+and by 1 its rows span a sublattice of $L$. The squared Gram–Schmidt
+lengths of $U$ are $\det G_i / \det G_{i-1}$ for the leading principal
+submatrices $G_i$ of $U U^{\mathsf T}$, that is $1 / (G_i^{-1})_{ii}
+\ge D_i$, since $G_i \succeq \operatorname{diag}(D_1, \ldots, D_i)$. As
+$T$ is lower triangular, $u_i^* = 2^{b_i} y_i^*$, so $\|y_i^*\|^2 \ge
+D_i / 4^{b_i}$. By Hadamard's inequality and 3, $|\det Y| = |\det U| /
+2^{\sum b_i} < 2 \det L$, so the index of the span of $Y$ in $L$ is 1.
+For $i > k$, $\|y_i^*\|^2 > \beta$, and the second statement follows
+from [](#lem-lll-removal).
+:::
+
+The transformation $T$ is obtained by rounding the inverse Gram–Schmidt
+transformation computed in floating point, scaled so that the entries
+of $U$ stay below $2^{41}$ and all products fit in 128 bits; the
+bound $U U^{\mathsf T} \succeq \operatorname{diag}(D)$ comes from
+weighted Gershgorin bounds on the exact Gram matrix, rounded in the
+safe direction. If the certificate fails, a second reduction with a
+larger $\delta$ is tried.
+
+::: corollary {#cor-knapsack-classes}
+Call two local factors equivalent if they have the same coordinates in
+$y_1, \ldots, y_k$. Then the classes refine the true factorisation.
+:::
+
+::: proof
+At most one irreducible factor has more than $r/2$ local factors. Two
+local factors $i, j$ of different irreducible factors therefore lie in
+the same set and not the other for some irreducible factor with at most
+$r/2$ local factors. Its indicator vector is a combination of $y_1,
+\ldots, y_k$, so one of these rows has different coordinates $i$ and
+$j$.
+:::
+
+If the precision is too low for the required bits, the function
+reports the precision that would suffice; the ladder then continues the
+lift once and retries. With $r \ge 48$ and as many classes as local
+factors, it retries with a quarter more bits, and if that or the
+certificate fails, with columns that are random combinations of up to
+32 CLD coefficients with multipliers below $2^{16}$ (the bound of a
+combination is the same combination of the bounds), which avoids
+structural relations between individual coefficients.
+
+The classes are used as follows. The product of each class but the
+largest is reconstructed and divided out, as in van Hoeij's solution
+check; if all divide, they are the irreducible factors (a class
+product that divides $f$ is a product of true factors whose local
+factors form that class, hence a single true factor, since the classes
+refine the factorisation), and the cofactor is the last one. Otherwise
+the class products are taken as new local factors, and the ladder is
+run on them; for at most 6 classes, single classes are tested as the
+precision doubles, which finds the factors at about twice their size,
+and the subset search of Zassenhaus' algorithm finishes.
+
+The word-size implementation needs 64-bit words; on 32-bit
+configurations `_fmpz_poly_factor_knapsack_classes` returns no
+information and van Hoeij's algorithm is used.
+
 ## Complexity {#complexity}
 
 For a polynomial of degree $n$ with $b$-bit coefficients, the
@@ -409,9 +707,11 @@ algorithm with gradual feeding runs in time polynomial in $n$ and $b$
 the LLL work is small unless $r$ is large and there are many factors
 of similar degree. The classical worst cases of the Zassenhaus
 algorithm, such as the Swinnerton-Dyer polynomials of degree $n = 2^k$,
-which have $n/2$ factors modulo every prime, are easy: proving
-$S_7(x + 1)$, of degree 128, irreducible takes about 0.1 seconds on
-the x86-64 machine used for this documentation.
+which have $n/2$ factors modulo every prime, are easy: they and their
+translates are certified irreducible directly ([](#radical-sums)), in
+about 10 milliseconds for $S_{10}$ of degree 1024 on the x86-64 machine
+used for this documentation, and van Hoeij's algorithm alone needs about
+0.1 seconds for $S_7(x + 1)$ of degree 128.
 
 ## Use in FLINT {#use}
 
@@ -419,10 +719,15 @@ the x86-64 machine used for this documentation.
   calls `_fmpz_poly_factor_zassenhaus` with cutoff 8 and van Hoeij's
   algorithm enabled; `fmpz_poly_factor_zassenhaus` uses only the
   Zassenhaus recombination.
-- `_fmpz_poly_factor_zassenhaus` chooses the prime, lifts with
-  `fmpz_poly_hensel_lift_once` to the Mignotte precision and calls
-  `fmpz_poly_factor_zassenhaus_recombination_with_prune`, or calls
-  `fmpz_poly_factor_van_hoeij` when $r > 8$.
+- `_fmpz_poly_factor_zassenhaus` chooses the prime with
+  `_fmpz_poly_factor_choose_prime`. With van Hoeij's algorithm enabled
+  it calls `_fmpz_poly_factor_lift_recombine` ([](#ladder)), which uses
+  `_fmpz_poly_hensel_start_lift_nmod`,
+  `_fmpz_poly_factor_knapsack_classes` and, as final methods,
+  `_fmpz_poly_factor_van_hoeij_with_lift` and
+  `fmpz_poly_factor_zassenhaus_recombination_with_prune`. Otherwise it
+  lifts with `fmpz_poly_hensel_lift_once` to the Mignotte precision and
+  calls `fmpz_poly_factor_zassenhaus_recombination_with_prune`.
 - `fmpz_poly_factor_van_hoeij` uses `_fmpz_poly_hensel_start_lift`,
   `_fmpz_poly_hensel_continue_lift`, `_fmpz_poly_factor_CLD_mat`,
   `fmpz_mat_next_col_van_hoeij`, `fmpz_lll_with_removal_ulll` (with
@@ -437,4 +742,4 @@ the x86-64 machine used for this documentation.
   ([](algorithms/multivariate/overview)); polynomials over number fields
   and finite fields have their own modules.
 
-::: functions fmpz_poly_factor fmpz_poly_factor_zassenhaus _fmpz_poly_factor_zassenhaus fmpz_poly_factor_van_hoeij fmpz_poly_factor_squarefree fmpz_poly_factor_zassenhaus_recombination_with_prune _fmpz_poly_factor_inflation_is_irreducible_capelli :::
+::: functions fmpz_poly_factor fmpz_poly_factor_zassenhaus _fmpz_poly_factor_zassenhaus fmpz_poly_factor_van_hoeij fmpz_poly_factor_squarefree fmpz_poly_factor_zassenhaus_recombination_with_prune _fmpz_poly_factor_inflation_is_irreducible_capelli _fmpz_poly_factor_choose_prime _fmpz_poly_factor_lift_recombine _fmpz_poly_factor_knapsack_classes _fmpz_poly_factor_knapsack_word _fmpz_poly_factor_is_radical_sum :::

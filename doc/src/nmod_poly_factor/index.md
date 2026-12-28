@@ -164,7 +164,11 @@ gives the empty factorisation and returns the constant (0 for the zero
 polynomial).
 
 ::: details
-This is `gr_poly_factor_finite_field` over the `nmod` context. If `input`
+If $p \le 13$ and the degree of `input` lies in the range of
+`_nmod_poly_factor_berlekamp_u8_is_fast`, the squarefree factors are
+split by the byte version of Berlekamp's algorithm
+(`_nmod_poly_factor_berlekamp_u8`). Otherwise this is
+`gr_poly_factor_finite_field` over the `nmod` context. If `input`
 is a polynomial in $x^m$ for some $m \ge 2$, it is first deflated, and
 the factors $g(x)$ of the deflated polynomial are replaced by the factors
 of $g(x^m)$. The squarefree factors of the (deflated) input of degree
@@ -195,6 +199,58 @@ exponents, to `res`, using the Cantor–Zassenhaus algorithm, Berlekamp's
 algorithm or the Kaltofen–Shoup algorithm (with deflation, as in
 `nmod_poly_factor`). The leading coefficient of `f` is discarded;
 nothing is appended for a constant `f`.
+:::
+
+::: function
+slong _nmod_poly_factor_berlekamp_u8(nmod_poly_factor_t res, const nmod_poly_t f, flint_rand_t state)
+
+Given monic squarefree `f` of degree at least 1 modulo a prime $p \le 13$
+(`NMOD_POLY_FACTOR_BERLEKAMP_U8_MAX_P`), appends its irreducible factors
+to `res` and returns their number. Uses Berlekamp's algorithm with the
+matrix stored one entry per byte and compressed by the rows $x^{pj} -
+x^j$, after removing factors of small degree by gcds; see
+[](algorithms/polynomials/factoring-finite-fields#berlekamp-u8). The
+memory is about $n^2 (1 - 1/p)$ bytes for degree $n$. Returns 0 and
+does nothing if $p > 13$.
+:::
+
+::: function
+slong _nmod_poly_factor_berlekamp_u8_ddf(nmod_poly_factor_t res, slong ** degs, const nmod_poly_t f, flint_rand_t state)
+
+Like `nmod_poly_factor_distinct_deg`: sets `res` to factors of the monic
+squarefree `f` (modulo a prime $p \le 13$) and `(*degs)[i]` to the
+degree of the irreducible factors of entry $i$, reallocating `*degs` as
+needed, and returns the number of irreducible factors. Entries of small
+degree may be products of several irreducible factors of the same
+degree; the factors found by Berlekamp's algorithm are irreducible.
+:::
+
+::: function
+int _nmod_poly_is_irreducible_berlekamp_u8(const nmod_poly_t f)
+
+Given a squarefree `f` of degree $n \ge 2$ modulo a prime $p \le 13$,
+returns whether it is irreducible: by the rank of the compressed byte
+Berlekamp matrix of [](algorithms/polynomials/factoring-finite-fields#berlekamp-u8),
+which needs only an LU decomposition. Throws for $p > 13$. The memory is
+about $n^2 (1 - 1/p)$ bytes.
+:::
+
+::: function
+int _nmod_poly_is_irreducible_berlekamp_u8_is_fast(ulong p, slong n)
+
+Returns whether `nmod_poly_is_irreducible` uses
+`_nmod_poly_is_irreducible_berlekamp_u8` (after its cheap filters) for
+degree $n$ modulo $p$: a range of degrees for $p \le 13$, measured on
+x86-64.
+:::
+
+::: function
+int _nmod_poly_factor_berlekamp_u8_is_fast(ulong p, slong n)
+
+Returns whether `_nmod_poly_factor_berlekamp_u8` is expected to be faster
+than the distinct-degree factorisation for degree $n$ modulo $p$ (a band
+of degrees for $p \le 13$, measured on x86-64; see
+[](algorithms/polynomials/factoring-finite-fields#choice)).
 :::
 
 ::: function
@@ -267,11 +323,15 @@ case, constant polynomials, including zero, are considered irreducible
 
 ::: details
 For $p \le \max(200, 2\,\mathrm{len}(f))$ the function first looks for a
-root by evaluating $f$ at every element of $\mathbb{F}_p$. For degree
-below 600 it then uses `nmod_poly_is_irreducible_ddf`; for higher
-degrees it checks squarefreeness, looks for factors of degree at most 4
-with $\gcd(f, x^{p^i} - x)$, and finishes with Rabin's test computed by
-modular composition (`gr_poly_is_irreducible_rabin`). See
+root by evaluating $f$ at every element of $\mathbb{F}_p$. For $p \le 13$
+and degrees in the range of `_nmod_poly_is_irreducible_berlekamp_u8_is_fast`
+it then checks squarefreeness, looks for factors of degree at most 4
+with $\gcd(f, x^{p^i} - x)$, and decides with
+`_nmod_poly_is_irreducible_berlekamp_u8`. Otherwise, for degree below 600
+it uses `nmod_poly_is_irreducible_ddf`; for higher degrees it checks
+squarefreeness, looks for factors of degree at most 4, and finishes with
+Rabin's test computed by modular composition
+(`gr_poly_is_irreducible_rabin`). See
 [](algorithms/polynomials/irreducibility).
 :::
 :::

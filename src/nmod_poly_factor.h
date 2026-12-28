@@ -2,7 +2,7 @@
     Copyright (C) 2007, David Howden
     Copyright (C) 2010, 2011 William Hart
     Copyright (C) 2011 Sebastian Pancratz
-    Copyright (C) 2011 Fredrik Johansson
+    Copyright (C) 2011, 2026 Fredrik Johansson
     Copyright (C) 2015 Tommy Hofmann
 
     This file is part of FLINT.
@@ -95,6 +95,56 @@ void nmod_poly_factor_kaltofen_shoup(nmod_poly_factor_t res,
                                      const nmod_poly_t poly);
 
 void nmod_poly_factor_squarefree(nmod_poly_factor_t res, const nmod_poly_t f);
+
+/* Berlekamp with a byte matrix for p <= 13 (f monic squarefree) */
+#define NMOD_POLY_FACTOR_BERLEKAMP_U8_MAX_P 13
+
+slong _nmod_poly_factor_berlekamp_u8(nmod_poly_factor_t res,
+    const nmod_poly_t f, flint_rand_t state);
+
+/* as nmod_poly_factor_distinct_deg (entry i of res is the product of the
+   factors of degree (*degs)[i]); factors of degree above a small bound are
+   separated completely. Returns the number of irreducible factors. */
+slong _nmod_poly_factor_berlekamp_u8_ddf(nmod_poly_factor_t res,
+    slong ** degs, const nmod_poly_t f, flint_rand_t state);
+
+/* whether _nmod_poly_factor_berlekamp_u8 is expected to beat the
+   distinct-degree factorisation for degree n modulo p; measured with
+   native, AVX2-only and baseline x86-64 builds. The upper limits also bound
+   the memory, about n^2 (1 - 1/p) bytes. */
+FLINT_FORCE_INLINE int
+_nmod_poly_factor_berlekamp_u8_is_fast(ulong p, slong n)
+{
+    if (p == 2)
+        return n >= 24 && n <= 32768;
+    if (p == 3)
+        return n >= 48 && n <= 16384;
+    if (p <= 7)
+        return n >= 96 && n <= 8192;
+    if (p <= NMOD_POLY_FACTOR_BERLEKAMP_U8_MAX_P)
+        return n >= 128 && n <= 8192;
+    return 0;
+}
+
+/* whether f (squarefree, degree >= 2, p <= 13) is irreducible, by the rank
+   of the compressed byte Berlekamp matrix */
+int _nmod_poly_is_irreducible_berlekamp_u8(const nmod_poly_t f);
+
+/* whether nmod_poly_is_irreducible uses it (after cheap filters) in place
+   of Rabin's test; measured on x86-64 */
+FLINT_FORCE_INLINE int
+_nmod_poly_is_irreducible_berlekamp_u8_is_fast(ulong p, slong n)
+{
+    if (p == 2)
+        return n >= 8 && n <= 8192;
+    if (p == 3)
+        return n >= 24 && n <= 4096;
+    if (p <= 7)
+        return n >= 32 && n <= 2048;
+    if (p <= NMOD_POLY_FACTOR_BERLEKAMP_U8_MAX_P)
+        return n >= 96 && n <= 1536;
+    return 0;
+}
 
 ulong nmod_poly_factor_with_berlekamp(nmod_poly_factor_t result,
     const nmod_poly_t input);

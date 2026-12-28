@@ -400,8 +400,45 @@ first proper split, recomputing the matrix for each part. The kernel
 costs $O(n^\omega)$, the matrix $O(n M(n))$, and each split attempt
 $O(M(n) \log q)$; since random splits are balanced on average, the
 expected total is $O(n^\omega + n M(n) \log r + M(n) \log q \log r)$.
-The cubic linear algebra makes the algorithm uncompetitive for large $n$
-in FLINT, where it serves mainly as an independent check.
+The cubic linear algebra makes the generic implementation uncompetitive
+for large $n$, where it serves mainly as an independent check.
+
+### Byte matrices for very small primes {#berlekamp-u8}
+
+For $p \le 13$ the matrix can instead be stored with one entry per
+byte, and the linear algebra becomes fast enough for Berlekamp's
+algorithm to beat the distinct-degree factorisation over a range of
+degrees. `_nmod_poly_factor_berlekamp_u8` implements this variant for
+prime fields, following the Prism implementation of Ye and Zhang
+[@YZ2026].
+
+- *The matrix.* The rows $x^{p i} \bmod g$ are built one from the
+  previous one by a shift by $p$ places, folding in the $p$ top
+  coefficients with tabulated multiples of $x^{n+k} \bmod g$; for $p \le
+  13$ a sum of $p + 1$ residues fits in a byte, so each row needs a
+  single reduction.
+- *Compression.* For $1 \le j \le \lfloor (n-1)/p \rfloor$ the row
+  $x^{pj} - x^j$ of $Q - I$ needs no reduction at all, and these rows
+  are independent. Working modulo their span, which identifies the
+  coordinates along each chain $j, pj, p^2 j, \ldots$, leaves a system
+  with only $n - \lfloor (n-1)/p \rfloor$ unknowns, a saving of half of
+  the matrix for $p = 2$. The discarded coordinates of a kernel vector
+  are recovered by back substitution along the chains.
+- *The kernel.* An LU decomposition in the style of
+  `nmod_mat_lu_recursive`, with the Schur complements computed by the
+  byte matrix product `_nmod_mat_mul_u8` and the panels factored after
+  transposition, gives the left kernel without transposing the matrix.
+
+Factors of small degree are first removed by $\gcd(g, x^{p^d} - x)$ for
+$d = 1, 2, \ldots$ (up to 8, and beyond $d = 2$ only while many factors
+are found), which costs little and makes the matrix smaller. The factors
+are then separated by gcds of $g$ with $b - a$, $a \in \mathbb{F}_p$, for
+random $b$ in the Berlekamp subalgebra. `_nmod_poly_factor_berlekamp_u8_ddf`
+returns the same information as a distinct-degree factorisation (and
+more: the factors found by Berlekamp's algorithm are already
+irreducible), which is what the factorisation of integer polynomials
+needs to choose a prime ([](algorithms/polynomials/factoring-integers#prime)).
+The memory is about $n^2 (1 - 1/p)$ bytes.
 
 ## The complete algorithms and FLINT's choice {#choice}
 
@@ -420,6 +457,14 @@ each squarefree factor separately.
   modulo the piece.
 - `gr_poly_factor_berlekamp` is described above.
 
+`nmod_poly_factor` uses the byte version of Berlekamp's algorithm
+([](#berlekamp-u8)) for each squarefree part when $p \le 13$ and the
+degree lies in a measured band (`_nmod_poly_factor_berlekamp_u8_is_fast`):
+$24 \le n \le 32768$ for $p = 2$, $48 \le n \le 16384$ for $p = 3$, $96
+\le n \le 8192$ for $p = 5, 7$ and $128 \le n \le 8192$ for $p = 11, 13$
+(the crossovers were measured with native, AVX2-only and baseline x86-64
+builds; the upper limits also bound the memory). Otherwise, and for the
+other finite field types,
 `gr_poly_factor_finite_field` (after deflation) uses Cantor–Zassenhaus
 for degree
 $$

@@ -2,7 +2,7 @@
     Copyright (C) 2007 David Howden
     Copyright (C) 2007, 2008, 2009, 2010, 2022 William Hart
     Copyright (C) 2008 Richard Howell-Peak
-    Copyright (C) 2011 Fredrik Johansson
+    Copyright (C) 2011, 2026 Fredrik Johansson
 
     This file is part of FLINT.
 
@@ -19,6 +19,48 @@
 
 #include "nmod_poly_factor_gr.h"
 
+/* squarefree factorisation, then _nmod_poly_factor_berlekamp_u8 on the
+   squarefree parts in its range (nmod_poly_factor on the others) */
+static ulong
+_nmod_poly_factor_small_p(nmod_poly_factor_t res, const nmod_poly_t input)
+{
+    nmod_poly_t g;
+    nmod_poly_factor_t sq, F;
+    flint_rand_t state;
+    ulong lc = input->coeffs[input->length - 1];
+    slong i, j;
+
+    nmod_poly_init_mod(g, input->mod);
+    nmod_poly_make_monic(g, input);
+    nmod_poly_factor_init(sq);
+    nmod_poly_factor_squarefree(sq, g);
+    flint_rand_init(state);
+
+    res->num = 0;
+    for (i = 0; i < sq->num; i++)
+    {
+        const nmod_poly_struct * h = sq->p + i;
+        slong d = h->length - 1;
+
+        nmod_poly_factor_init(F);
+        if (d == 1)
+            nmod_poly_factor_insert(F, h, 1);
+        else if (_nmod_poly_factor_berlekamp_u8_is_fast(h->mod.n, d))
+            _nmod_poly_factor_berlekamp_u8(F, h, state);
+        else
+            nmod_poly_factor(F, h);
+
+        for (j = 0; j < F->num; j++)
+            nmod_poly_factor_insert(res, F->p + j, F->exp[j] * sq->exp[i]);
+        nmod_poly_factor_clear(F);
+    }
+
+    flint_rand_clear(state);
+    nmod_poly_factor_clear(sq);
+    nmod_poly_clear(g);
+    return lc;
+}
+
 ulong
 nmod_poly_factor(nmod_poly_factor_t res, const nmod_poly_t input)
 {
@@ -34,6 +76,10 @@ nmod_poly_factor(nmod_poly_factor_t res, const nmod_poly_t input)
         res->num = 0;
         return (input->length == 0) ? 0 : input->coeffs[0];
     }
+
+    /* very small p and moderate degree: Berlekamp with a byte matrix */
+    if (_nmod_poly_factor_berlekamp_u8_is_fast(mod.n, input->length - 1))
+        return _nmod_poly_factor_small_p(res, input);
 
     _gr_ctx_init_nmod(ctx, &mod);
     GR_MUST_SUCCEED(gr_ctx_set_is_field(ctx, T_TRUE));

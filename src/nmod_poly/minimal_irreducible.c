@@ -1,5 +1,5 @@
 /*
-    Copyright (C) 2025 Fredrik Johansson
+    Copyright (C) 2025, 2026 Fredrik Johansson
 
     This file is part of FLINT.
 
@@ -488,6 +488,38 @@ static const uint16_t no_trinomial_mod17[] = {
     231, 375, 675, 717, 1941, 0
 }; */
 
+/*
+    Irreducibility test for the candidates that have passed the sieve. Most
+    candidates are reducible; the distinct-degree test stops at the first
+    factor, while the rank of the byte Berlekamp matrix costs the same for
+    every candidate. The latter wins for small p up to the degrees below
+    (measured on x86-64 over all n in each range; without AVX2 the byte
+    matrix arithmetic is slower and the crossovers for p >= 3 are lower).
+*/
+#if defined(__AVX2__)
+#define MINIMAL_IRREDUCIBLE_U8_MAX_N(p) \
+    ((p) == 2 ? 4096 : (p) == 3 ? 1024 : (p) <= 7 ? 512 : 0)
+#else
+#define MINIMAL_IRREDUCIBLE_U8_MAX_N(p) \
+    ((p) == 2 ? 4096 : (p) == 3 ? 512 : (p) <= 7 ? 256 : 0)
+#endif
+
+static int
+_nmod_poly_is_irreducible_candidate(const nmod_poly_t f)
+{
+    ulong p = f->mod.n;
+    slong n = f->length - 1;
+
+    if (_nmod_poly_is_irreducible_berlekamp_u8_is_fast(p, n) &&
+        n <= MINIMAL_IRREDUCIBLE_U8_MAX_N(p))
+    {
+        return nmod_poly_is_squarefree(f) &&
+            _nmod_poly_is_irreducible_berlekamp_u8(f);
+    }
+
+    return nmod_poly_is_irreducible_ddf(f);
+}
+
 int nmod_poly_irreducible_trinomial(nmod_poly_t res, ulong n)
 {
     ulong p = res->mod.n;
@@ -650,7 +682,7 @@ int nmod_poly_irreducible_trinomial(nmod_poly_t res, ulong n)
                         goto next_trinomial;
                 }
 
-                if (nmod_poly_is_irreducible_ddf(res))
+                if (_nmod_poly_is_irreducible_candidate(res))
                 {
                     found = 1;
                     goto cleanup;
@@ -774,7 +806,7 @@ int nmod_poly_irreducible_tetranomial(nmod_poly_t res, ulong n)
                                 goto next_tetranomial;
                         }
 
-                        if (nmod_poly_is_irreducible_ddf(res))
+                        if (_nmod_poly_is_irreducible_candidate(res))
                         {
                             found = 1;
                             goto cleanup;
@@ -869,7 +901,7 @@ int nmod_poly_irreducible_pentanomial(nmod_poly_t res, ulong n)
                         goto next_pentanomial;
                 }
 
-                if (nmod_poly_is_irreducible_ddf(res))
+                if (_nmod_poly_is_irreducible_candidate(res))
                 {
                     found = 1;
                     goto cleanup;
