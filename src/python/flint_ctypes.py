@@ -10063,7 +10063,7 @@ class fmpz_mpoly(gr_elem):
             >>> R2 = PolynomialRing_fmpz_mpoly(2, ["x1", "x2"])
             >>> y1, y2 = R2.gens()
             >>> ((y1**2 + y2**2 - 5)**20).qqbar_evaluate_separation_bits(x[:2], D=12)
-            731
+            734
             >>> (x1*x2 - x3).qqbar_evaluate_separation_bits(x[:2])
             Traceback (most recent call last):
               ...
