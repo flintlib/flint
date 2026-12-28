@@ -11,7 +11,6 @@
 
 #include <math.h>
 #include "decimal.h"
-#include "mag.h"
 #include "gr.h"
 #include "gr_generic.h"
 #include "gr_vec.h"

@@ -12,7 +12,6 @@
 
 #include <string.h>
 #include "mpoly.h"
-#include "fmpz_mpoly.h"
 #include "gr_mpoly.h"
 
 static int

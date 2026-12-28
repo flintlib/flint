@@ -12,7 +12,6 @@
 
 #include "thread_pool.h"
 #include "thread_support.h"
-#include "nmod.h"
 #include "fft_small.h"
 
 /*

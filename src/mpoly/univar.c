@@ -11,7 +11,6 @@
 
 #include "fmpz.h"
 #include "mpoly.h"
-#include "fmpz_mod_mpoly.h"
 
 static void _fmpz_max(fmpz_t a, const fmpz_t b, const fmpz_t c)
 {

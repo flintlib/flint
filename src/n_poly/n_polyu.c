@@ -10,7 +10,6 @@
 */
 
 #include "n_poly.h"
-#include "mpn_extras.h"
 #include "nmod_vec.h"
 #include "mpoly.h"
 

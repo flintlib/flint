@@ -10,7 +10,6 @@
 */
 
 #include "fmpq.h"
-#include "fmpz_poly.h"
 #include "fmpz_poly_factor.h"
 #include "fmpq_poly.h"
 #include "gr_vec.h"

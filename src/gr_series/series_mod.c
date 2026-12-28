@@ -10,7 +10,6 @@
 */
 
 #include <string.h>
-#include "fmpq.h"
 #include "gr_vec.h"
 #include "gr_poly.h"
 #include "gr_generic.h"

@@ -15,7 +15,6 @@
 #include <string.h>
 #include "fmpz.h"
 #include "nmod.h"
-#include "n_poly.h"
 #include "nmod_mpoly.h"
 #include "gr.h"
 #include "gr/impl.h"
@@ -216,7 +215,6 @@ polynomial_set_fmpq(gr_poly_t res, const fmpq_t v, gr_ctx_t ctx)
     return gr_poly_set_fmpq(res, v, POLYNOMIAL_ELEM_CTX(ctx));
 }
 
-#include "fmpz_poly.h"
 
 static int
 polynomial_set_other(gr_poly_t res, gr_srcptr x, gr_ctx_t x_ctx, gr_ctx_t ctx)

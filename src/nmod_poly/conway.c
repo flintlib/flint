@@ -13,10 +13,10 @@
 #include "ulong_extras.h"
 #include "nmod_poly.h"
 
-extern uint8_t __nmod_poly_cp_primes0[];
-extern uint16_t __nmod_poly_cp_degrees0[];
-extern uint8_t __nmod_poly_numntcoeffs0[];
-extern uint8_t __nmod_poly_ntcoeffs0[];
+extern const uint8_t __nmod_poly_cp_primes0[];
+extern const uint16_t __nmod_poly_cp_degrees0[];
+extern const uint8_t __nmod_poly_numntcoeffs0[];
+extern const uint8_t __nmod_poly_ntcoeffs0[];
 
 #define primes __nmod_poly_cp_primes0
 #define degrees __nmod_poly_cp_degrees0
@@ -105,9 +105,9 @@ conway_polynomial_lt_260(nn_ptr op, ulong prime, ulong deg)
 #undef num_nontrivialcoeffs
 #undef nontrivialcoeffs
 
-extern uint16_t __nmod_poly_cp_primes1[];
-extern uint8_t __nmod_poly_cp_sm_coeffs1[];
-extern uint16_t __nmod_poly_cp_md_coeffs1[];
+extern const uint16_t __nmod_poly_cp_primes1[];
+extern const uint8_t __nmod_poly_cp_sm_coeffs1[];
+extern const uint16_t __nmod_poly_cp_md_coeffs1[];
 
 #define primes __nmod_poly_cp_primes1
 #define small_coeffs __nmod_poly_cp_sm_coeffs1
@@ -219,9 +219,9 @@ conway_polynomial_lt_300(nn_ptr op, ulong prime, ulong deg)
 #undef small_coeffs
 #undef big_coeffs
 
-extern uint16_t __nmod_poly_cp_primes2[];
-extern uint8_t __nmod_poly_cp_sm_coeffs2[];
-extern uint16_t __nmod_poly_cp_md_coeffs2[];
+extern const uint16_t __nmod_poly_cp_primes2[];
+extern const uint8_t __nmod_poly_cp_sm_coeffs2[];
+extern const uint16_t __nmod_poly_cp_md_coeffs2[];
 
 #define primes __nmod_poly_cp_primes2
 #define small_coeffs __nmod_poly_cp_sm_coeffs2
@@ -309,9 +309,9 @@ conway_polynomial_lt_1000(nn_ptr op, ulong prime, ulong deg)
 #undef small_coeffs
 #undef big_coeffs
 
-extern uint16_t __nmod_poly_cp_primes3[];
-extern uint8_t __nmod_poly_cp_sm_coeffs3[];
-extern uint16_t __nmod_poly_cp_md_coeffs3[];
+extern const uint16_t __nmod_poly_cp_primes3[];
+extern const uint8_t __nmod_poly_cp_sm_coeffs3[];
+extern const uint16_t __nmod_poly_cp_md_coeffs3[];
 
 #define primes __nmod_poly_cp_primes3
 #define small_coeffs __nmod_poly_cp_sm_coeffs3
@@ -396,9 +396,9 @@ conway_polynomial_lt_3371(nn_ptr op, ulong prime, ulong deg)
 #undef small_coeffs
 #undef big_coeffs
 
-extern uint16_t __nmod_poly_cp_primes4[];
-extern uint8_t __nmod_poly_cp_sm_coeffs4[];
-extern uint16_t __nmod_poly_cp_md_coeffs4[];
+extern const uint16_t __nmod_poly_cp_primes4[];
+extern const uint8_t __nmod_poly_cp_sm_coeffs4[];
+extern const uint16_t __nmod_poly_cp_md_coeffs4[];
 
 #define primes __nmod_poly_cp_primes4
 #define small_coeffs __nmod_poly_cp_sm_coeffs4
@@ -469,9 +469,9 @@ conway_polynomial_lt_11000(nn_ptr op, ulong prime, ulong deg)
 #undef small_coeffs
 #undef big_coeffs
 
-extern uint16_t __nmod_poly_cp_primes5[];
-extern uint8_t __nmod_poly_cp_sm_coeffs5[];
-extern uint16_t __nmod_poly_cp_md_coeffs5[];
+extern const uint16_t __nmod_poly_cp_primes5[];
+extern const uint8_t __nmod_poly_cp_sm_coeffs5[];
+extern const uint16_t __nmod_poly_cp_md_coeffs5[];
 
 #define primes __nmod_poly_cp_primes5
 #define small_coeffs __nmod_poly_cp_sm_coeffs5
@@ -531,9 +531,9 @@ conway_polynomial_lt_65536(nn_ptr op, ulong prime, ulong deg)
 #undef small_coeffs
 #undef big_coeffs
 
-extern uint16_t __nmod_poly_cp_primes6[];
-extern uint8_t __nmod_poly_cp_sm_coeffs6[];
-extern uint32_t __nmod_poly_cp_lg_coeffs6[];
+extern const uint16_t __nmod_poly_cp_primes6[];
+extern const uint8_t __nmod_poly_cp_sm_coeffs6[];
+extern const uint32_t __nmod_poly_cp_lg_coeffs6[];
 
 #define primes __nmod_poly_cp_primes6
 #define small_coeffs __nmod_poly_cp_sm_coeffs6

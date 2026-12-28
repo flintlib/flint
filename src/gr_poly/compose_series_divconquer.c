@@ -14,7 +14,6 @@
 #include "gr_vec.h"
 #include "gr_poly.h"
 
-#include "nmod_poly.h"
 
 int
 _gr_poly_compose_series_divconquer(gr_ptr res, gr_srcptr poly1, slong len1,

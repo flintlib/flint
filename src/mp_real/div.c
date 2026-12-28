@@ -14,7 +14,6 @@
 #include "flint.h"
 #include "longlong.h"
 #include "mpn_extras.h"
-#include "arb.h"
 #include "mp_real.h"
 #include "impl.h"
 

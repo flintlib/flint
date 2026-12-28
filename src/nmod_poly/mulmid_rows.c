@@ -10,7 +10,6 @@
 */
 
 #include "nmod_vec.h"
-#include "nmod_poly.h"
 #include "impl.h"
 
 /*

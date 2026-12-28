@@ -14,7 +14,6 @@
 #include "nmod_vec.h"
 #include "nmod_mat.h"
 #include "nmod_mat/impl.h"
-#include "nmod_mat/delayed_impl.h"
 
 /*
     Triangular solves by substitution with delayed reductions. With an r x r

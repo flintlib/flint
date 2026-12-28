@@ -10,7 +10,6 @@
 */
 
 #include "fmpz_poly.h"
-#include "gr.h"
 #include "gr_generic.h"
 
 

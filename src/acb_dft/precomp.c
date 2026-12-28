@@ -10,7 +10,6 @@
     (at your option) any later version.  See <https://www.gnu.org/licenses/>.
 */
 
-#include "acb.h"
 #include "acb_dft.h"
 
 /* Thin wrappers around gr_dft (see gr_dft_acb in gr_dft/acb.c), which

@@ -11,7 +11,6 @@
 
 #include "gr.h"
 #include "gr_mat.h"
-#include "acb_poly.h"
 #include "acb_mat.h"
 
 void

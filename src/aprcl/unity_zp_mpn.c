@@ -16,7 +16,6 @@
 #include "mpn_extras.h"
 #include "fmpz.h"
 #include "fmpz_mod.h"
-#include "fmpz_mod_poly.h"
 #include "gr.h"
 #include "mpn_mod.h"
 #include "aprcl.h"

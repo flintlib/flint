@@ -11,7 +11,6 @@
 
 #include "ulong_extras.h"
 #include "fmpz_poly.h"
-#include "fmpz_mod_poly.h"
 #include "qadic.h"
 
 static void __fmpz_mod_poly_add(fmpz *res, const fmpz *poly1, slong len1,

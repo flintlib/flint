@@ -10,7 +10,6 @@
 */
 
 #include "nmod_mat.h"
-#include "gr.h"
 #include "gr_mat.h"
 #include "padic_radix.h"
 

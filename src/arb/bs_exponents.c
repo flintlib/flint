@@ -9,7 +9,6 @@
     (at your option) any later version.  See <https://www.gnu.org/licenses/>.
 */
 
-#include "arb.h"
 #include "arb/impl.h"
 
 /* The exponent table of the binary splittings with a power table (the

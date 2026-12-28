@@ -11,7 +11,6 @@
 
 #include "mpn_extras.h"
 #include "mp_real.h"
-#include "impl.h"
 
 /* With the bottom limb at B^s, s = exp - size, the ball is
    M +- r with M = (d, size) B^s >= 0 up to the sign (the integers of

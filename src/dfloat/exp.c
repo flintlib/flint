@@ -45,7 +45,6 @@
 #include "dfloat.h"
 #include "double_extras.h"
 #include "arb.h"
-#include "gr.h"
 
 void
 _dfloat_exp_slow(double * res, int n, const double * x)

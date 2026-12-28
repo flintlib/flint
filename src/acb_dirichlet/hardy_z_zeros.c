@@ -11,7 +11,6 @@
 
 #include <math.h>
 #include "fmpz.h"
-#include "arb.h"
 #include "thread_support.h"
 #include "acb_dirichlet.h"
 #include "acb_dirichlet/impl.h"

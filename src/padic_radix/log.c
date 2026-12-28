@@ -12,7 +12,6 @@
 
 #include "ulong_extras.h"
 #include "padic_radix.h"
-#include "gr.h"
 
 /*
     Smallest n such that for all i >= n, i v - ord_p(i) >= N, so that the tail

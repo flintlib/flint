@@ -11,7 +11,6 @@
 
 #include "fmpz.h"
 #include "fmpz_vec.h"
-#include "fmpz_poly.h"
 #include "fmpq_poly.h"
 
 int _fmpq_poly_is_canonical(const fmpz * poly, const fmpz_t den, slong len)

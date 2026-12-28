@@ -12,11 +12,9 @@
 
 #include "thread_pool.h"
 #include "thread_support.h"
-#include "nmod_vec.h"
 #include "nmod_mat.h"
 #include "fmpz.h"
 #include "fmpz_mat.h"
-#include "mpn_extras.h"
 
 typedef struct {
     slong ncols_A;

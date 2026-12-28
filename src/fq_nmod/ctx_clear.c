@@ -13,7 +13,6 @@
 
 #include "nmod_vec.h"
 #include "nmod_poly.h"
-#include "fmpz.h"
 #include "fq_nmod.h"
 
 void fq_nmod_ctx_clear(fq_nmod_ctx_t ctx)

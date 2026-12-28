@@ -11,7 +11,6 @@
 
 #include "decimal.h"
 #include "mag.h"
-#include "gr.h"
 
 /*
     Upper bound for the rounding error, given the dropped part of the

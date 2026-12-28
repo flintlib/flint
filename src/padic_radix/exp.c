@@ -13,7 +13,6 @@
 #include "ulong_extras.h"
 #include "fmpz.h"
 #include "padic_radix.h"
-#include "gr.h"
 
 slong
 _padic_radix_exp_bound(slong v, slong N, ulong p)
