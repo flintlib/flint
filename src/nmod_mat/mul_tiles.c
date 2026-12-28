@@ -1018,8 +1018,7 @@ mt_too_long(slong m, slong k, slong n, int bits)
     if (n >= 24 || k <= 8 * n)
         return 0;
 
-#if !NMOD_MAT_HAVE_MUL_U52
-    if (m > 1 && n >= 8)
+    if (!NMOD_MAT_HAVE_MUL_U52 && m > 1 && n >= 8)
     {
         /* on x86, the rows path takes over for whole vectors of columns */
         if (bits <= 26)
@@ -1028,7 +1027,6 @@ mt_too_long(slong m, slong k, slong n, int bits)
         if (bits > 32 && bits <= 50)
             return 0;
     }
-#endif
 
     return 1;
 }
@@ -1051,15 +1049,13 @@ mt_too_long(slong m, slong k, slong n, int bits)
 static int
 mt_few_rows(slong e, int bits)
 {
-#if NMOD_MAT_HAVE_MUL_U52
-    return bits <= 52 ? NMOD_MAT_MUL_ROWS_MAX : 4;
-#else
+    if (NMOD_MAT_HAVE_MUL_U52)
+        return bits <= 52 ? NMOD_MAT_MUL_ROWS_MAX : 4;
     if (bits > 61)
         return 3;
     if (bits > 31)
         return 4;
     return e >= (WORD(1) << 18) ? NMOD_MAT_MUL_ROWS_MAX : 5;
-#endif
 }
 
 static int

@@ -224,13 +224,12 @@
     pack all of B and pad A to a whole tile at each call. How the limits
     are applied: _nmod_mat_mul_rows_band_max in mul.c.
 
-    FLINT_NMOD_MAT_MUL_ROWS_BAND_MAX + suffix, moduli, default:
+    NMOD_MAT_MUL_ROWS_BAND_MAX + suffix, moduli, value:
     _LOW          IFMA, n <= 2^26;           32 with IFMA or 512-bit vectors,
                   x86 fold path, n <= 2^31   10 with 256-bit vectors
     _LOW_LARGE    the same, large B          16 with 256-bit vectors
     (none)        IFMA, 2^26 < n <= 2^52;    16; 6 on NEON (8 if k >= 64
                   NEON fold path             and n <= 32)
-    _U32          no IFMA, 2^31 < n <= 2^32  no band
     _FP50         no IFMA, 2^32 < n < 2^50   12 with 512-bit vectors, 10 with
                                              256-bit vectors, 8 on NEON
     _FP50_LARGE   the same, large B          no band with 256-bit vectors
@@ -239,70 +238,44 @@
                                              or large B; without IFMA, 64
                                              there)
 
-    Large B means k n >= FLINT_NMOD_MAT_MUL_ROWS_STREAM_ENTRIES; a _LARGE
-    limit left at its default otherwise takes the value of the other one.
-    There is no limit for 8 to 23 columns and k > 8n where
-    _nmod_mat_mul_rows_long holds.
+    Large B means k n >= FLINT_NMOD_MAT_MUL_ROWS_STREAM_ENTRIES. There is no
+    limit for 8 to 23 columns and k > 8n where _nmod_mat_mul_rows_long holds,
+    and no band without IFMA for 2^31 < n <= 2^32.
 
     Measured from 9 to 64 rows, k, n = 64 to 8192, 20 to 63 bits, on Zen 4
     and Ice Lake SP (IFMA), Cascade Lake (AVX-512), Meteor Lake (AVX2) and
     Apple M4: with these limits nmod_mat_mul is within 1.00 to 1.07 times
     the best route on average. With 256-bit vectors the blocks only win up
     to 10 rows while B is small; above 2^61 the classical code wins for
-    medium k and n. flint-mparam.h may set any of these limits.
+    medium k and n.
 */
-#ifndef FLINT_NMOD_MAT_MUL_ROWS_BAND_MAX
-# if NMOD_MAT_HAVE_MUL_U52 || NMOD_MAT_HAVE_VECMAT_U32
-#  define FLINT_NMOD_MAT_MUL_ROWS_BAND_MAX 16
-# elif NMOD_MAT_HAVE_VECMAT_NEON
-#  define FLINT_NMOD_MAT_MUL_ROWS_BAND_MAX 6
-# else
-#  define FLINT_NMOD_MAT_MUL_ROWS_BAND_MAX NMOD_MAT_MUL_ROWS_MAX
-# endif
+#if NMOD_MAT_HAVE_MUL_U52 || NMOD_MAT_HAVE_VECMAT_512
+# define NMOD_MAT_MUL_ROWS_BAND_MAX 16
+# define NMOD_MAT_MUL_ROWS_BAND_MAX_LOW 32
+# define NMOD_MAT_MUL_ROWS_BAND_MAX_LOW_LARGE 32
+# define NMOD_MAT_MUL_ROWS_BAND_MAX_FP50 12
+# define NMOD_MAT_MUL_ROWS_BAND_MAX_FP50_LARGE 12
+#elif NMOD_MAT_HAVE_VECMAT_U32
+# define NMOD_MAT_MUL_ROWS_BAND_MAX 16
+# define NMOD_MAT_MUL_ROWS_BAND_MAX_LOW 10
+# define NMOD_MAT_MUL_ROWS_BAND_MAX_LOW_LARGE 16
+# define NMOD_MAT_MUL_ROWS_BAND_MAX_FP50 10
+# define NMOD_MAT_MUL_ROWS_BAND_MAX_FP50_LARGE NMOD_MAT_MUL_ROWS_MAX
+#elif NMOD_MAT_HAVE_VECMAT_NEON
+# define NMOD_MAT_MUL_ROWS_BAND_MAX 6
+# define NMOD_MAT_MUL_ROWS_BAND_MAX_LOW 6
+# define NMOD_MAT_MUL_ROWS_BAND_MAX_LOW_LARGE 6
+# define NMOD_MAT_MUL_ROWS_BAND_MAX_FP50 8
+# define NMOD_MAT_MUL_ROWS_BAND_MAX_FP50_LARGE 8
+#else
+# define NMOD_MAT_MUL_ROWS_BAND_MAX NMOD_MAT_MUL_ROWS_MAX
+# define NMOD_MAT_MUL_ROWS_BAND_MAX_LOW NMOD_MAT_MUL_ROWS_MAX
+# define NMOD_MAT_MUL_ROWS_BAND_MAX_LOW_LARGE NMOD_MAT_MUL_ROWS_MAX
+# define NMOD_MAT_MUL_ROWS_BAND_MAX_FP50 NMOD_MAT_MUL_ROWS_MAX
+# define NMOD_MAT_MUL_ROWS_BAND_MAX_FP50_LARGE NMOD_MAT_MUL_ROWS_MAX
 #endif
-#ifndef FLINT_NMOD_MAT_MUL_ROWS_BAND_MAX_LOW
-# if NMOD_MAT_HAVE_MUL_U52 || NMOD_MAT_HAVE_VECMAT_512
-#  define FLINT_NMOD_MAT_MUL_ROWS_BAND_MAX_LOW 32
-# elif NMOD_MAT_HAVE_VECMAT_U32
-#  define FLINT_NMOD_MAT_MUL_ROWS_BAND_MAX_LOW 10
-# else
-#  define FLINT_NMOD_MAT_MUL_ROWS_BAND_MAX_LOW FLINT_NMOD_MAT_MUL_ROWS_BAND_MAX
-# endif
-#endif
-#ifndef FLINT_NMOD_MAT_MUL_ROWS_BAND_MAX_LOW_LARGE
-# if NMOD_MAT_HAVE_VECMAT_U32 && !NMOD_MAT_HAVE_VECMAT_512
-#  define FLINT_NMOD_MAT_MUL_ROWS_BAND_MAX_LOW_LARGE 16
-# else
-#  define FLINT_NMOD_MAT_MUL_ROWS_BAND_MAX_LOW_LARGE FLINT_NMOD_MAT_MUL_ROWS_BAND_MAX_LOW
-# endif
-#endif
-#ifndef FLINT_NMOD_MAT_MUL_ROWS_BAND_MAX_U32
-# define FLINT_NMOD_MAT_MUL_ROWS_BAND_MAX_U32 NMOD_MAT_MUL_ROWS_MAX
-#endif
-#ifndef FLINT_NMOD_MAT_MUL_ROWS_BAND_MAX_FP50
-# if NMOD_MAT_HAVE_VECMAT_512
-#  define FLINT_NMOD_MAT_MUL_ROWS_BAND_MAX_FP50 12
-# elif NMOD_MAT_HAVE_VECMAT_U32
-#  define FLINT_NMOD_MAT_MUL_ROWS_BAND_MAX_FP50 10
-# elif NMOD_MAT_HAVE_VECMAT_NEON
-#  define FLINT_NMOD_MAT_MUL_ROWS_BAND_MAX_FP50 8
-# else
-#  define FLINT_NMOD_MAT_MUL_ROWS_BAND_MAX_FP50 NMOD_MAT_MUL_ROWS_MAX
-# endif
-#endif
-#ifndef FLINT_NMOD_MAT_MUL_ROWS_BAND_MAX_FP50_LARGE
-# if NMOD_MAT_HAVE_VECMAT_U32 && !NMOD_MAT_HAVE_VECMAT_512
-#  define FLINT_NMOD_MAT_MUL_ROWS_BAND_MAX_FP50_LARGE NMOD_MAT_MUL_ROWS_MAX
-# else
-#  define FLINT_NMOD_MAT_MUL_ROWS_BAND_MAX_FP50_LARGE FLINT_NMOD_MAT_MUL_ROWS_BAND_MAX_FP50
-# endif
-#endif
-#ifndef FLINT_NMOD_MAT_MUL_ROWS_BAND_MAX_U64
-# define FLINT_NMOD_MAT_MUL_ROWS_BAND_MAX_U64 64
-#endif
-#ifndef FLINT_NMOD_MAT_MUL_ROWS_BAND_MAX_U64_HALVES
-# define FLINT_NMOD_MAT_MUL_ROWS_BAND_MAX_U64_HALVES 16
-#endif
+#define NMOD_MAT_MUL_ROWS_BAND_MAX_U64 64
+#define NMOD_MAT_MUL_ROWS_BAND_MAX_U64_HALVES 16
 
 /* whether nmod_mat_mul has SIMD kernels for this modulus (mul_u32 below
    2^32 on any 64-bit target, mul_u52 with IFMA, mul_fp50 or mul_k52 with
