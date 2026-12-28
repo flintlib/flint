@@ -17,8 +17,22 @@
 #include "profiler.h"
 
 /* assume that the user runs the program from the base directory
-   of the flint repo */
-#define MY_DIR "src/fmpz_poly_factor/profile/"
+   of a flint git checkout (dev/ is not part of release tarballs) */
+#define MY_DIR "dev/data/fmpz_poly_factor/"
+
+static FILE * open_data(const char * path)
+{
+    FILE * file = fopen(path, "r");
+
+    if (file == NULL)
+    {
+        flint_printf("cannot open %s: run this from the base directory "
+                     "of a flint git checkout\n", path);
+        flint_abort();
+    }
+
+    return file;
+}
 
 void factor_poly(const char * file_str, const char * name, slong wanted_factors)
 {
@@ -40,10 +54,10 @@ void factor_poly(const char * file_str, const char * name, slong wanted_factors)
     {
         fmpz_poly_t g;
         fmpz_poly_init(g);
-        file = fopen(MY_DIR"P7_flint", "r");
+        file = open_data(MY_DIR"P7_flint");
         fmpz_poly_fread(file, g);
         fclose(file);
-        file = fopen((!strcmp(name, "P7*M12_5") ? MY_DIR"M12_5_flint" : MY_DIR"M12_6_flint"), "r");
+        file = open_data(!strcmp(name, "P7*M12_5") ? MY_DIR"M12_5_flint" : MY_DIR"M12_6_flint");
         fmpz_poly_fread(file, f);
         fclose(file);
         fmpz_poly_mul(f, f, g);
@@ -51,7 +65,7 @@ void factor_poly(const char * file_str, const char * name, slong wanted_factors)
     }
     else
     {
-        file = fopen(file_str, "r");
+        file = open_data(file_str);
         fmpz_poly_fread(file, f);
         fclose(file);
     }
