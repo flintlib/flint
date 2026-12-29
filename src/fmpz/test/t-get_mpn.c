@@ -96,7 +96,7 @@ TEST_FUNCTION_START(fmpz_get_mpn, state)
 
         if (fmpz_cmp(a, b))
         {
-            flint_printf("limb0 = %wu, limb1 = %wu, k = %wd\n", limb0, limb1, k);
+            flint_printf("limb0 = %wu, limb1 = %wu, k = %wd\n", limb0, limb1, ksave);
 	    printf("conversion failed.\nn : ");
 	    fmpz_print(a);
             printf("\nconverted value : ");

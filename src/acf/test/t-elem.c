@@ -951,8 +951,15 @@ TEST_FUNCTION_START(acf_elem, state)
            rounding scale of the real part 1 + Re(expm1(t)) */
         arf_set_si_2exp_si(acf_realref(x), 3, -1);
         arf_set_si_2exp_si(acf_imagref(x), 1, -1);
-        arf_mul_2exp_si(acf_realref(x), acf_realref(x), WORD(1) << 60);
-        arf_mul_2exp_si(acf_imagref(x), acf_imagref(x), WORD(1) << 60);
+        {
+            fmpz_t e;
+            fmpz_init(e);
+            fmpz_one(e);
+            fmpz_mul_2exp(e, e, 60);
+            arf_mul_2exp_fmpz(acf_realref(x), acf_realref(x), e);
+            arf_mul_2exp_fmpz(acf_imagref(x), acf_imagref(x), e);
+            fmpz_clear(e);
+        }
         arf_set_si_2exp_si(acf_realref(y), 1, -130);
         arf_set_si_2exp_si(acf_imagref(y), 1, -130);
         arb_set_arf(acb_realref(z), acf_realref(x));

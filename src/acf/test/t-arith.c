@@ -283,9 +283,8 @@ TEST_FUNCTION_START(acf_arith, state)
                 /* huge exponents, the same for both parts */
                 fmpz_t e;
                 fmpz_init(e);
-                fmpz_set_ui(e, n_randint(state, 2) ? (UWORD(1) << 57) : 1);
-                if (fmpz_is_one(e))
-                    fmpz_mul_2exp(e, e, 70);
+                fmpz_one(e);
+                fmpz_mul_2exp(e, e, n_randint(state, 2) ? 57 : 70);
                 if (n_randint(state, 2))
                     fmpz_neg(e, e);
                 arf_mul_2exp_fmpz(acf_realref(v), acf_realref(v), e);
