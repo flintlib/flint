@@ -991,7 +991,8 @@ _nmod_mat_mul_tiles_kind(slong k, ulong n)
     of the best one on average on each machine. For D3 (62 to 64 bits), the
     conditions keep the shapes where it took, on average, 0.57 to 0.75 of the
     time of the classical code and of the rows path on x86 without IFMA, and
-    0.73 on Apple M4 (63 and 64 bits; no gain at 62), with about 1% of the
+    0.73 on Apple M4 (63 and 64 bits; at 62, only for k >= 17 and larger m
+    and n, where it took 0.9 on average), with about 1% of the
     timings above 1.1 at most. At 61 bits, D3 takes 0.96 (AVX2) and 0.84
     (AVX-512) of the time of D2 on average on Cascade Lake for k = 32 to 127;
     a first version was slower than D2 for k <= 8 on all machines (1.07 to 2
@@ -1063,10 +1064,7 @@ mt_too_large(slong m, slong k, slong n, int bits)
 {
     slong mk;
 
-#if NMOD_MAT_HAVE_VECMAT_NEON
-    if (bits > 61)
-        return 0;
-#else
+#if !NMOD_MAT_HAVE_VECMAT_NEON
     /* for k <= 32, the tiles took 0.3 to 0.6 of the time of the rows path on
        average, whatever the size of B */
     if (m <= mt_few_rows(k * n, bits) && k > 32
@@ -1077,6 +1075,16 @@ mt_too_large(slong m, slong k, slong n, int bits)
 
     if (m < 12 || n < 24)
         return 0;
+
+#if NMOD_MAT_HAVE_VECMAT_NEON
+    /* against the dot products of the classical code, which keep their speed
+       for the largest k: on Apple M4, from 53 to 62 bits, the tiles took on
+       average 0.89 to 0.98 of its time for k = 17 to 128, about the same time
+       for k = 200 to 256, 1.1 to 1.2 for k >= 400. At 63 and 64 bits they
+       took less than 0.9 for all k */
+    if (bits > 52)
+        return bits <= 62 && k > 200;
+#endif
 
 #if NMOD_MAT_HAVE_MUL_U52
     /* only where one-word sums are the faster ones: then the u32 kernel,
@@ -1104,7 +1112,7 @@ mt_too_large(slong m, slong k, slong n, int bits)
         mk = 512;
     else if (bits <= 50)
         mk = NMOD_MAT_HAVE_VECMAT_NEON ? 32768 : WORD_MAX;
-    else if (bits <= 52 || NMOD_MAT_HAVE_VECMAT_NEON)
+    else if (bits <= 52)
         mk = 4096;
     else
         mk = WORD_MAX;
@@ -1122,7 +1130,8 @@ mt_too_small(slong m, slong k, slong n, int bits, int acc)
     if (bits > 61)
     {
         if (NMOD_MAT_HAVE_VECMAT_NEON)
-            return m == 1 || n < (acc ? 16 : 12) || bits == 62;
+            return m == 1 || n < (acc ? 16 : 12)
+                || (bits == 62 && (m < 12 || n < 24 || k < 17));
         return m == 1 || n < 8 || (m == 2 && n < 12)
                 || (n < 64 && k > (n < 24 ? 2 * n - 8 : 4 * n));
     }

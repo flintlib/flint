@@ -79,12 +79,13 @@ $m \le 4$, or $m \le 3$ for $N > 2^{61}$ without AVX512-IFMA), and, except
 with AVX512-IFMA, the products with $m \ge 12$ where $mk$ is
 large (more than 512 to 8192 according to $N$; for $N < 2^{31}$ and a very
 large $B$, only from $m = 24$ or $m = 64$; on x86-64, no bound for
-$2^{32} < N < 2^{50}$ nor for $N > 2^{52}$). `nmod_mat_addmul` and
+$2^{32} < N < 2^{50}$ nor for $N > 2^{52}$; on AArch64, for
+$2^{52} < N < 2^{62}$, the bound is $k \le 200$). `nmod_mat_addmul` and
 `nmod_mat_submul` use them
 for smaller shapes too, since the other methods need a temporary
 matrix. There are no tiles for some even $N$ (with AVX512-IFMA, the
 multiples of $2^{52}$ above $2^{52}$; otherwise, the multiples of $2^{32}$
-above $2^{50}$), nor, on AArch64, for $N$ of 62 bits.
+above $2^{50}$).
 With an external BLAS, they are not used from the dimensions where
 `nmod_mat_mul_blas` is preferred.
 
