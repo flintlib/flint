@@ -102,6 +102,27 @@ TEST_FUNCTION_START(acb_mat_inv, state)
                 flint_printf("Ainv = \n"); acb_mat_printd(Ainv, 15); flint_printf("\n\n");
                 flint_abort();
             }
+
+            /* the same in a window; V is a second view of its entries */
+            {
+                acb_mat_t P, W, V;
+
+                acb_mat_init(P, n + 1, n + 2);
+                acb_mat_window_init(W, P, 1, 1, n + 1, n + 1);
+                acb_mat_window_init(V, P, 1, 1, n + 1, n + 1);
+
+                acb_mat_set_fmpq_mat(W, Q, prec);
+                r_invertible2 = acb_mat_inv(W, W, prec);
+                if (!acb_mat_equal(V, Ainv) || r_invertible != r_invertible2)
+                {
+                    flint_printf("FAIL (aliasing, window)\n");
+                    flint_abort();
+                }
+
+                acb_mat_window_clear(W);
+                acb_mat_window_clear(V);
+                acb_mat_clear(P);
+            }
         }
 
         fmpq_mat_clear(Q);

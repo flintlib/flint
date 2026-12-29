@@ -279,15 +279,14 @@ Sets $B$ to $A^2$ with every entry truncated to length `len`.
 void fmpz_poly_mat_pow(fmpz_poly_mat_t B, const fmpz_poly_mat_t A, ulong exp)
 
 Sets $B = A^{\mathit{exp}}$ for a square matrix $A$ by binary powering.
-$A^0$ is the identity. $B$ may be $A$ but must not be a window.
+$A^0$ is the identity. $B$ may be $A$ or a window.
 :::
 
 ::: function
 void fmpz_poly_mat_pow_trunc(fmpz_poly_mat_t B, const fmpz_poly_mat_t A, ulong exp, slong len)
 
 Sets $B$ to $A^{\mathit{exp}}$ with every entry truncated to length
-`len`, truncating after every multiplication. $B$ may be $A$ but must not
-be a window.
+`len`, truncating after every multiplication. $B$ may be $A$ or a window.
 :::
 
 ::: function

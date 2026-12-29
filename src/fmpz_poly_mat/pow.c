@@ -53,7 +53,7 @@ fmpz_poly_mat_pow(fmpz_poly_mat_t B, const fmpz_poly_mat_t A, ulong exp)
                 fmpz_poly_mat_swap(T, U);
         }
 
-        fmpz_poly_mat_swap(B, T);
+        fmpz_poly_mat_swap_entrywise(B, T);
         fmpz_poly_mat_clear(T);
         fmpz_poly_mat_clear(U);
     }

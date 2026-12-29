@@ -32,6 +32,7 @@
 #include "t-nonsingular_solve.c"
 #include "t-nonsingular_solve_fflu.c"
 #include "t-nonsingular_solve_lu.c"
+#include "t-pow_ui_binexp.c"
 #include "t-rank.c"
 #include "t-right_kernel.c"
 #include "t-rref.c"
@@ -65,6 +66,7 @@ test_struct tests[] =
     TEST_FUNCTION(ca_mat_nonsingular_solve),
     TEST_FUNCTION(ca_mat_nonsingular_solve_fflu),
     TEST_FUNCTION(ca_mat_nonsingular_solve_lu),
+    TEST_FUNCTION(ca_mat_pow_ui_binexp),
     TEST_FUNCTION(ca_mat_rank),
     TEST_FUNCTION(ca_mat_right_kernel),
     TEST_FUNCTION(ca_mat_rref),

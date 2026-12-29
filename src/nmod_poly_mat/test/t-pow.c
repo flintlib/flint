@@ -78,6 +78,30 @@ TEST_FUNCTION_START(nmod_poly_mat_pow, state)
         nmod_poly_mat_randtest(A, state, deg);
 
         nmod_poly_mat_pow(B, A, exp);
+
+        /* the output may be a window; V is a second view of its entries */
+        {
+            nmod_poly_mat_t P, W, V;
+
+            nmod_poly_mat_init(P, m + 1, m + 2, mod);
+            nmod_poly_mat_window_init(W, P, 1, 1, m + 1, m + 1);
+            nmod_poly_mat_window_init(V, P, 1, 1, m + 1, m + 1);
+
+            nmod_poly_mat_pow(W, A, exp);
+
+            if (!nmod_poly_mat_equal(V, B))
+            {
+                flint_printf("FAIL (window output)\n");
+                flint_printf("exp = %wd\n", exp);
+                fflush(stdout);
+                flint_abort();
+            }
+
+            nmod_poly_mat_window_clear(W);
+            nmod_poly_mat_window_clear(V);
+            nmod_poly_mat_clear(P);
+        }
+
         nmod_poly_mat_pow(A, A, exp);
 
         if (!nmod_poly_mat_equal(A, B))

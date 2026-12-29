@@ -133,6 +133,56 @@ TEST_FUNCTION_START(nmod_poly_mat_mulmid_fft_small, state)
         nmod_poly_mat_clear(D);
         nmod_poly_clear(t);
     }
+
+    /* the output may be a window, also when it is an operand, both for the
+       direct product and for the product in blocks; V is a second view of
+       the entries of the window W */
+    for (slong iter = 0; iter < 20 * flint_test_multiplier(); iter++)
+    {
+        nmod_poly_mat_t A, B, C, P, W, V;
+        slong d = 4 + n_randint(state, 2);
+        slong len = 260 + n_randint(state, 100);
+        ulong n = UWORD(0x0003f00000000001);
+        int alias = n_randint(state, 3);
+        ulong save_limit = flint_fft_small_max_transformed_ring_size;
+
+        nmod_poly_mat_init(A, d, d, n);
+        nmod_poly_mat_init(B, d, d, n);
+        nmod_poly_mat_init(C, d, d, n);
+        nmod_poly_mat_init(P, d + 1, d + 2, n);
+        nmod_poly_mat_window_init(W, P, 1, 1, d + 1, d + 1);
+        nmod_poly_mat_window_init(V, P, 1, 1, d + 1, d + 1);
+
+        nmod_poly_mat_randtest(A, state, len);
+        nmod_poly_mat_randtest(B, state, len);
+        nmod_poly_mat_mul(C, A, B);
+
+        if (iter % 2)
+            flint_fft_small_max_transformed_ring_size = UWORD(1) << 18;
+
+        if (alias == 1)
+            nmod_poly_mat_set(W, A);
+        else if (alias == 2)
+            nmod_poly_mat_set(W, B);
+
+        if (nmod_poly_mat_mulmid_fft_small(W, (alias == 1) ? W : A,
+                                    (alias == 2) ? W : B, 0, 2 * len)
+            && !nmod_poly_mat_equal(V, C))
+        {
+            TEST_FUNCTION_FAIL("window output, d = %wd, len = %wd, "
+                               "alias = %d, blocks = %d\n",
+                               d, len, alias, (int) (iter % 2));
+        }
+
+        flint_fft_small_max_transformed_ring_size = save_limit;
+        nmod_poly_mat_window_clear(W);
+        nmod_poly_mat_window_clear(V);
+        nmod_poly_mat_clear(P);
+        nmod_poly_mat_clear(A);
+        nmod_poly_mat_clear(B);
+        nmod_poly_mat_clear(C);
+    }
+
     /* the mixed sizes and moduli must exercise the engaged path; without
        fft_small the driver never runs and there is nothing to require */
     if (n_engaged == 0)

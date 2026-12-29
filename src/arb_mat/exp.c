@@ -184,7 +184,7 @@ arb_mat_exp(arb_mat_t B, const arb_mat_t A, slong prec)
         for (i = 0; i < r; i++)
         {
             arb_mat_sqr(T, B, wp);
-            arb_mat_swap(T, B);
+            arb_mat_swap_entrywise(T, B);
         }
 
         for (i = 0; i < dim; i++)

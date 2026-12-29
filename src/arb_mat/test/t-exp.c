@@ -67,7 +67,29 @@ TEST_FUNCTION_START(arb_mat_exp, state)
 
         arb_randtest(c, state, prec, 10);
         arb_mat_scalar_mul_arb(F, A, c, prec);
-        arb_mat_exp(F, F, prec);
+
+        /* the output may be a window; V is a second view of its entries */
+        {
+            arb_mat_t P, W, V;
+
+            arb_mat_init(P, n + 1, n + 2);
+            arb_mat_window_init(W, P, 1, 1, n + 1, n + 1);
+            arb_mat_window_init(V, P, 1, 1, n + 1, n + 1);
+
+            arb_mat_exp(W, F, prec);
+            arb_mat_exp(F, F, prec);
+
+            if (!arb_mat_equal(V, F))
+            {
+                flint_printf("FAIL (window output)\n\n");
+                flint_printf("n = %wd, prec = %wd\n", n, prec);
+                flint_abort();
+            }
+
+            arb_mat_window_clear(W);
+            arb_mat_window_clear(V);
+            arb_mat_clear(P);
+        }
 
         arb_add_ui(d, c, 1, prec);
         arb_mat_scalar_mul_arb(G, A, d, prec);

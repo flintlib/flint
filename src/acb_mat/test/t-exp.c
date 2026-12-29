@@ -66,7 +66,29 @@ TEST_FUNCTION_START(acb_mat_exp, state)
 
         acb_randtest(c, state, prec, 10);
         acb_mat_scalar_mul_acb(F, A, c, prec);
-        acb_mat_exp(F, F, prec);
+
+        /* the output may be a window; V is a second view of its entries */
+        {
+            acb_mat_t P, W, V;
+
+            acb_mat_init(P, n + 1, n + 2);
+            acb_mat_window_init(W, P, 1, 1, n + 1, n + 1);
+            acb_mat_window_init(V, P, 1, 1, n + 1, n + 1);
+
+            acb_mat_exp(W, F, prec);
+            acb_mat_exp(F, F, prec);
+
+            if (!acb_mat_equal(V, F))
+            {
+                flint_printf("FAIL (window output)\n\n");
+                flint_printf("n = %wd, prec = %wd\n", n, prec);
+                flint_abort();
+            }
+
+            acb_mat_window_clear(W);
+            acb_mat_window_clear(V);
+            acb_mat_clear(P);
+        }
 
         acb_add_ui(d, c, 1, prec);
         acb_mat_scalar_mul_acb(G, A, d, prec);

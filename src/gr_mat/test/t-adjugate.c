@@ -52,6 +52,34 @@ TEST_GR_FUNCTION_START(gr_mat_adjugate, state, count_success, count_domain, coun
             flint_abort();
         }
 
+        /* cofactor version, aliased in a window; V is a second view of
+           the entries of the window W */
+        if (status == GR_SUCCESS)
+        {
+            gr_mat_t P, W, V;
+
+            gr_mat_init(P, n + 1, n + 2, ctx);
+            gr_mat_window_init(W, P, 1, 1, n + 1, n + 1, ctx);
+            gr_mat_window_init(V, P, 1, 1, n + 1, n + 1, ctx);
+
+            status |= gr_mat_set(W, A, ctx);
+            status |= gr_mat_adjugate_cofactor(W, e, W, ctx);
+
+            if (status == GR_SUCCESS && (gr_mat_equal(V, B, ctx) == T_FALSE || gr_equal(d, e, ctx) == T_FALSE))
+            {
+                flint_printf("FAIL (aliasing, window)\n");
+                gr_ctx_println(ctx);
+                flint_printf("A = "), gr_mat_print(A, ctx); flint_printf("\n");
+                flint_printf("B = "), gr_mat_print(B, ctx); flint_printf("\n");
+                flint_printf("V = "), gr_mat_print(V, ctx); flint_printf("\n");
+                flint_abort();
+            }
+
+            gr_mat_window_clear(W, ctx);
+            gr_mat_window_clear(V, ctx);
+            gr_mat_clear(P, ctx);
+        }
+
         count_success += (status == GR_SUCCESS);
         count_domain += ((status & GR_DOMAIN) != 0);
         count_unable += ((status & GR_UNABLE) != 0);
