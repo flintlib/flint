@@ -59,6 +59,8 @@ gr_poly_dispersion_resultant(fmpz_t disp, gr_vec_t disp_set,
 
     status |= gr_poly_roots_other(roots, mult, res, ctx, 0, ZZ);
 
+    int empty = 1;
+
     if (disp_set != NULL)
         gr_vec_set_length(disp_set, 0, ZZ);
 
@@ -69,8 +71,9 @@ gr_poly_dispersion_resultant(fmpz_t disp, gr_vec_t disp_set,
         {
             if (disp_set != NULL)
                 status |= gr_vec_append(disp_set, rt, ZZ);
-            if (disp != NULL && fmpz_cmp(rt, disp) >= 0)
+            if (disp != NULL && (empty || fmpz_cmp(rt, disp) > 0))
                 fmpz_swap(disp, (fmpz *) rt);
+            empty = 0;
         }
     }
 
@@ -123,9 +126,11 @@ gr_poly_dispersion_from_factors(fmpz_t disp, gr_vec_t disp_set,
     gr_poly_init(pshift, ctx);
 
     int status = GR_SUCCESS;
+    int empty = 1;
 
     if (ffac == gfac)
     {
+        empty = 0;
         if (disp_set != NULL)
             status |= gr_vec_append(disp_set, alpha, ZZ);
         if (disp != NULL)
@@ -162,7 +167,7 @@ gr_poly_dispersion_from_factors(fmpz_t disp, gr_vec_t disp_set,
 
             if (disp_set != NULL
                 ? gr_vec_contains(disp_set, alpha, ZZ) == T_TRUE
-                : disp != NULL && fmpz_cmp(alpha, disp) <= 0)
+                : disp != NULL && !empty && fmpz_cmp(alpha, disp) <= 0)
                 continue;
 
             if (p->length > 2)  /* GR_SUCCESS => degree well-defined */
@@ -180,8 +185,9 @@ gr_poly_dispersion_from_factors(fmpz_t disp, gr_vec_t disp_set,
 
             if (disp_set != NULL)
                 status |= gr_vec_append(disp_set, alpha, ZZ);
-            if (disp != NULL && fmpz_cmp(alpha, disp) > 0)
+            if (disp != NULL && (empty || fmpz_cmp(alpha, disp) > 0))
                 fmpz_swap(disp, alpha);
+            empty = 0;
         }
     }
 
