@@ -267,7 +267,8 @@ u32_ctx_init(u32_ctx_struct * ctx, ulong n)
         ctx->cadence = (slong) FLINT_MIN(cad, (ulong) U32_KC);
     }
 
-    /* worst case is n = 2^32 - 1 with P about 2^62, giving 2 */
+    /* near 2^32, P is about 2^62 and cadence is 2, except for n = 2^32 - 2
+       where fold_bound + 2*P = 2^63 + 2 just exceeds the limit: it is 1 */
     FLINT_ASSERT(ctx->cadence >= 1);
 }
 
@@ -514,13 +515,15 @@ u32_fold1(u32_acc acc, const u32_consts * C)
     AVX2 has no int64 <-> double conversion, so v = hi*2^32 + lo is
     converted in halves with the 2^52 exponent trick (hi is signed and
     is offset by 2^31 first). The quotient q = round(v/n) satisfies
-    |q| < 2^31: for most n this follows from fold_bound/n < 2^30 + 2^32/n,
-    and for the three n where that inequality fails (2, 3 and 6) the
-    cadence is capped at KC, so the actual accumulator stays below
-    n + KC*P and v below about 2^32 after the fold. So q is exact in 32
-    bits and q*n is computed by vpmuldq; that reads n as a signed 32-bit
-    value, which for n >= 2^31 is n - 2^32, corrected by adding q*2^32. The
-    error in d is at most 2^9 absolute and the double bound
+    |q| < 2^31. After two fold rounds (then n > 511), this follows from
+    fold_bound/n < 2^30 + 3 + 2^32/n. After one, fold_bound/n is
+    2^31 (c32 + 2)/n, below 2^31 but for the three n > 1 where
+    c32 >= n - 2 (2, 3 and 6): for these the cadence is capped at KC, so
+    the actual accumulator stays below n + KC*P and v below about 2^32
+    after the fold (for n = 2 all is nonnegative, and v <= n + KC).
+    So q is exact in 32 bits and q*n is computed by vpmuldq; that reads n
+    as a signed 32-bit value, which for n >= 2^31 is n - 2^32, corrected by
+    adding q*2^32. The error in d is at most 2^9 absolute and the double bound
     is exact below 2^53, so |q - v/n| < 1/2 + 2^9/n, which keeps
     r = v - q*n in (-n, n); a second correction is included anyway, it
     is cheap here.

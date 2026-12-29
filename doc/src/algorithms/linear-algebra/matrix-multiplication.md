@@ -62,11 +62,11 @@ All the methods rest on bounds for the size of a sum of products of
 residues. With residues in $[0, N)$, a dot product of length $k$ is at
 most $k (N - 1)^2$
 ([](algorithms/linear-algebra/dot-products#limbs)). With residues in the
-symmetric range $|x| \le \lceil N/2 \rceil$, which costs one comparison
+symmetric range $|x| \le \lfloor N/2 \rfloor$, which costs one comparison
 per entry to set up, the bound drops to about $k N^2 / 4$, four times
-less. The integer SIMD kernels and the floating-point methods use the
-symmetric representation and the classical algorithm the nonnegative
-one.
+less. The integer SIMD kernels, except `nmod_mat_mul_u52`, and the
+floating-point methods use the symmetric representation;
+`nmod_mat_mul_u52` and the classical algorithm use the nonnegative one.
 
 ::: proposition {#prop-exact}
 Let $|a_i|, |b_i| \le h$ be integers and let $M$ be a power of two with
@@ -166,11 +166,13 @@ parameters are listed in [](nmod_mat/mul#dispatch). In summary, on a
 - $2^{32} \le N \le 2^{52}$: `nmod_mat_mul_fp50` (x86-64, $N < 2^{50}$)
   or `nmod_mat_mul_k52` (AArch64, and for $2^{50} \le N \le 2^{52}$).
   On processors with AVX512-IFMA, `nmod_mat_mul_u52` replaces them, and
-  also `nmod_mat_mul_u32` for $N \ge 2^{30}$.
+  also `nmod_mat_mul_u32` for $N < 2^{26}$ and for $N \ge 2^{30}$ or
+  $2^{31}$ depending on the processor, except, for $N < 2^{50}$, when $k$
+  is small (less than 12 on most processors).
 - $N > 2^{52}$ without tiles: classical multiplication with two- or
   three-word dot products, Strassen–Winograd from dimension 200, and
   `nmod_mat_mul_blas` with several `dgemm` calls from dimension 450; on
-  x86-64 with AVX2, when $A$ has at most 4 rows (8 with IFMA), $k \ge 2$
+  x86-64 with AVX2, when $A$ has at most 8 rows, $k \ge 2$
   and $B$ at least 6 columns (4 for $k \le 128$ and $N \le 2^{61}$), the
   few-rows code of the next item.
 - Matrices with very few rows or columns, for which the kernels would pad
