@@ -1021,7 +1021,6 @@ divrem_2_preinv1(mp_ptr qp, mp_ptr np, mp_size_t nn, mp_limb_t d1, mp_limb_t d0,
    divrem_2_preinv1 but computing the inverse itself. Without fast
    limb inversion, GMP's assembly mpn_divrem_2 is used when available. */
 #if FLINT_HAVE_NATIVE_mpn_divrem_2 && !FLINT_PREINVERT_LIMB_USE_NATIVE
-mp_limb_t mpn_divrem_2(mp_ptr, mp_size_t, mp_ptr, mp_size_t, mp_srcptr);
 # define DIV_QR_2_NORM(qp, np, nn, dp) mpn_divrem_2((qp), 0, (np), (nn), (dp))
 #else
 # define DIV_QR_2_NORM(qp, np, nn, dp) \
