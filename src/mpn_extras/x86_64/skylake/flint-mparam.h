@@ -102,7 +102,8 @@
     without IFMA, nmod_mat_mul_k52 / nmod_mat_mul_fp50 (moduli up to 2^52
     / below 2^50); see src/nmod_mat/mul.c and the profile p-mul_tune.c
     (measured on Intel Xeon Gold 6246R (Cascade Lake, AVX-512), with an
-    external BLAS; client Skylake (AVX2 only) not measured).
+    external BLAS, except BLAS_1PASS_CUTOFF, with FLINT's own gemm; client
+    Skylake (AVX2 only) not measured).
       SIMD_MIN_DIM         use the SIMD kernels when B has at least this
                            many columns and A this many rows (or half as
                            many if B has 4x as many columns), for any inner
@@ -126,15 +127,16 @@
       FP50_MAX_BITS        in that range, the floating point kernel
                            nmod_mat_mul_fp50 is preferred to k52 up to
                            this modulus bit size (through 50; 0: never)
-      K52_BLAS_CUTOFF      in that range and with an external BLAS,
-                           nmod_mat_mul_blas and its CRT are preferred to
-                           k52 / fp50 from this dimension on (0: never).
-                           The crossover grows with the modulus size, since
-                           blas needs more primes; the value is the one for
-                           the bottom of the range.
+      K52_BLAS_CUTOFF      with an external BLAS, nmod_mat_mul_blas and its
+                           CRT are preferred to k52 / fp50 in that range,
+                           and to the tiles above 2^52 without IFMA, from
+                           this dimension on (0: never). The crossover
+                           grows with the modulus size, since blas needs
+                           more primes; the value is the one for the
+                           bottom of the range.
 */
 #define FLINT_NMOD_MAT_MUL_SIMD_MIN_DIM 8
-#define FLINT_NMOD_MAT_MUL_BLAS_1PASS_CUTOFF 512
+#define FLINT_NMOD_MAT_MUL_BLAS_1PASS_CUTOFF 128
 #define FLINT_NMOD_MAT_MUL_BLAS_1PASS_CUTOFF_MT 800
 #define FLINT_NMOD_MAT_MUL_SIMD_STRASSEN_CUTOFF 400
 #define FLINT_NMOD_MAT_MUL_U52_MIN_BITS 31

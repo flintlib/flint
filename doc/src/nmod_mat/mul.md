@@ -95,17 +95,20 @@ The SIMD kernel depends on the bit size $b$ of $N$:
   dimension (by default $k \le 3$ with AVX2 and $k = 1$ otherwise), or
   `nmod_mat_mul_blas` when a single floating-point product is exact
   ($k \lfloor N/2 \rfloor^2 < 2^{53}$) and $d$ is at least
-  `FLINT_NMOD_MAT_MUL_BLAS_1PASS_CUTOFF` (256 by default on x86-64,
-  between 128 and 800 on the tuned x86-64 targets, and 0, meaning never,
-  on Zen 4, Tiger Lake, Sapphire Rapids and AArch64).
+  `FLINT_NMOD_MAT_MUL_BLAS_1PASS_CUTOFF` (104 or 128 on most processors
+  without AVX512-IFMA; with it, only an external BLAS is considered, from 800
+  on Ice Lake and never on the others). With one thread and FLINT's own
+  `gemm`, this is limited to $mk + kn + mn \le 2^{22}$ (32 MB of temporary
+  memory); above, Strassen–Winograd comes first, on top of it.
 - $33 \le b \le 50$: `nmod_mat_mul_fp50` on x86-64,
   `nmod_mat_mul_k52` on AArch64.
 - $51 \le b \le 52$: `nmod_mat_mul_k52`.
 - With AVX512-IFMA, `nmod_mat_mul_u52` replaces these for $b \ge 31$ (and
   on some processors for $b \le 26$) when $k \ge 12$, and for $b \ge 51$
   whatever $k$.
-- With an external BLAS, `nmod_mat_mul_blas` replaces `nmod_mat_mul_k52`
-  and `nmod_mat_mul_fp50` from dimension
+- With an external BLAS and without AVX512-IFMA, `nmod_mat_mul_blas`
+  replaces `nmod_mat_mul_k52` and `nmod_mat_mul_fp50`, and the register
+  tiles for $N > 2^{52}$, from dimension
   `FLINT_NMOD_MAT_MUL_K52_BLAS_CUTOFF` on, where this parameter is nonzero
   (384 on Apple M processors, 512 on Broadwell, 3000 on Skylake).
 
@@ -117,8 +120,9 @@ serial for so few rows).
 
 For $N > 2^{52}$ and large matrices, `nmod_mat_mul_blas` reduces the
 product to several floating-point products and a Chinese remainder
-reconstruction. It is used from $d > 450$ with one thread, where it
-competes with Strassen–Winograd, and from
+reconstruction. With one thread and no register tiles for $N$, it is used
+from $d > 450$, where it competes with Strassen–Winograd; with several
+threads, from
 $d > 100 + 5 T \max(b, 32)/2$ with $T$ threads. Below, the classical
 algorithm forms each entry as a dot product with a single reduction
 ([](algorithms/linear-algebra/dot-products)), and Strassen–Winograd is

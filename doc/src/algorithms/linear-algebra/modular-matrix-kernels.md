@@ -232,10 +232,11 @@ are returned to the pool so that FLINT's own `gemm` can use them.
 
 `nmod_mat_mul` uses this method for moduli below $2^{32}$ only when one
 `dgemm` suffices and the dimension is above
-`FLINT_NMOD_MAT_MUL_BLAS_1PASS_CUTOFF`, where a tuned BLAS can beat
-`nmod_mat_mul_u32`. For moduli above $2^{52}$, where no SIMD kernel
-exists, it uses it from dimension 450 (with one thread), where it beats
-classical multiplication combined with Strassen–Winograd.
+`FLINT_NMOD_MAT_MUL_BLAS_1PASS_CUTOFF`, where FLINT's own `gemm`, without
+AVX512-IFMA, or a tuned BLAS can beat `nmod_mat_mul_u32`. For moduli above
+$2^{52}$, where no SIMD kernel exists, it uses it with several threads, and
+with one thread mainly when the [register tiles](#tiles) do not apply, from
+dimension 450.
 
 ## Register tiles without packing {#tiles}
 

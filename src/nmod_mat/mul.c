@@ -42,6 +42,17 @@ _blas_1pass_cutoff(slong num_threads)
 }
 
 /*
+    With one thread, FLINT's own gemm is only used when its three matrices
+    have at most this many entries, that is, 32 MB of doubles. Above, glibc's
+    malloc maps new pages at each call, and Strassen, whose products come back
+    to gemm once small enough, is faster: at 20 bits, for squares of dimension
+    1700 to 3000, one or two levels took 0.76 to 0.92 of the time of the best
+    of the kernels with Strassen, against 0.78 to 1.11 for gemm alone (Meteor
+    Lake, Cascade Lake, AVX2 code on Zen 4 and Ice Lake SP, Apple M4).
+*/
+#define NMOD_MAT_MUL_GEMM_MAX_WORDS (WORD(1) << 22)
+
+/*
     Whether nmod_mat_mul_blas is preferred to the kernels for n < 2^32: from
     BLAS_1PASS_CUTOFF(_MT) on (0: never) when it can do the product in one
     dgemm pass, k*(n/2)^2 < 2^53. Here half < 2^31, so half^2 does not
@@ -49,10 +60,16 @@ _blas_1pass_cutoff(slong num_threads)
     the kernels must not be skipped without BLAS taking over.
 */
 static int
-_blas_1pass_wanted(slong k, slong min_dim, ulong modn, slong num_threads)
+_blas_1pass_wanted(slong m, slong k, slong n, ulong modn, slong num_threads)
 {
+    const slong min_dim = FLINT_MIN(FLINT_MIN(m, k), n);
     const ulong half = modn / 2;
     const slong cut = _blas_1pass_cutoff(num_threads);
+
+#if !FLINT_USES_BLAS
+    if (num_threads == 1 && m * k + k * n + m * n > NMOD_MAT_MUL_GEMM_MAX_WORDS)
+        return 0;
+#endif
 
     return cut > 0 && min_dim >= cut && min_dim > 100
         && (half == 0 || (ulong) k <= ((UWORD(1) << 53) - 1) / (half * half));
@@ -581,26 +598,32 @@ _nmod_mat_mul_outer_fp50(slong m, slong n, ulong modn)
     Strassen on top of it, with one thread:
 
     - when one dgemm pass suffices (_blas_1pass_wanted), except that FLINT's
-      own gemm was never measured faster than the IFMA code;
-    - with an external BLAS, with several passes and a CRT without IFMA (33
-      to 52 bits), and above 2^52 (as at the end of nmod_mat_mul).
+      own gemm was never measured faster than the IFMA code. Without IFMA it
+      took, at 20 bits, 0.78 to 0.93 of the time of the best of the kernels
+      and tiles with Strassen on average, from dimension 128 to 1500
+      (Meteor Lake, Cascade Lake, AVX2 code on Zen 4 and Ice Lake SP, Apple
+      M4), and OpenBLAS took less than FLINT's gemm (AVX2 code on Sapphire
+      Rapids);
+    - with an external BLAS, with several passes and a CRT, without IFMA and
+      above 2^32, from FLINT_NMOD_MAT_MUL_K52_BLAS_CUTOFF on (0: never).
+      Above 2^52, OpenBLAS took 1.2 to 2.4 times as long at 60 bits as the
+      tiles with Strassen (squares of 128 to 1024, AVX2 code on Sapphire
+      Rapids), and 2.3 to 4.8 times with IFMA.
 */
 static int
-_nmod_mat_mul_prefers_gemm(slong k, slong min_dim, ulong modn)
+_nmod_mat_mul_prefers_gemm(slong m, slong k, slong n, ulong modn)
 {
 #if FLINT_BITS == 64 && FLINT_USES_BLAS
     if (modn < (UWORD(1) << 32))
-        return _blas_1pass_wanted(k, min_dim, modn, 1);
-    if (modn <= (UWORD(1) << 52))
-        return !NMOD_MAT_HAVE_MUL_U52
-            && FLINT_NMOD_MAT_MUL_K52_BLAS_CUTOFF > 0
-            && min_dim >= FLINT_NMOD_MAT_MUL_K52_BLAS_CUTOFF;
-    return min_dim > 450;
+        return _blas_1pass_wanted(m, k, n, modn, 1);
+    return !NMOD_MAT_HAVE_MUL_U52
+        && FLINT_NMOD_MAT_MUL_K52_BLAS_CUTOFF > 0
+        && FLINT_MIN(FLINT_MIN(m, k), n) >= FLINT_NMOD_MAT_MUL_K52_BLAS_CUTOFF;
 #elif FLINT_BITS == 64
     return !NMOD_MAT_HAVE_MUL_U52 && modn < (UWORD(1) << 32)
-        && _blas_1pass_wanted(k, min_dim, modn, 1);
+        && _blas_1pass_wanted(m, k, n, modn, 1);
 #else
-    (void) k; (void) min_dim; (void) modn;
+    (void) m; (void) k; (void) n; (void) modn;
     return 0;
 #endif
 }
@@ -744,7 +767,10 @@ nmod_mat_mul(nmod_mat_t C, const nmod_mat_t A, const nmod_mat_t B)
         return;
     }
 
-    prefers_gemm = _nmod_mat_mul_prefers_gemm(k, min_dim, C->mod.n);
+    prefers_gemm = _nmod_mat_mul_prefers_gemm(m, k, n, C->mod.n);
+
+    if (flint_num_threads == 1 && prefers_gemm && nmod_mat_mul_blas(C, A, B))
+        return;
 
     /*
         Strassen, whose products come back here.
@@ -1016,7 +1042,7 @@ nmod_mat_mul(nmod_mat_t C, const nmod_mat_t A, const nmod_mat_t B)
         simd_mul = NULL;
 
         if (bits <= 32)
-            blas_1pass = _blas_1pass_wanted(k, min_dim, C->mod.n,
+            blas_1pass = _blas_1pass_wanted(m, k, n, C->mod.n,
                                             flint_num_threads);
 
         if (NMOD_MAT_HAVE_MUL_U52
