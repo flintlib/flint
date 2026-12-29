@@ -81,7 +81,7 @@ TEST_FUNCTION_START(d_mul_2exp, state)
         slong i, n = n_randint(state, 5);
 
         for (i = 0; i < n; i++)
-            x = d_randtest_special(state, -1024, 1024);
+            v[i] = d_randtest_special(state, -1024, 1024);
 
         e = n_randint(state, 3000) - 1500;
 
@@ -93,7 +93,7 @@ TEST_FUNCTION_START(d_mul_2exp, state)
             res2 = ldexp(v[i], e);
 
             if (!_check_results(res1, res2))
-                TEST_FUNCTION_FAIL("x = %.20g\n res1 = %.20g\n res2 = %.20g\n", x, res1, res2);
+                TEST_FUNCTION_FAIL("v[%wd] = %.20g\n res1 = %.20g\n res2 = %.20g\n", i, v[i], res1, res2);
         }
     }
 
