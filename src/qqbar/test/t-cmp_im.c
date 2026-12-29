@@ -70,7 +70,7 @@ TEST_FUNCTION_START(qqbar_cmp_im, state)
     {
         qqbar_t x, y, z, i;
         mag_t eps;
-        int which, ans, want;
+        int which, ans, want = 0;
 
         qqbar_init(x);
         qqbar_init(y);

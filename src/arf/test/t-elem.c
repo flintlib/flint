@@ -228,6 +228,67 @@ TEST_FUNCTION_START(arf_elem, state)
         arf_elem_check_pair("arf_sinh_cosh", arf_sinh_cosh, arf_sinh, arf_cosh, arb_sinh_cosh, 0, state);
     }
 
+    /* tanh and coth of huge arguments, also beyond the magnitude limit
+       of exp and with bignum exponents, are +-(1 -+ tiny), never nan */
+    for (iter = 0; iter < iters / 4; iter++)
+    {
+        arf_t x, r, y;
+        fmpz_t e;
+        slong prec;
+        arf_rnd_t rnd;
+        int coth, inexact;
+
+        arf_init(x);
+        arf_init(r);
+        arf_init(y);
+        fmpz_init(e);
+
+        prec = 2 + n_randint(state, 1000);
+        rnd = (arf_rnd_t) n_randint(state, 5);   /* the strict modes */
+        coth = n_randint(state, 2);
+
+        arf_randtest(x, state, 1 + n_randint(state, 200), 4);
+        if (arf_is_zero(x))
+            arf_one(x);
+        arf_mul_2exp_si(x, x, -arf_abs_bound_lt_2exp_si(x));
+        if (n_randint(state, 2))
+            fmpz_set_si(e, FLINT_MAX(128, 2 * prec) - 10 + n_randint(state, 20));
+        else
+        {
+            fmpz_one(e);
+            fmpz_mul_2exp(e, e, 62 + n_randint(state, 100));
+        }
+        arf_mul_2exp_fmpz(x, x, e);
+
+        inexact = coth ? arf_coth(r, x, prec, rnd) : arf_tanh(r, x, prec, rnd);
+
+        /* sgn(x) (1 -+ 2^(-2 prec - 10)), rounded once */
+        arf_one(y);
+        arf_mul_2exp_si(y, y, -2 * prec - 10);
+        if (!coth)
+            arf_neg(y, y);
+        arf_add_ui(y, y, 1, ARF_PREC_EXACT, ARF_RND_DOWN);
+        if (arf_sgn(x) < 0)
+            arf_neg(y, y);
+        arf_set_round(y, y, prec, rnd);
+
+        if (!arf_equal(r, y) || !inexact)
+        {
+            flint_printf("FAIL (huge argument): %s, prec = %wd, rnd = %d\n",
+                coth ? "arf_coth" : "arf_tanh", prec, rnd);
+            flint_printf("x = "); arf_debug(x); flint_printf("\n");
+            flint_printf("r = "); arf_debug(r); flint_printf("\n");
+            flint_printf("y = "); arf_debug(y); flint_printf("\n");
+            flint_printf("inexact = %d\n", inexact);
+            flint_abort();
+        }
+
+        arf_clear(x);
+        arf_clear(r);
+        arf_clear(y);
+        fmpz_clear(e);
+    }
+
     /* the functions of pi x at dyadic x = m / 2^k with a small
        denominator (the algebraic methods of mp_real), against sin and
        cos of pi x by the general functions */

@@ -83,7 +83,7 @@ TEST_FUNCTION_START(fmpz_factor_fprint, state)
     {
 wrong_return_value:
         fseek(fs, -tmp, SEEK_CUR);
-        fread(str, sizeof(char), tmp, fs);
+        tmp = (int) fread(str, sizeof(char), tmp, fs);
         str[tmp] = '\0';
         flint_throw(FLINT_TEST_FAIL,
                 "Wrong return value for a = %{fmpz}\n"

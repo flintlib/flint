@@ -594,7 +594,7 @@ afe_sum_init(afe_sum_struct * S, const fmpq_t s, const dirichlet_group_t G,
         t = _arb_vec_init(len);
         _arb_hypgeom_gamma_fmpq_jet(t, S->s2, len, 64);
 
-        S->gamma_mag = -WORD_MAX;
+        S->gamma_mag = -(double) WORD_MAX;
         for (j = 0; j < len; j++)
             if (!arb_is_zero(t + j))
                 S->gamma_mag = FLINT_MAX(S->gamma_mag, ARF_EXP(arb_midref(t + j)));

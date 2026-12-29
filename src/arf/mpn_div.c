@@ -99,9 +99,11 @@ _set_half(nn_ptr z, slong rn)
    without the half bit, suffices when the rounding position lies inside
    q). Rounds to prec bits into {z, rn}. */
 FLINT_FORCE_INLINE int
-_round_floor(nn_ptr z, slong * zexp, nn_ptr q, slong qn, slong prec, arf_rnd_t rnd)
+_round_floor(nn_ptr z, slong * zexp, nn_ptr q, slong qn, slong rn, slong prec, arf_rnd_t rnd)
 {
-    slong rn = (prec + FLINT_BITS - 1) / FLINT_BITS;
+    /* (rn is passed by the caller, so that it can be a constant on the
+       register paths) */
+    FLINT_ASSERT(rn == (prec + FLINT_BITS - 1) / FLINT_BITS);
 
     if (prec == rn * FLINT_BITS)
     {
@@ -265,7 +267,7 @@ _arf_mpn_div(nn_ptr z, slong * zexp, nn_srcptr x, slong xn, nn_srcptr y, slong y
                 ulong qq[2], rem;
                 qq[1] = _flint_mpn_fdiv_1_kernel(&rem, &s, x[0], d);
                 qq[0] = _arf_mpn_remainder_code(rem, d);
-                r = _round_floor(z, &adj, qq + 1, 1, prec, rnd);
+                r = _round_floor(z, &adj, qq + 1, 1, rn, prec, rnd);
                 *zexp = (slong) s + adj;
                 return r;
             }
@@ -276,7 +278,7 @@ _arf_mpn_div(nn_ptr z, slong * zexp, nn_srcptr x, slong xn, nn_srcptr y, slong y
             /* the exact quotient at rn limbs with its remainder */
             ARF_MPN_TMP_ALLOC(q, 2 * rn + 3)
             q[0] = _arf_mpn_div_chain(q + 1, q + rn + 2, &s, x, xn, d, 0, rn);
-            r = _round_floor(z, &adj, q + 1, rn, prec, rnd);
+            r = _round_floor(z, &adj, q + 1, rn, rn, prec, rnd);
             *zexp = (slong) s + adj;
             return r;
         }
@@ -293,7 +295,12 @@ _arf_mpn_div(nn_ptr z, slong * zexp, nn_srcptr x, slong xn, nn_srcptr y, slong y
             ulong qq[4];
             slong qn = _div_register(qq + 1, &s, x, xn, y, yn,
                 rn == 2 && rnd == ARF_RND_NEAR && prec == 2 * FLINT_BITS);
-            r = _round_floor(z, &adj, qq + 1, qn, prec, rnd);
+            /* (a constant limb count, so that the compiler does not
+               see a longer copy out of qq) */
+            if (rn == 1)
+                r = _round_floor(z, &adj, qq + 1, qn, 1, prec, rnd);
+            else
+                r = _round_floor(z, &adj, qq + 1, qn, 2, prec, rnd);
             *zexp = (slong) s + adj;
             return r;
         }
@@ -304,7 +311,7 @@ _arf_mpn_div(nn_ptr z, slong * zexp, nn_srcptr x, slong xn, nn_srcptr y, slong y
         /* the exact floor at rn limbs with its remainder */
         ARF_MPN_TMP_ALLOC(q, 2 * rn + 3 * yn + 2)
         q[0] = _div_small_exact(q + 1, q + rn + 2, &s, x, xn, y, yn, rn);
-        r = _round_floor(z, &adj, q + 1, rn, prec, rnd);
+        r = _round_floor(z, &adj, q + 1, rn, rn, prec, rnd);
         *zexp = (slong) s + adj;
         return r;
     }
@@ -519,7 +526,7 @@ _arf_mpn_sqrt(nn_ptr z, slong * zexp, nn_srcptr x, slong xn, int t, slong prec, 
                 qq[0] = LIMB_TOP | 1;
             else
                 qq[0] = inexact;
-            return _round_floor(z, zexp, qq + 1, 1, prec, rnd);
+            return _round_floor(z, zexp, qq + 1, 1, rn, prec, rnd);
         }
     }
 

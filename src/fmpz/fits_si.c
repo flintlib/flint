@@ -29,7 +29,7 @@ MA 02110-1301, USA. */
 #define FLINT_SI_MAX          ((slong)(FLINT_UI_MAX ^ FLINT_UI_HIBIT))
 #define FLINT_SI_MIN          ((slong)FLINT_UI_HIBIT)
 
-int
+static int
 flint_mpz_fits_si_p(mpz_srcptr z)
 {
   slong n = z->_mp_size;

@@ -12,10 +12,6 @@
 #include "mpn_extras.h"
 #include "mp_real.h"
 
-#if FLINT_HAVE_NATIVE_mpn_divrem_2
-mp_limb_t __gmpn_divrem_2(mp_ptr, mp_size_t, mp_ptr, mp_size_t, mp_srcptr);
-#endif
-
 /* floor(B^n / x) for one limb x, written to (q, n + 1) */
 static void
 _inv_1(mp_ptr q, mp_limb_t x, mp_size_t n)
@@ -84,7 +80,7 @@ _inv_2(mp_ptr q, mp_srcptr x, mp_size_t n)
         dp[0] = d0;
         dp[1] = d1;
         /* (r1, r0) with n - 1 fraction limbs */
-        __gmpn_divrem_2(q, n - 1, np, 2, dp);
+        mpn_divrem_2(q, n - 1, np, 2, dp);
         return;
     }
 #endif

@@ -272,7 +272,7 @@ flint_mpn_divhigh_exact(nn_ptr q, ulong * sp, nn_srcptr a, slong an, nn_srcptr b
     int inexact;
     TMP_INIT;
 
-    FLINT_ASSERT(n >= 1 && an >= 1 && bn >= 1);
+    FLINT_ASSERT(n >= 0 && an >= 1 && bn >= 1);
 
     s = _fraction_ge(a, an, b, bn);
     k = bn - an + n + 1;

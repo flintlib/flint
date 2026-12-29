@@ -79,12 +79,14 @@ void fft_small_op_clear(fft_small_op_t X)
         flint_aligned_free(X->data);
 }
 
+#if FLINT_WANT_ASSERT
 FLINT_FORCE_INLINE int _op_compatible(const fft_small_op_struct* X,
                                       const fft_small_plan_struct* P)
 {
     return X->np == P->np && X->offset == P->offset &&
            X->depth == P->depth && X->stride == P->stride;
 }
+#endif
 
 /*
     Pointwise kernels. Forward transforms leave entries in (-3n, 3n) and

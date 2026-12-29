@@ -193,6 +193,37 @@ TEST_FUNCTION_START(flint_mpn_divhigh, state)
             flint_abort();
         }
 
+        /* the exact variant also accepts n = 0 */
+        {
+            ulong qz[2], sz;
+            int inexz;
+            fmpz_t A, Y;
+
+            inexz = flint_mpn_divhigh_exact(qz, &sz, a, an, b, bn, 0);
+            exact_quotient(F, a, an, b, bn, sz, 0, 0);
+            fmpz_set_ui(Q, qz[0]);
+
+            fmpz_init(A);
+            fmpz_init(Y);
+            fmpz_set_ui_array(A, a, an);
+            fmpz_mul_2exp(A, A, FLINT_BITS * (bn + 1));
+            fmpz_set_ui_array(Y, b, bn);
+            fmpz_mul_2exp(Y, Y, FLINT_BITS * an + sz);
+            fmpz_fdiv_r(D, A, Y);
+
+            if (sz != se || !fmpz_equal(Q, F) || inexz != !fmpz_is_zero(D))
+            {
+                flint_printf("FAIL: exact quotient, n = 0\n");
+                flint_printf("an = %wd, bn = %wd, s = %wu, inexact = %d\n", an, bn, sz, inexz);
+                flint_printf("Q = "); fmpz_print(Q); flint_printf("\n");
+                flint_printf("F = "); fmpz_print(F); flint_printf("\n");
+                flint_abort();
+            }
+
+            fmpz_clear(A);
+            fmpz_clear(Y);
+        }
+
         flint_free(a);
         flint_free(b);
         flint_free(q);

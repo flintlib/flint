@@ -750,7 +750,7 @@ _charpoly_lift(padic_radix_struct * cp, const gr_mat_t mat, int * capped, gr_ctx
         /* the B_k modulo p^Kmod: first with one word, then (if a valuation
            at the cap matters) modulo p^K */
         {
-            slong Kmod = FLINT_MIN(K, (slong) radix_limb_exponent(radix)), pass;
+            slong Kmod = FLINT_MIN(K, (slong) radix_limb_exponent(radix));
             slong * Nfirst = flint_malloc(sizeof(slong) * n);
             fmpz_t pq;
 
@@ -759,7 +759,7 @@ _charpoly_lift(padic_radix_struct * cp, const gr_mat_t mat, int * capped, gr_ctx
             for (k = 0; k < n; k++)
                 Nfirst[k] = Nk[k];
 
-            for (pass = 0; status == GR_SUCCESS; pass++)
+            while (status == GR_SUCCESS)
             {
                 gr_ctx_t m1;
                 gr_mat_t Mm, Bk, T;

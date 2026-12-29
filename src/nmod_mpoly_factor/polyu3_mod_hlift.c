@@ -49,7 +49,8 @@ static void n_polyu_sort_terms(n_polyu_t A)
 }
 
 
-int n_polyu_mod_is_canonical(const n_polyu_t A, nmod_t mod)
+#if FLINT_WANT_ASSERT
+static int n_polyu_mod_is_canonical(const n_polyu_t A, nmod_t mod)
 {
     slong i;
     if (A->length < 0)
@@ -63,6 +64,7 @@ int n_polyu_mod_is_canonical(const n_polyu_t A, nmod_t mod)
     }
     return 1;
 }
+#endif
 
 static void n_polyu_mod_combine_like_terms(n_polyu_t A, nmod_t ctx)
 {

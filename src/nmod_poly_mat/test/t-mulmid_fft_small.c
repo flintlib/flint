@@ -17,10 +17,10 @@
 #include "nmod_poly_mat.h"
 
 TEST_FUNCTION_START(nmod_poly_mat_mulmid_fft_small, state)
-
-    slong n_engaged = 0, n_refused = 0;
 {
 #if FLINT_HAVE_FFT_SMALL
+    slong n_engaged = 0, n_refused = 0;
+
     for (slong iter = 0; iter < 100 * flint_test_multiplier(); iter++)
     {
         nmod_poly_mat_t A, B, C, D;

@@ -47,8 +47,10 @@ flint_mpn_pow_bound_limbs(mp_srcptr x, mp_size_t xn, ulong e)
 
     bits = (double) e * l * (1.0 + 1e-14) + 2.0;
 
-    if (bits > 1e18)
-        return WORD_MAX / FLINT_BITS;
+    /* no allocation can hold the result; this includes limb counts beyond
+       the range of mp_size_t, which is a 32-bit long on Windows */
+    if (bits > 1e18 || bits / FLINT_BITS + 2 >= ldexp(1.0, 8 * (int) sizeof(mp_size_t) - 1))
+        flint_throw(FLINT_OVERFLOW, "flint_mpn_pow_bound_limbs: the result is too large\n");
 
     /* one extra limb: the multiplications write the full product length
        even when the top limb turns out to be zero */

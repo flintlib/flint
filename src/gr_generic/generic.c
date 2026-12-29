@@ -2766,7 +2766,7 @@ gr_generic_vec_dot_strided(gr_ptr res, gr_srcptr initial, int subtract, gr_srcpt
        a strided one. */
     if (len >= 2 && (GR_VEC_DOT_OP(ctx, VEC_DOT) != (gr_method_vec_dot_op) gr_generic_vec_dot))
     {
-        gr_ptr tmp1, tmp2;
+        gr_ptr tmp1 = NULL, tmp2 = NULL;
         gr_srcptr v1 = vec1, v2 = vec2;
 
         if (stride1 != 1)

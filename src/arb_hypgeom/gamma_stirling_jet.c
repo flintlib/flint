@@ -317,7 +317,7 @@ _arb_hypgeom_gamma_stirling_choose_param_jet(int * reflect, slong * r, slong * n
 
         log2z = ARF_EXP(a) - 1;
 
-        if (COEFF_IS_MPZ(ARF_EXP(a)) || log2z > WORD_MAX / 16)
+        if (COEFF_IS_MPZ(ARF_EXP(a)) || log2z > (double) (WORD_MAX / 16))
         {
             *n = 1;
             return;

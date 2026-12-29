@@ -242,6 +242,7 @@ _flint_mpn_mulhigh_n_fft_small(mp_ptr res, mp_srcptr u, mp_srcptr v, mp_size_t n
     /* the window [n - 2, 2n) with its two lowest limbs diverted: the
        lowest absorbs the carry deficit, the next is the guard limb */
     mp_limb_t zlow[2];
+    FLINT_ASSERT(n >= 2);
     _mpn_ctx_mpn_mul_range_split(get_default_mpn_ctx(), res, zlow, 2,
                                  n - 2, 2 * n, u, n, v, n);
     return zlow[1];

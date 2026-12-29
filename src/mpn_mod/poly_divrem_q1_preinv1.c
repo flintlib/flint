@@ -11,6 +11,11 @@
 
 #include "mpn_mod.h"
 
+/* gcc does not see that mpn_mod_set and mpn_mod_mul write all nlimbs
+   limbs of q1; initialising the buffer would cost more than the kernel */
+DIAGNOSTIC_PUSH
+DIAGNOSTIC_IGNORE_MAYBE_UNINITIALIZED
+
 static int _mpn_mod_poly_divrem_q1_preinv1_fmma_n(nn_ptr Q, nn_ptr R,
                           nn_srcptr A, slong lenA, nn_srcptr B, slong lenB,
                           nn_srcptr invL, gr_ctx_t ctx)
@@ -55,6 +60,8 @@ static int _mpn_mod_poly_divrem_q1_preinv1_fmma_n(nn_ptr Q, nn_ptr R,
 
     return GR_SUCCESS;
 }
+
+DIAGNOSTIC_POP
 
 int _mpn_mod_poly_divrem_q1_preinv1_fmma(nn_ptr Q, nn_ptr R,
                           nn_srcptr A, slong lenA, nn_srcptr B, slong lenB,

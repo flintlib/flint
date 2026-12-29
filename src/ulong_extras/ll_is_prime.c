@@ -109,20 +109,6 @@ void n_ll_small_preinv(nn_ptr minv, nn_srcptr m)
     minv[1] = qq[1];
 }
 
-/* Reduce three-limb value {x0,x1,x2} to noncanonical residue {r0,r1} */
-FLINT_FORCE_INLINE
-void n_ll_small_reduce3_sloppy(ulong * r1, ulong *r0,
-    ulong x2, ulong x1, ulong x0,
-    ulong m1, ulong m0, ulong minv1, ulong minv0)
-{
-    ulong q1, q0, t1, t0;
-    mulhi_2x2_sloppy(&q1, &q0, x2, x1, minv1, minv0);
-    mullo_2x2(&t1, &t0, q1, q0, m1, m0);
-    sub_ddmmss(x1, x0, x1, x0, t1, t0);
-    *r0 = x0;
-    *r1 = x1;
-}
-
 /* Reduce two-limb value to a noncanonical residue.
    The result will typically be in [0, 2m). */
 FLINT_FORCE_INLINE

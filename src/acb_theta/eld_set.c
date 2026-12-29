@@ -134,7 +134,7 @@ static int
 acb_theta_eld_init_interval(acb_theta_eld_t E, const arb_mat_t C,
     const arf_t R2, arb_srcptr v, slong * last_coords)
 {
-    slong min, mid, max;
+    slong min = 0, mid = 0, max = 0;
     slong d = E->dim;
     slong g = E->ambient_dim;
     slong lp = ACB_THETA_LOW_PREC;

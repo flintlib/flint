@@ -43,7 +43,7 @@ TEST_FUNCTION_START(acb_mzeta_mzv, state)
     for (iter = 0; iter < 200 * flint_test_multiplier(); iter++)
     {
         ulong s[16], t[64];
-        slong r, rt, i, prec1, prec2, wt;
+        slong r, rt, i, prec1, prec2;
         arb_t a, b, c;
 
         arb_init(a);
@@ -51,12 +51,8 @@ TEST_FUNCTION_START(acb_mzeta_mzv, state)
         arb_init(c);
 
         r = 1 + n_randint(state, 5);
-        wt = 0;
         for (i = 0; i < r; i++)
-        {
             s[i] = 1 + n_randint(state, n_randint(state, 2) ? 3 : 6);
-            wt += s[i];
-        }
         if (s[0] < 2)
             s[0] = 2;
         prec1 = 2 + n_randint(state, n_randint(state, 8) ? 300 : 3000);

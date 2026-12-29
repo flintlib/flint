@@ -233,7 +233,9 @@ TEST_FUNCTION_START(_nmod_poly_conway, state)
         {109981, 4},
         {109987, 0},
         {109989, 4},
+#if FLINT64
         {UWORD(1782381726837121), 4},
+#endif
     };
 
     for (ix = 0; ix < sizeof(cp) / sizeof(conway_polynomial_t); ix++)
