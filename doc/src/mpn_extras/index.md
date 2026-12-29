@@ -532,7 +532,7 @@ mp_limb_t _flint_mpn_mulhigh_n_fft_small(mp_ptr res, mp_srcptr u, mp_srcptr v, m
 mp_limb_t _flint_mpn_mullow_n_fft_small(mp_ptr res, mp_srcptr u, mp_srcptr v, mp_size_t n)
 
 High and low products computed by `flint_mpn_mulmid_fft_small`. Only
-available with `fft_small`.
+available with `fft_small`. The high product requires $n \ge 2$.
 :::
 
 ## Middle products {#middle}
@@ -697,12 +697,15 @@ of the exact part, together with its sign.
 
 ::: details
 Relative to the exact value, the error is below
-$2 + 3(n + 4)/B$ units of the lowest returned limb for the product and
-below $2 + 2(n + 4)/B$ for the square, hence below 3 units for any
-practical $n$: each underlying `flint_mpn_mulhigh_n`, read as $n$ limbs,
-errs by an amount in $(-1 - \varepsilon, \varepsilon)$ units with
-$\varepsilon = (n + 4)/B$, and each output part combines at most three of
-them. The transformed path stays within $(-1.5, 0.5)$ units.
+$3 + 3(n + 4)/B$ units of the lowest returned limb for the product and
+below $2 + 2(n + 4)/B$ for the square: each underlying
+`flint_mpn_mulhigh_n`, read as $n$ limbs, errs by an amount in
+$(-1 - \varepsilon, \varepsilon)$ units with $\varepsilon = (n + 4)/B$,
+and each output part combines at most three of them (two for the square)
+with either sign. The error of the product can thus slightly exceed
+3 units (by less than $3(n + 4)/B$), while that of the square stays below
+3 units for any practical $n$. The transformed path stays within
+$(-1.5, 0.5)$ units.
 :::
 :::
 

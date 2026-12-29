@@ -81,8 +81,9 @@
    limbs, Z from flint_mpn_mulhigh_n_complex on the two pairs
    windowed to a common length, and the divisions shift by the
    accumulated exponents.  Each high product is within 3 ulps of its
-   lowest returned limb, a relative 2^(-64 (cap - 1)) that the guard
-   limb absorbs over the chain's ~20 levels.
+   lowest returned limb (the complex product of length n within
+   3 + 3 (n + 4)/2^64 ulps), a relative 2^(-64 (cap - 1)) that the
+   guard limb absorbs over the chain's ~20 levels.
 
    ERROR.  The cached angles are floors (sum |c_j| + 1 working ulps),
    the reduced pair is within 96 ulps each, Z is exact given (s, g),
