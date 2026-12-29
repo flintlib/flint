@@ -16,7 +16,6 @@
 ulong
 n_cbrt(ulong n)
 {
-    int bits;
     double val, x, xcub, num, den;
     ulong ret, upper_limit;
 
@@ -32,9 +31,8 @@ n_cbrt(ulong n)
     val = (double)n;
 
 #ifdef FLINT64
-    bits = FLINT_BIT_COUNT(n);
-
-    if (bits > 46)    /* for larger numbers chebyshev approximation method is faster */
+    /* for larger numbers chebyshev approximation method is faster */
+    if (FLINT_BIT_COUNT(n) > 46)
         return n_cbrt_chebyshev_approx(n);
 #endif
 

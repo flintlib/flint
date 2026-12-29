@@ -521,10 +521,19 @@ case $host in
         gcc_cflags_arch="-march=armv8-a"; gcc_cflags_tune="-mtune=thunderx";;
       armxgene1)
         gcc_cflags_arch="-march=armv8-a"; gcc_cflags_tune="-mtune=xgene1";;
-      applem1*) gcc_cflags_arch="-march=armv8.5-a"; gcc_cflags_tune="";;
-      applem2*) gcc_cflags_arch="-march=armv8.6-a"; gcc_cflags_tune="";;
-      applem3*) gcc_cflags_arch="-march=armv8.6-a"; gcc_cflags_tune="";;
-      applem4*) gcc_cflags_arch="-march=armv8.7-a"; gcc_cflags_tune="";;
+      applem1*)
+        gcc_cflags_arch="-march=armv8.5-a"; gcc_cflags_tune=""
+        param_path="arm64/applem1";;
+      # M2 and M3: not measured, the parameters are those of the M4.
+      applem2*)
+        gcc_cflags_arch="-march=armv8.6-a"; gcc_cflags_tune=""
+        param_path="arm64/applem4";;
+      applem3*)
+        gcc_cflags_arch="-march=armv8.6-a"; gcc_cflags_tune=""
+        param_path="arm64/applem4";;
+      applem4*)
+        gcc_cflags_arch="-march=armv8.7-a"; gcc_cflags_tune=""
+        param_path="arm64/applem4";;
       aarch64* | armv8*) gcc_cflags_arch="-march=armv8-a"; gcc_cflags_tune="";;
       *)
         AC_MSG_ERROR([Error in deciding flags for $host.
@@ -543,14 +552,18 @@ Please report at <https://github.com/flintlib/flint/issues/>])
     have_avx512="no"
     have_avx2="yes"
 
+    # When several -march flags are given, the first one that the compiler
+    # accepts is used: the others are for compilers that do not know the CPU.
     case $host_cpu in
       zen) gcc_cflags_arch="-march=znver1"; param_path="x86_64/zen3";;
       zen2) gcc_cflags_arch="-march=znver2"; param_path="x86_64/zen3";;
       zen3) gcc_cflags_arch="-march=znver3"; param_path="x86_64/zen3";;
-      zen4) gcc_cflags_arch="-march=znver4"; param_path="x86_64/zen4"
-            have_avx512="yes";;
+      zen4)
+        gcc_cflags_arch="-march=znver4 -march=znver3"; param_path="x86_64/zen4"
+        have_avx512="yes";;
       zen5)
-        gcc_cflags_arch="-march=znver5 -march=znver4"; param_path="x86_64/zen4"
+        gcc_cflags_arch="-march=znver5 -march=znver4 -march=znver3"
+        param_path="x86_64/zen4"
         have_avx512="yes";;
       broadwell)
         gcc_cflags_arch="-march=broadwell"; param_path="x86_64/broadwell" ;;
@@ -1026,7 +1039,8 @@ then
             then
                 AX_CHECK_COMPILE_FLAG([$flag],
                                       [save_CFLAGS="$flag $save_CFLAGS"
-                                       found_single="yes"],
+                                       found_single="yes"
+                                       accepted_arch="$flag"],
                                       [unset flint_cv_have_fft_small_x86_i
                                        unset flint_cv_have_fft_small_arm_i])
             else
@@ -1034,6 +1048,10 @@ then
             fi
         done
     done
+    # The thresholds of the zen4 file were chosen with AVX-512: without it, take
+    # those of Zen 3.
+    if test "$param_path:$accepted_arch" = "x86_64/zen4:-march=znver3";
+    then param_path="x86_64/zen3"; fi
     if test "$enable_fast_build" = no;
     then AX_CHECK_COMPILE_FLAG([-funroll-loops],[unroll_loops="yes"]) fi
     if test "$unroll_loops" = "yes";
@@ -1075,7 +1093,10 @@ fi
 # instance _nmod_vec_nored_scalar_addmul_halflimb in nmod_vec.h) must follow
 # the instruction sets FLINT is compiled with, not the compiler flags of the
 # code that includes the header: record them in flint-config.h. This reuses
-# the check for fft_small, which tests __AVX2__ with the final CFLAGS.
+# the check for fft_small: its answer is yes, without a test, when the user
+# gives no CFLAGS, have_avx2 is set above for this CPU and the compiler
+# accepts the first -march flag of its list; otherwise it tests __AVX2__ with
+# the final CFLAGS.
 if test "$flint_cv_have_fft_small_x86_i" = "yes";
 then
     AC_DEFINE(FLINT_HAVE_AVX2,1,[Define if FLINT is compiled with AVX2])

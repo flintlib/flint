@@ -43,6 +43,7 @@
 #define FLINT_MPN_MUL_SHARED_THRESHOLD FLINT_FFT_SMALL_MUL_THRESHOLD
 #endif
 
+#if FLINT_HAVE_FFT_SMALL
 static int
 _use_fft(slong l, slong s, slong t)
 {
@@ -51,6 +52,7 @@ _use_fft(slong l, slong s, slong t)
 
     return s >= t || (l + s > 2 * t && 3 * s > t);
 }
+#endif
 
 int
 _flint_mpn_mul_shared_use_fft(mp_size_t an, mp_size_t bn, mp_size_t xn)

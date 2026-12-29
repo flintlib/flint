@@ -121,12 +121,6 @@ define(X86_64_ADX_PATTERN,
 define(ARM64_PATTERN,
 [[armcortexa53-*-* | armcortexa53neon-*-* | armcortexa55-*-* | armcortexa55neon-*-* | armcortexa57-*-* | armcortexa57neon-*-* | armcortexa7[2-9]-*-* | armcortexa7[2-9]neon-*-* | armexynosm1-*-* | armthunderx-*-* | armxgene1-*-* | aarch64*-*-* | applem[1-9]*-*-* | armv8*-*-*]])
 
-define(SLOW_VROUNDPD_PATTERN,
-[[haswell* | broadwell* | skylake* | kabylake* | icelake* | tigerlake* | rocketlake* | alderlake* | raptorlake* | meteorlake* | arrowlake*]])
-
-define(FAST_VROUNDPD_PATTERN,
-[[znver[2-4]* | sandybridge* | ivybridge*]])
-
 
 dnl  FLINT_CC_IS_GCC([action-if-true],[action-if-false])
 dnl  -----------------------
