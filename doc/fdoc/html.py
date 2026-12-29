@@ -18,6 +18,7 @@ from .model import THEOREM_KINDS, COLLECTIONS, PROSE_KINDS, anchor_url
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 KATEX_DIR = os.path.join(HERE, "vendor", "katex")
+FONTS_DIR = os.path.join(HERE, "vendor", "fonts")
 
 esc = html.escape
 
@@ -603,6 +604,7 @@ class HtmlBuilder:
             shutil.copy(os.path.join(KATEX_DIR, "katex.min.js"), os.path.join(st, "katex", "katex.min.js"))
         for fn in os.listdir(os.path.join(KATEX_DIR, "fonts")):
             shutil.copy(os.path.join(KATEX_DIR, "fonts", fn), os.path.join(st, "katex", "fonts", fn))
+        shutil.copytree(FONTS_DIR, os.path.join(st, "fonts"), dirs_exist_ok=True)
 
     def write_search_index(self):
         entries = []
@@ -1044,9 +1046,7 @@ TEMPLATE = """<!doctype html>
 <meta name="claude:viewport-fit-sides" content="cover">
 <title>{title}</title>
 <meta name="description" content="{description}">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:ital,wght@0,400;0,500;0,600;1,400&family=IBM+Plex+Sans:wght@400;500;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&display=swap">
+<link rel="stylesheet" href="{up}static/fonts/fonts.css">
 <link rel="stylesheet" href="{up}static/katex/katex.min.css">
 <link rel="stylesheet" href="{up}static/fdoc.css">
 <script>try{{var t=localStorage.getItem("fdoc-theme");if(t)document.documentElement.dataset.theme=t}}catch(e){{}}</script>
