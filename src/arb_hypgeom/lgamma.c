@@ -77,12 +77,19 @@ _arb_hypgeom_lgamma_exact(arb_t res, const arb_t x, slong prec)
 static int
 _arb_hypgeom_lgamma_fast_inexact(arb_t res, const arb_t x, slong prec)
 {
-    /* (for a wide ball, the enclosure of Gamma may contain 0) */
-    if (arb_hypgeom_gamma_taylor(res, x, 0, prec) && arb_is_positive(res))
-    {
-        arb_log(res, res, prec);
+    arb_t t;
+    int success;
+
+    /* (for a wide ball, the enclosure of Gamma may contain 0; x is still
+       needed then, also when it is aliased with res) */
+    arb_init(t);
+    success = arb_hypgeom_gamma_taylor(t, x, 0, prec) && arb_is_positive(t);
+    if (success)
+        arb_log(res, t, prec);
+    arb_clear(t);
+
+    if (success)
         return 1;
-    }
 
     if (_arb_hypgeom_gamma_ball(res, x, 2, prec))
         return 1;
