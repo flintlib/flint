@@ -87,6 +87,29 @@ TEST_FUNCTION_START(fmpz_mpoly_compose_fmpz_mpoly, state)
         if (!fmpz_mpoly_equal(B, B1, ctxB))
             TEST_FUNCTION_FAIL("Check composition with un-reversed aliased generators\n");
 
+        /* Exponents that fit in one word, but not their sum 2^FLINT_BITS */
+        {
+            ulong e[3] = {WORD_MAX, WORD_MAX, 2};
+            fmpz_mpoly_t D;
+            fmpz_t f;
+
+            fmpz_mpoly_init(D, ctxB);   /* with packed one-word exponents */
+            fmpz_mpoly_push_term_si_ui(D, 1, e, ctxB);
+            for (i = 0; i < nvarsB; i++)
+                c[i] = 0;
+
+            fmpz_mpoly_compose_fmpz_mpoly_gen(A, D, c, ctxB, ctxAC);
+
+            fmpz_init(f);
+            fmpz_one_2exp(f, FLINT_BITS);
+            fmpz_mpoly_gen(A1, 0, ctxAC);
+            if (!fmpz_mpoly_pow_fmpz(A1, A1, f, ctxAC) || !fmpz_mpoly_equal(A, A1, ctxAC))
+                TEST_FUNCTION_FAIL("Check composition with generators, large exponents\n");
+
+            fmpz_clear(f);
+            fmpz_mpoly_clear(D, ctxB);
+        }
+
         /* Composition with zero polys */
         fmpz_mpoly_zero(B1, ctxB);
 
