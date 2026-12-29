@@ -66,7 +66,9 @@ flint_mpn_divexact_preinv_init_prec(flint_mpn_divexact_preinv_t pre, mp_srcptr b
 void
 flint_mpn_divexact_preinv_init(flint_mpn_divexact_preinv_t pre, mp_srcptr b, mp_size_t bn)
 {
-    flint_mpn_divexact_preinv_init_prec(pre, b, bn, WORD_MAX);
+    /* bn + 1 is the largest precision init_prec uses (WORD_MAX would not
+       fit in mp_size_t on Windows) */
+    flint_mpn_divexact_preinv_init_prec(pre, b, bn, bn + 1);
 }
 
 void
