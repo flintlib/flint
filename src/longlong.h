@@ -407,7 +407,7 @@ flint_bitcnt_t FLINT_BIT_COUNT(ulong x)
     CLANG_volatile int __norm = flint_clz(d); \
     if (__norm != 0) \
     { \
-      udiv_qrnnd_int((q), (r), ((n1) << __norm) + ((n0) >> (FLINT_BITS - __norm)), (n0) << __norm, (d) << __norm); \
+      udiv_qrnnd_int((q), (r), ((ulong) (n1) << __norm) + ((ulong) (n0) >> (FLINT_BITS - __norm)), (ulong) (n0) << __norm, (ulong) (d) << __norm); \
       (r) = ((ulong) (r) >> __norm); \
     } \
     else \
