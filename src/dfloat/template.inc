@@ -7858,6 +7858,9 @@ static int GRB(set_other)(DB(ptr) res, gr_srcptr x, gr_ctx_t x_ctx, gr_ctx_t ctx
             double err = 0.0;
             double t[DFLOAT_MAX_N];
             int i, nx = DFLOAT_CTX_N(x_ctx);
+            FLINT_ASSERT(nx >= 1 && nx <= DFLOAT_MAX_N);
+            if (nx > DFLOAT_MAX_N)   /* (never; bounds t for the compiler) */
+                nx = DFLOAT_MAX_N;
             if (!(_dfloat_abs_sum(x, nx) <= DBL_MAX)) return GR_DOMAIN;
             for (i = 0; i < nx; i++) t[i] = ((const double *) x)[i];
             for (; i < N; i++) t[i] = 0.0;
