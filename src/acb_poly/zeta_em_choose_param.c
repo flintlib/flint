@@ -91,6 +91,10 @@ _acb_poly_zeta_em_choose_param(mag_t bound, ulong * N, ulong * M, const acb_t s,
             _acb_poly_zeta_em_bound1(Bbound, s, a, B, choose_M(B, target), d, prec);
         }
 
+        /* the result will be infinite: do not compute a long sum */
+        if (mag_is_inf(Bbound))
+            B = 2;
+
         /* bisect (-A, B] */
         while (B > A + 4)
         {

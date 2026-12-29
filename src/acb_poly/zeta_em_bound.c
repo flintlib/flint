@@ -28,10 +28,11 @@ bound_I(arb_ptr I, const arb_t A, const arb_t B, const arb_t C, slong len, slong
     arb_sub_ui(Bm1, B, 1, wp);
     arb_one(L);
 
-    /* T = 1 / (A^Bm1 * Bm1) */
-    arb_pow(T, A, Bm1, wp);
-    arb_mul(T, T, Bm1, wp);
-    arb_inv(T, T, wp);
+    /* T = 1 / (A^Bm1 * Bm1), without inverting the power: for a wide
+       ball Bm1 the enclosure of A^Bm1 can contain zero */
+    arb_neg(D, Bm1);
+    arb_pow(T, A, D, wp);
+    arb_div(T, T, Bm1, wp);
 
     if (len > 1)
     {
