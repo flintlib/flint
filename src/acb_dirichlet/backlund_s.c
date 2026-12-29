@@ -44,7 +44,7 @@ acb_dirichlet_backlund_s(arb_t res, const arb_t t, slong prec)
 
     arb_get_mag(m, t);
 
-    if (!arb_is_nonnegative(t))
+    if (!arb_is_nonnegative(t) || !arb_is_finite(t))
     {
         arb_indeterminate(res);
     }
@@ -65,21 +65,17 @@ acb_dirichlet_backlund_s(arb_t res, const arb_t t, slong prec)
         mag_inv(b, b);
         if (mag_cmp(arb_radref(t), b) > 0)
         {
-            arb_zero(res);
+            /* (in this order, since res can be aliased with t) */
             acb_dirichlet_backlund_s_bound(arb_radref(res), t);
+            arf_zero(arb_midref(res));
         }
         else
         {
-            acb_t z;
-            acb_init(z);
             /*
              * The difference (N(t) - theta(t)/pi) loses precision from
              * cancellation. Add extra bits to mitigate the loss.
              */
-            acb_set_arb(z, t);
-            acb_dirichlet_hardy_theta(z, z, NULL, NULL, 1, prec);
             _backlund_s(res, t, prec + mag_get_d_log2_approx(m));
-            acb_clear(z);
         }
     }
 

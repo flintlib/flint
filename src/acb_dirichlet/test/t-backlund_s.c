@@ -56,5 +56,46 @@ TEST_FUNCTION_START(acb_dirichlet_backlund_s, state)
         arb_clear(c);
     }
 
+    /* wide and non-finite input */
+    for (iter = 0; iter < 500 * flint_test_multiplier(); iter++)
+    {
+        arb_t a, b, c;
+        slong prec;
+
+        prec = 2 + n_randint(state, 100);
+
+        arb_init(a);
+        arb_init(b);
+        arb_init(c);
+
+        if (n_randint(state, 2))
+        {
+            arb_randtest_special(a, state, 1 + n_randint(state, 100), 4);
+        }
+        else
+        {
+            arb_set_ui(a, n_randint(state, UWORD(1) << 30));
+            mag_set_ui(arb_radref(a), 2 + n_randint(state, 100));
+        }
+
+        acb_dirichlet_backlund_s(b, a, prec);
+        arb_set(c, a);
+        acb_dirichlet_backlund_s(c, c, prec);
+
+        if ((!arb_is_finite(a) && arb_is_finite(b))
+            || !(arb_equal(b, c) || (arf_is_nan(arb_midref(b)) && arf_is_nan(arb_midref(c)))))
+        {
+            flint_printf("FAIL: wide or non-finite\n\n");
+            flint_printf("a = "); arb_print(a); flint_printf("\n\n");
+            flint_printf("b = "); arb_print(b); flint_printf("\n\n");
+            flint_printf("c = "); arb_print(c); flint_printf("\n\n");
+            flint_abort();
+        }
+
+        arb_clear(a);
+        arb_clear(b);
+        arb_clear(c);
+    }
+
     TEST_FUNCTION_END(state);
 }
