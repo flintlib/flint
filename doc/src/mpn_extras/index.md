@@ -1758,7 +1758,9 @@ limb of slack for the intermediate products of `flint_mpn_pow`. Requires
 $x_{xn-1} \ne 0$. For small results the bound $e \cdot
 \mathrm{bits}(x)$ is used; otherwise $e \log_2 x$ is evaluated in double
 precision from the top two limbs and rounded up, which is essentially
-tight also for small bases with large exponents.
+tight also for small bases with large exponents. Throws `FLINT_OVERFLOW`
+if no allocation can hold the result: beyond $10^{18}$ bits, or beyond
+the range of `mp_size_t` (a 32-bit `long` on Windows).
 :::
 
 ::: function
