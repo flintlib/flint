@@ -199,6 +199,40 @@ TEST_FUNCTION_START(padic_radix, state)
             padic_radix_clear(r2, ctx);
         }
 
+        /* Check aliasing of the square root; exact squares have exact roots */
+        for (slong j = 0; j < 10; j++)
+        {
+            padic_radix_t x, r1, r2;
+            int s1, s2;
+
+            padic_radix_init(x, ctx);
+            padic_radix_init(r1, ctx);
+            padic_radix_init(r2, ctx);
+
+            GR_IGNORE(gr_randtest(x, state, ctx));
+            if (n_randint(state, 2))
+                GR_IGNORE(gr_sqr(x, x, ctx));
+
+            GR_IGNORE(gr_set(r2, x, ctx));
+            s1 = padic_radix_sqrt(r1, x, ctx);
+            s2 = padic_radix_sqrt(r2, r2, ctx);
+
+            if (s1 != s2 || (s1 == GR_SUCCESS && (r1->N != r2->N || r1->v != r2->v
+                || !radix_integer_equal(&r1->u, &r2->u, PADIC_RADIX_CTX_RADIX(ctx)))))
+            {
+                flint_printf("FAIL: p-adic sqrt aliasing\n");
+                flint_printf("s1 = %d\n", s1);
+                flint_printf("s2 = %d\n", s2);
+                flint_printf("x = "); gr_println(x, ctx);
+                flint_printf("r1 = "); gr_println(r1, ctx);
+                flint_printf("r2 = "); gr_println(r2, ctx);
+                flint_abort();
+            }
+
+            padic_radix_clear(x, ctx);
+            padic_radix_clear(r1, ctx);
+            padic_radix_clear(r2, ctx);
+        }
 
         gr_ctx_clear(ctx);
     }

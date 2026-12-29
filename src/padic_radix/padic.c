@@ -1697,6 +1697,19 @@ padic_radix_sqrt(padic_radix_t res, const padic_radix_t x, gr_ctx_t ctx)
     if (xz == T_UNKNOWN)
         return GR_UNABLE;                        /* x not known to be nonzero */
 
+    /* the exact root is recognised by comparing its square with x, which must
+       not have been overwritten */
+    if (res == x && input_exact)
+    {
+        padic_radix_t t;
+        int status;
+        padic_radix_init(t, ctx);
+        status = padic_radix_sqrt(t, x, ctx);
+        padic_radix_swap(res, t, ctx);
+        padic_radix_clear(t, ctx);
+        return status;
+    }
+
     /* A square has even valuation. */
     if (vx & WORD(1))
         return GR_DOMAIN;
