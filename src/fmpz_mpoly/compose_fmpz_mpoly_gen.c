@@ -42,7 +42,9 @@ void fmpz_mpoly_compose_fmpz_mpoly_gen(fmpz_mpoly_t A,
     fmpz_mpoly_init(T, ctxAC);
     fmpz_mpoly_fit_length(T, Blen, ctxAC);
 
-    if (B->bits <= FLINT_BITS)
+    /* exponents are below 2^(bits - 1); a sum of up to nB of them must fit
+       in one word */
+    if (B->bits - 1 + FLINT_BIT_COUNT(nB) <= FLINT_BITS)
     {
         ulong * eB = flint_malloc(sizeof(ulong) * nB);
         ulong * eA = flint_malloc(sizeof(ulong) * nA);
