@@ -483,14 +483,11 @@ _gr_fq_frobenius(gr_ptr res, gr_srcptr x, slong e, gr_ctx_t ctx)
 static int
 _gr_fq_multiplicative_order(fmpz_t res, gr_srcptr x, gr_ctx_t ctx)
 {
-    int ret;
-    ret = fq_multiplicative_order(res, x, FQ_CTX(ctx));
+    /* 0 if x = 0, 1 if x is primitive, -1 otherwise */
+    if (fq_multiplicative_order(res, x, FQ_CTX(ctx)) == 0)
+        return GR_DOMAIN;
 
-    if (ret == 1)
-        return GR_SUCCESS;
-
-    /* todo: better solution? */
-    return GR_DOMAIN;
+    return GR_SUCCESS;
 }
 
 static int
