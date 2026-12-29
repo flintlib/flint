@@ -120,7 +120,7 @@ int main(void)
 
         nmod_init(&mod, (bits[i] == 64) ? UWORD_MAX : (UWORD(1) << bits[i]) - 1);
         if (fft_small_plan_init_nmod(P, R, 0, 2 * len - 1, 2 * len - 1,
-                n_round_up(len, BLK_SZ), len, 2 * NMOD_BITS(mod), mod, 0))
+                n_round_up(len, BLK_SZ), len, 0, mod, 0))
             flint_printf("%2d-bit modulus: %wu prime%s, length 2^%wu\n",
                          bits[i], P->np, P->np == 1 ? "" : "s", P->depth);
         fft_small_plan_clear(P);
@@ -148,8 +148,12 @@ Each thread that multiplies has its own default context, created on first
 use: about 170 KB of tables, plus twiddle factors for transforms longer
 than $2^{12}$, which take half a double per point and prime (4 MB per
 prime at length $2^{20}$), plus a scratch buffer that grows to the
-largest product computed so far and is kept for reuse. `flint_cleanup`
-frees the default context of the calling thread, and
+largest product computed so far and is kept for reuse. A thread also
+keeps the tables of the last prime that it transformed directly
+([](fft_small/poly_mul#primes)), for the next product modulo this prime:
+16 KB, and more for transforms longer than $2^{12}$ as above.
+`flint_cleanup` frees the default context and these tables for the calling
+thread, and
 `flint_cleanup_master` also stops the thread pool; long-running programs
 that once multiplied very large numbers can call them to return the
 memory.

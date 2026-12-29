@@ -1246,7 +1246,8 @@ _nmod_poly_karatsuba_one_prime_max(int kind, slong bits, slong s, int sizes)
     - Longest blocks: where fft_small takes over. With one prime by the
       sizes, _nmod_poly_karatsuba_one_prime_max; for a prime n that it
       transforms directly (from 20 bits and 100 coefficients), 512 for
-      every kind, since it sets that transform up at each product; with two
+      every kind (measured when it set that transform up at each product,
+      as it still does when the prime changes); with two
       primes, with IFMA 2048 for full products and 1024 for the others,
       without IFMA FLINT_NMOD_POLY_KARA_TWO_PRIMES_MAX_LEN (half of it for
       squares; with NEON, all of it up to 28 bits and five eighths above).

@@ -441,8 +441,8 @@ _fft_use_tr(const mul_precomp_struct * M, slong zl, slong zh, slong an,
     D = (m < FLINT_MAX(an, bn) && Dt->ztrunc < Dw->ztrunc) ? Dt : Dw;
 
     D->R = get_default_mpn_ctx();
-    if (M->P->np == 1 || !_fft_small_plan_set_bound(D, FLINT_MIN(an, bn),
-                                         2 * NMOD_BITS(mod), MPN_CTX_NCRTS))
+    if (M->P->np == 1
+            || !_fft_small_plan_set_bound_reduced(D, FLINT_MIN(an, bn), mod))
         np = M->P->np;
     else
         np = D->np;
@@ -493,8 +493,8 @@ _fft_use(const mul_precomp_struct * M, slong zl, slong zh, slong an,
 
     D->R = get_default_mpn_ctx();
     _fft_small_plan_set_window_nmod(D, zl - s, zh - s, an + bn - 1, FLINT_MAX(an, bn));
-    if (P->np == 1 || !_fft_small_plan_set_bound(D, FLINT_MIN(an, bn),
-                                         2 * NMOD_BITS(mod), MPN_CTX_NCRTS))
+    if (P->np == 1
+            || !_fft_small_plan_set_bound_reduced(D, FLINT_MIN(an, bn), mod))
         D->np = P->np;
 
     return 2 * P->np * P->ztrunc * P->depth <= 3 * D->np * D->ztrunc * D->depth;

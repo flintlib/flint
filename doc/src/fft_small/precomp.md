@@ -154,6 +154,10 @@ $q_n = a_n - b_n + 1 \le B_n$:
   reduction modulo $x^N - 1$ loses nothing, and only the residue of $a$
   modulo $x^N - 1$ and the cyclic product $bq$ are needed.
 
+Modulo a prime $n$ that `fft_small` can transform directly
+([](fft_small/poly_mul#primes)), the transforms of $B$ and $b$ are done
+modulo $n$ itself if $B_n \ge 100$ and $b_n \ge 100$ respectively.
+
 `_nmod_poly_divrem_mpn_ctx` performs the same steps without
 precomputation.
 

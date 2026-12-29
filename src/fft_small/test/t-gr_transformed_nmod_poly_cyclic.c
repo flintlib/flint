@@ -33,7 +33,14 @@ TEST_FUNCTION_START(gr_transformed_nmod_poly_cyclic, state)
 
         if (n_randint(state, 2))
         {
-            gr_ctx_init_nmod(ctx, n_randtest_not_zero(state));
+            /* two primes that fft_small transforms directly, and the first
+               prime of its context */
+            const ulong primes[3] = { UWORD(998244353),
+                        UWORD(1125898195566593), UWORD(1108307720798209) };
+            ulong n = n_randint(state, 2) ? primes[n_randint(state, 3)]
+                                          : n_randtest_not_zero(state);
+
+            gr_ctx_init_nmod(ctx, n);
         }
         else
         {
