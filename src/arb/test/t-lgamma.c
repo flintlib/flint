@@ -28,7 +28,16 @@ TEST_FUNCTION_START(arb_lgamma, state)
         arb_init(b);
         arb_init(c);
 
-        arb_randtest_precise(a, state, 1 + n_randint(state, 1000), 3);
+        if (n_randint(state, 4))
+        {
+            arb_randtest_precise(a, state, 1 + n_randint(state, 1000), 3);
+        }
+        else
+        {
+            /* wide balls */
+            arb_set_ui(a, 1 + n_randint(state, 100));
+            arb_add_error_2exp_si(a, (slong) n_randint(state, 10) - 4);
+        }
 
         arb_lgamma(b, a, prec1);
         arb_lgamma(c, a, prec2);
