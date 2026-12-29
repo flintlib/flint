@@ -722,8 +722,10 @@ int arf_exp10(arf_ptr res, arf_srcptr x, slong prec, arf_rnd_t rnd)
 Sets `res` to $e^x$, $e^x - 1$, $2^x$ resp. $10^x$. The results are
 exact at $x = 0$, and $2^x$ resp. $10^x$ for an integer $x$ are exact
 (and rounded once). Arguments beyond $2^{\max(128, 2 \, \mathit{prec})}$
-in absolute value (where `arb_exp` gives up as well) give NaN; within
-that range the exponent of the result may be a bignum.
+in absolute value (where `arb_exp` gives up as well) give NaN, except
+that `expm1` of such a negative argument is $-1$ plus a tiny amount,
+rounded correctly; within that range the exponent of the result may be
+a bignum.
 :::
 
 ::: function
