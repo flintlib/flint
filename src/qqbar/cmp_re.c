@@ -12,6 +12,78 @@
 #include "fmpq.h"
 #include "fmpz_poly.h"
 #include "qqbar.h"
+#include "qqbar/impl.h"
+
+/*
+    The number whose part is the exact midpoint of p (imaginary if imag).
+    p may be a part of the stored enclosure of d: the midpoint is read into
+    integers before d is written.
+*/
+void
+_qqbar_from_exact_part(qqbar_t d, const arb_t p, int imag)
+{
+    fmpz_t m, k;
+
+    fmpz_init(m);
+    fmpz_init(k);
+    arf_get_fmpz_2exp(m, k, arb_midref(p));
+    if (imag)
+    {
+        qqbar_i(d);
+        qqbar_mul_fmpz(d, d, m);
+    }
+    else
+    {
+        qqbar_set_fmpz(d, m);
+    }
+    qqbar_mul_2exp_si(d, d, fmpz_get_si(k));
+    fmpz_clear(m);
+    fmpz_clear(k);
+}
+
+/*
+    Returns 1 and sets res to the comparison of the part of x with that of y
+    when one of the two parts p1, p2 (of enclosures of x and y) is found
+    exact, and 0 otherwise. An exact part of an enclosure is the part of the
+    number, so the comparison is the sign of the part of the other number
+    minus a dyadic: a subtraction of degree at most twice the degree of that
+    number, where the subtraction of the two numbers has up to the product of
+    the degrees.
+*/
+int
+_qqbar_cmp_detect_dyadic(int * res, const qqbar_t x, const qqbar_t y, arb_t p1, arb_t p2, slong wp, int imag)
+{
+    qqbar_t d, u;
+    int found = 0;
+
+    _qqbar_enclosure_detect_dyadic(p1, x, wp, QQBAR_DEFAULT_PREC, imag);
+    if (arb_is_exact(p1))
+    {
+        qqbar_init(d);
+        qqbar_init(u);
+        _qqbar_from_exact_part(d, p1, imag);
+        qqbar_sub(u, d, y);
+        *res = imag ? qqbar_sgn_im(u) : qqbar_sgn_re(u);
+        qqbar_clear(d);
+        qqbar_clear(u);
+        return 1;
+    }
+
+    _qqbar_enclosure_detect_dyadic(p2, y, wp, QQBAR_DEFAULT_PREC, imag);
+    if (arb_is_exact(p2))
+    {
+        qqbar_init(d);
+        qqbar_init(u);
+        _qqbar_from_exact_part(d, p2, imag);
+        qqbar_sub(u, x, d);
+        *res = imag ? qqbar_sgn_im(u) : qqbar_sgn_re(u);
+        qqbar_clear(d);
+        qqbar_clear(u);
+        found = 1;
+    }
+
+    return found;
+}
 
 int
 qqbar_cmp_re(const qqbar_t x, const qqbar_t y)
@@ -20,7 +92,11 @@ qqbar_cmp_re(const qqbar_t x, const qqbar_t y)
     acb_t z1, z2;
     int res, both_real;
 
-    if (!arb_overlaps(acb_realref(QQBAR_ENCLOSURE(x)), acb_realref(QQBAR_ENCLOSURE(y))))
+    /* An exact part of an enclosure is the part of the number, and two
+       equal points never separate by refinement. */
+    if (!arb_overlaps(acb_realref(QQBAR_ENCLOSURE(x)), acb_realref(QQBAR_ENCLOSURE(y))) ||
+        (arb_is_exact(acb_realref(QQBAR_ENCLOSURE(x))) &&
+         arb_is_exact(acb_realref(QQBAR_ENCLOSURE(y)))))
     {
         return arf_cmp(arb_midref(acb_realref(QQBAR_ENCLOSURE(x))),
                        arb_midref(acb_realref(QQBAR_ENCLOSURE(y))));
@@ -99,11 +175,14 @@ qqbar_cmp_re(const qqbar_t x, const qqbar_t y)
            parts?  */
         if (!both_real && prec >= 4 * QQBAR_DEFAULT_PREC)
         {
-            qqbar_t t;
-            qqbar_init(t);
-            qqbar_sub(t, x, y);
-            res = qqbar_sgn_re(t);
-            qqbar_clear(t);
+            if (!_qqbar_cmp_detect_dyadic(&res, x, y, acb_realref(z1), acb_realref(z2), prec, 0))
+            {
+                qqbar_t t;
+                qqbar_init(t);
+                qqbar_sub(t, x, y);
+                res = qqbar_sgn_re(t);
+                qqbar_clear(t);
+            }
             break;
         }
     }

@@ -10,6 +10,7 @@
 */
 
 #include "qqbar.h"
+#include "qqbar/impl.h"
 
 int
 qqbar_cmp_im(const qqbar_t x, const qqbar_t y)
@@ -18,7 +19,11 @@ qqbar_cmp_im(const qqbar_t x, const qqbar_t y)
     acb_t z1, z2;
     int res;
 
-    if (!arb_overlaps(acb_imagref(QQBAR_ENCLOSURE(x)), acb_imagref(QQBAR_ENCLOSURE(y))))
+    /* An exact part of an enclosure is the part of the number, and two
+       equal points never separate by refinement. */
+    if (!arb_overlaps(acb_imagref(QQBAR_ENCLOSURE(x)), acb_imagref(QQBAR_ENCLOSURE(y))) ||
+        (arb_is_exact(acb_imagref(QQBAR_ENCLOSURE(x))) &&
+         arb_is_exact(acb_imagref(QQBAR_ENCLOSURE(y)))))
     {
         return arf_cmp(arb_midref(acb_imagref(QQBAR_ENCLOSURE(x))),
                        arb_midref(acb_imagref(QQBAR_ENCLOSURE(y))));
@@ -65,11 +70,14 @@ qqbar_cmp_im(const qqbar_t x, const qqbar_t y)
         /* Force an exact computation (may be slow) */
         if (prec >= 4 * QQBAR_DEFAULT_PREC)
         {
-            qqbar_t t;
-            qqbar_init(t);
-            qqbar_sub(t, x, y);
-            res = qqbar_sgn_im(t);
-            qqbar_clear(t);
+            if (!_qqbar_cmp_detect_dyadic(&res, x, y, acb_imagref(z1), acb_imagref(z2), prec, 1))
+            {
+                qqbar_t t;
+                qqbar_init(t);
+                qqbar_sub(t, x, y);
+                res = qqbar_sgn_im(t);
+                qqbar_clear(t);
+            }
             break;
         }
     }

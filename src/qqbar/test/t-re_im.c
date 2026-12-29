@@ -10,6 +10,7 @@
 */
 
 #include "test_helpers.h"
+#include "fmpq.h"
 #include "qqbar.h"
 
 TEST_FUNCTION_START(qqbar_re_im, state)
@@ -127,6 +128,131 @@ TEST_FUNCTION_START(qqbar_re_im, state)
         qqbar_clear(y);
         qqbar_clear(z);
         qqbar_clear(t);
+    }
+
+    /*
+        An exact part of the stored enclosure, or a dyadic imaginary part
+        found by the detection, gives the rational result.
+    */
+    {
+        slong exact_count = 0;
+
+        for (iter = 0; iter < 100 * flint_test_multiplier(); iter++)
+        {
+            qqbar_t a, x, y, r, s, qa;
+            fmpq_t q;
+            fmpz_t m, d;
+            slong k;
+            int imag_q, ok;
+            ulong kind;
+
+            qqbar_init(a);
+            qqbar_init(x);
+            qqbar_init(y);
+            qqbar_init(r);
+            qqbar_init(s);
+            qqbar_init(qa);
+            fmpq_init(q);
+            fmpz_init(m);
+            fmpz_init(d);
+
+            do
+            {
+                qqbar_randtest_real(a, state, 2, 10);
+            } while (qqbar_degree(a) == 1);
+
+            kind = n_randint(state, 4);
+            if (kind == 3)
+            {
+                fmpz_randtest_not_zero(m, state, 30);
+                fmpz_set_ui(d, 3);
+                fmpq_set_fmpz_frac(q, m, d);
+            }
+            else
+            {
+                if (kind == 2)
+                {
+                    fmpz_randtest_not_zero(m, state, 1 + n_randint(state, 200));
+                    k = n_randint(state, 60) + 500;
+                }
+                else
+                {
+                    fmpz_randtest_not_zero(m, state, 1 + n_randint(state, 60));
+                    k = n_randint(state, 60);
+                }
+                fmpz_one(d);
+                fmpz_mul_2exp(d, d, k);
+                fmpq_set_fmpz_frac(q, m, d);
+            }
+
+            qqbar_set_fmpq(qa, q);
+
+            imag_q = n_randint(state, 2);
+            if (imag_q)
+            {
+                /* x = a + i q */
+                qqbar_i(x);
+                qqbar_mul(x, x, qa);
+                qqbar_add(x, x, a);
+            }
+            else
+            {
+                /* x = q + i a */
+                qqbar_i(x);
+                qqbar_mul(x, x, a);
+                qqbar_add(x, x, qa);
+            }
+
+            if (n_randint(state, 2))
+                qqbar_cache_enclosure(x, 64 + n_randint(state, 200));
+
+            if (imag_q)
+                exact_count += arb_is_exact(acb_imagref(QQBAR_ENCLOSURE(x)));
+            else
+                exact_count += arb_is_exact(acb_realref(QQBAR_ENCLOSURE(x)));
+
+            qqbar_re(r, x);
+            qqbar_im(s, x);
+
+            ok = qqbar_equal(r, imag_q ? a : qa) && qqbar_equal(s, imag_q ? qa : a);
+
+            qqbar_set(y, x);
+            qqbar_re(y, y);
+            ok = ok && qqbar_equal(y, imag_q ? a : qa);
+
+            qqbar_set(y, x);
+            qqbar_im(y, y);
+            ok = ok && qqbar_equal(y, imag_q ? qa : a);
+
+            if (!ok)
+            {
+                flint_printf("FAIL!\n");
+                flint_printf("x = "); qqbar_print(x); flint_printf("\n\n");
+                flint_printf("re = "); qqbar_print(r); flint_printf("\n\n");
+                flint_printf("im = "); qqbar_print(s); flint_printf("\n\n");
+                flint_printf("y = "); qqbar_print(y); flint_printf("\n\n");
+                flint_printf("expected re = "); qqbar_print(imag_q ? a : qa); flint_printf("\n\n");
+                flint_printf("expected im = "); qqbar_print(imag_q ? qa : a); flint_printf("\n\n");
+                flint_abort();
+            }
+
+            qqbar_clear(a);
+            qqbar_clear(x);
+            qqbar_clear(y);
+            qqbar_clear(r);
+            qqbar_clear(s);
+            qqbar_clear(qa);
+            fmpq_clear(q);
+            fmpz_clear(m);
+            fmpz_clear(d);
+        }
+
+        if (exact_count == 0)
+        {
+            flint_printf("FAIL!\n");
+            flint_printf("no stored exact part was met\n");
+            flint_abort();
+        }
     }
 
     TEST_FUNCTION_END(state);

@@ -35,6 +35,7 @@
 #include "t-csc_pi.c"
 #include "t-csgn.c"
 #include "t-div.c"
+#include "t-enclosure_raw.c"
 #include "t-equal_fmpq_poly_val.c"
 #include "t-evaluate_fmpq_poly.c"
 #include "t-evaluate_fmpz_mpoly.c"
@@ -100,6 +101,7 @@ test_struct tests[] =
     TEST_FUNCTION(qqbar_csc_pi),
     TEST_FUNCTION(qqbar_csgn),
     TEST_FUNCTION(qqbar_div),
+    TEST_FUNCTION(qqbar_enclosure_raw),
     TEST_FUNCTION(qqbar_equal_fmpq_poly_val),
     TEST_FUNCTION(qqbar_evaluate_fmpq_poly),
     TEST_FUNCTION(qqbar_evaluate_fmpz_mpoly),

@@ -340,7 +340,9 @@ void qqbar_re_im(qqbar_t res1, qqbar_t res2, const qqbar_t x)
 
 Sets `res` to the real part or the imaginary part of `x`, or `res1` and
 `res2` to both, computed as $(x + \overline{x})/2$ and $(x -
-\overline{x})/(2i)$.
+\overline{x})/(2i)$. A part that is exact in the stored enclosure is
+returned directly, and `qqbar_im` first looks for a dyadic imaginary
+part. `qqbar_re_im` calls `qqbar_re` and `qqbar_im`.
 :::
 
 ::: function
@@ -545,8 +547,12 @@ with $\operatorname{Re}(y) \le 0$, $y \ne 0$.
 
 The following functions return polished enclosures, in which the real
 and imaginary parts are both accurate to `prec` bits and are exact when
-they are exactly representable (that is, when a real or imaginary part
-is a sufficiently small dyadic number). Polishing can be expensive; use
+they are exactly representable: a part that is zero is an exact zero,
+and a part equal to $m 2^{-k}$ with $m$ odd is exact when $m$ has at
+most `prec` bits and $k \le \mathtt{prec} + 30$ (other dyadic parts may
+be returned as ordinary enclosures). Finding a nonzero dyadic part costs
+an exact subtraction at each call, which `qqbar_cache_enclosure` avoids
+by storing the part. Polishing can be expensive; use
 `qqbar_enclosure_raw` when it is not needed, or `qqbar_cache_enclosure`
 to avoid repeated work.
 
@@ -573,7 +579,12 @@ void qqbar_cache_enclosure(qqbar_t res, slong prec)
 Refines the enclosure stored in `res` to somewhat more than `prec` bits
 (at least `QQBAR_DEFAULT_PREC`). Operations normally refine enclosures
 in temporary variables without storing the result; calling this
-function first helps when `res` is used as an operand many times.
+function first helps when `res` is used as an operand many times. The
+stored ball is polished as by `qqbar_get_acb`, so that a dyadic real or
+imaginary part within the condition above is stored exact;
+`qqbar_get_acb`, `qqbar_re` and `qqbar_im` then read it without an
+exact computation, and `qqbar_cmp_re` and `qqbar_cmp_im` compare two
+such parts directly.
 :::
 
 ## Numerator and denominator {#numerator}
@@ -1023,8 +1034,9 @@ Sets `res` to an enclosure of the root of `poly` isolated by `z` (or of
 `x`) with about `prec` bits of accuracy, by interval Newton steps with
 doubling precision; if a step fails to improve the accuracy enough, the
 roots are recomputed from scratch at higher precision. If `z` is already
-accurate enough, it is returned without rounding. The result is not
-polished as by `qqbar_get_acb`.
+accurate enough, it is returned without rounding. When `poly` has degree
+above 1, a real or imaginary part of `z` that is exact is kept exact in
+`res`. The result is not polished as by `qqbar_get_acb`.
 :::
 
 ::: function

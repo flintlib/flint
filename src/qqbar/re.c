@@ -10,6 +10,7 @@
 */
 
 #include "qqbar.h"
+#include "impl.h"
 
 void
 qqbar_re(qqbar_t res, const qqbar_t x)
@@ -21,6 +22,11 @@ qqbar_re(qqbar_t res, const qqbar_t x)
     else if (qqbar_sgn_re(x) == 0)
     {
         qqbar_zero(res);
+    }
+    else if (arb_is_exact(acb_realref(QQBAR_ENCLOSURE(x))))
+    {
+        /* an exact part of an enclosure is the part of the number */
+        _qqbar_from_exact_part(res, acb_realref(QQBAR_ENCLOSURE(x)), 0);
     }
     else
     {

@@ -344,6 +344,93 @@ TEST_FUNCTION_START(gr_tower_algebraic, state)
         gr_tower_clear(T);
     }
 
+    /* A number whose stored enclosure has an exact part is adjoined, and
+       its generator is that number. A number as built may already store an
+       enclosure more accurate than the cache asks for, so the counter of
+       exact parts is checked after the loop only. */
+    {
+        slong nexact = 0;
+
+        for (iter = 0; iter < 20 * flint_test_multiplier(); iter++)
+        {
+            gr_tower_t T;
+            gr_ctx_t K;
+            qqbar_t a, b, x, y, w;
+            gr_vec_t gens;
+            fmpz_t m;
+            arb_ptr p;
+            slong k;
+            int real_part;
+
+            qqbar_init(a);
+            qqbar_init(b);
+            qqbar_init(x);
+            qqbar_init(y);
+            qqbar_init(w);
+            fmpz_init(m);
+
+            do {
+                qqbar_randtest_real(a, state, 3, 10);
+            } while (qqbar_degree(a) == 1);
+
+            fmpz_randtest_not_zero(m, state, 30);
+            k = n_randint(state, 40);
+            qqbar_set_fmpz(b, m);
+            qqbar_mul_2exp_si(b, b, -k);
+
+            real_part = n_randint(state, 2);
+            qqbar_i(x);
+            if (real_part)
+            {
+                qqbar_mul(x, x, a);
+                qqbar_add(x, x, b);
+            }
+            else
+            {
+                qqbar_mul(x, x, b);
+                qqbar_add(x, x, a);
+            }
+
+            qqbar_set(y, x);
+            qqbar_cache_enclosure(y, 64 + n_randint(state, 200));
+            p = real_part ? acb_realref(QQBAR_ENCLOSURE(y))
+                          : acb_imagref(QQBAR_ENCLOSURE(y));
+            nexact += arb_is_exact(p);
+
+            gr_tower_init(T, QQ);
+            GR_MUST_SUCCEED(gr_tower_adjoin_qqbar(T, y, "y"));
+            gr_ctx_init_tower_field(K, T);
+            gr_vec_init(gens, 0, K);
+            GR_MUST_SUCCEED(gr_gens(gens, K));
+            GR_MUST_SUCCEED(gr_tower_get_qqbar(w, gr_vec_entry_ptr(gens, 0, K), T));
+
+            if (!qqbar_equal(w, x))
+            {
+                flint_printf("FAIL: adjoin with an exact part\n");
+                gr_tower_print(T);
+                qqbar_print(x); flint_printf("\n");
+                qqbar_print(w); flint_printf("\n");
+                flint_abort();
+            }
+
+            qqbar_clear(a);
+            qqbar_clear(b);
+            qqbar_clear(x);
+            qqbar_clear(y);
+            qqbar_clear(w);
+            fmpz_clear(m);
+            gr_vec_clear(gens, K);
+            gr_ctx_clear(K);
+            gr_tower_clear(T);
+        }
+
+        if (nexact == 0)
+        {
+            flint_printf("FAIL: no stored exact part was met\n");
+            flint_abort();
+        }
+    }
+
     /* Redundant generators: adjoin x, then y = p(x) as a qqbar. The
        minimal polynomial of y over Q(x) has a linear factor, which must be
        found when testing y - p(x) == 0; the tower then has degree deg(x). */
