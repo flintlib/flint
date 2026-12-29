@@ -101,8 +101,8 @@ _set_half(nn_ptr z, slong rn)
 FLINT_FORCE_INLINE int
 _round_floor(nn_ptr z, slong * zexp, nn_ptr q, slong qn, slong rn, slong prec, arf_rnd_t rnd)
 {
-    /* (rn is passed by the caller, so that the compiler sees its bound on
-       the register paths) */
+    /* (rn is passed by the caller, so that it can be a constant on the
+       register paths) */
     FLINT_ASSERT(rn == (prec + FLINT_BITS - 1) / FLINT_BITS);
 
     if (prec == rn * FLINT_BITS)
@@ -295,7 +295,12 @@ _arf_mpn_div(nn_ptr z, slong * zexp, nn_srcptr x, slong xn, nn_srcptr y, slong y
             ulong qq[4];
             slong qn = _div_register(qq + 1, &s, x, xn, y, yn,
                 rn == 2 && rnd == ARF_RND_NEAR && prec == 2 * FLINT_BITS);
-            r = _round_floor(z, &adj, qq + 1, qn, rn, prec, rnd);
+            /* (a constant limb count, so that the compiler does not
+               see a longer copy out of qq) */
+            if (rn == 1)
+                r = _round_floor(z, &adj, qq + 1, qn, 1, prec, rnd);
+            else
+                r = _round_floor(z, &adj, qq + 1, qn, 2, prec, rnd);
             *zexp = (slong) s + adj;
             return r;
         }
