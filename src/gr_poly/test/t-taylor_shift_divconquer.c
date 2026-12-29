@@ -11,6 +11,7 @@
 
 #include "test_helpers.h"
 #include "ulong_extras.h"
+#include "gr_vec.h"
 #include "gr_poly.h"
 
 TEST_FUNCTION_START(gr_poly_taylor_shift_divconquer, state)
@@ -60,6 +61,31 @@ TEST_FUNCTION_START(gr_poly_taylor_shift_divconquer, state)
             flint_printf("Fcd1 = "); gr_poly_print(Fcd1, ctx); flint_printf("\n");
             flint_printf("Fcd2 = "); gr_poly_print(Fcd2, ctx); flint_printf("\n");
             flint_abort();
+        }
+
+        /* underscore version, with leading zeros in F */
+        {
+            slong len = F->length + n_randint(state, 30);
+
+            status = GR_SUCCESS;
+            gr_poly_fit_length(Fcd1, len, ctx);
+            status |= _gr_vec_set(Fcd1->coeffs, F->coeffs, F->length, ctx);
+            status |= _gr_vec_zero(gr_poly_coeff_ptr(Fcd1, F->length, ctx), len - F->length, ctx);
+            status |= _gr_poly_taylor_shift_divconquer(Fcd1->coeffs, Fcd1->coeffs, len, c, ctx);
+            _gr_poly_set_length_normalise(Fcd1, len, ctx);
+
+            status |= gr_poly_taylor_shift_horner(Fc, F, c, ctx);
+
+            if (status == GR_SUCCESS && gr_poly_equal(Fcd1, Fc, ctx) == T_FALSE)
+            {
+                flint_printf("FAIL (leading zeros)\n\n");
+                flint_printf("len = %wd\n", len);
+                flint_printf("c = "); gr_println(c, ctx);
+                flint_printf("F = "); gr_poly_print(F, ctx); flint_printf("\n");
+                flint_printf("Fc = "); gr_poly_print(Fc, ctx); flint_printf("\n");
+                flint_printf("Fcd1 = "); gr_poly_print(Fcd1, ctx); flint_printf("\n");
+                flint_abort();
+            }
         }
 
         gr_poly_clear(F, ctx);

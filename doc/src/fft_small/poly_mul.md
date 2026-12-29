@@ -31,12 +31,12 @@ moduli is from lengths of about 100 to 1000 on (see [](fft_small/usage)).
 ## Number of primes {#primes}
 
 A coefficient of the integer product of polynomials with entries in
-$[0, n)$ is a sum of at most $b_n$ products less than $2^{2k}$, where $k$
-is the bit length of $n$. The number of primes is the least whose product
-$P$ is at least $b_n 2^{2k}$, which gives for products of two polynomials
-of length $\ell$:
+$[0, n)$ is a sum of at most $b_n$ products less than $n^2$. The number of
+primes is the least whose product $P$ is at least $b_n n^2$ (computed with
+$n$ rounded up to 16 significant bits), which gives for products of two
+polynomials of length $\ell$ modulo $n$ close to $2^k$:
 
-| bits of $n$ | $\ell = 10^2$ | $10^3$ | $10^4$ | $10^5$ | $10^6$ |
+| $k$ | $\ell = 10^2$ | $10^3$ | $10^4$ | $10^5$ | $10^6$ |
 |---|---|---|---|---|---|
 | 8 | 1 | 1 | 1 | 1 | 1 |
 | 16 | 1 | 1 | 1 | 1 | 2 |
@@ -46,13 +46,18 @@ of length $\ell$:
 | 44 | 2 | 2 | 3 | 3 | 3 |
 | 48 to 64 | 3 | 3 | 3 | 3 | 3 |
 
+For $n$ just above $2^{k-1}$, a number of primes serves lengths up to four
+times longer than for $n$ close to $2^k$.
+
 One prime suffices,
 without Chinese remaindering, in two further cases:
 
 - $n$ is one of the eight primes of the context, which have 50 bits;
 - $n$ is a prime of at least 20 bits with $2^d \mid n - 1$, where $2^d$ is
-  the transform length, and $b_n \ge 100$. The transform is then computed
-  modulo $n$ itself, with twiddle tables set up for the call.
+  the transform length, and $\max(a_n, b_n) \ge 100$. The transform is then
+  computed
+  modulo $n$ itself, with twiddle tables that the thread keeps for the
+  next product modulo $n$.
 
 For `fmpz` polynomials the coefficients are bounded by
 $b_n 2^{\beta_a + \beta_b}$ in absolute value and are reconstructed in

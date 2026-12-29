@@ -207,6 +207,32 @@ TEST_FUNCTION_START(padic_radix_solve, state)
                 gr_mat_print(X, ctx); flint_printf("\n");
                 flint_abort();
             }
+
+            /* the output may be a window, also when it is B; V is a second
+               view of the entries of the window W */
+            {
+                gr_mat_t P, W, V;
+
+                gr_mat_init(P, n + 1, 4, ctx);
+                gr_mat_window_init(W, P, 1, 1, n + 1, 3, ctx);
+                gr_mat_window_init(V, P, 1, 1, n + 1, 3, ctx);
+
+                GR_MUST_SUCCEED(gr_mat_set(W, B, ctx));
+                status = padic_radix_mat_nonsingular_solve(W, A, W, ctx);
+
+                if (status != GR_SUCCESS || gr_mat_equal(V, X, ctx) == T_FALSE)
+                {
+                    flint_printf("FAIL: window output\n");
+                    gr_ctx_println(ctx);
+                    gr_mat_print(A, ctx); flint_printf("\n");
+                    gr_mat_print(B, ctx); flint_printf("\n");
+                    flint_abort();
+                }
+
+                gr_mat_window_clear(W, ctx);
+                gr_mat_window_clear(V, ctx);
+                gr_mat_clear(P, ctx);
+            }
         }
         (void) i; (void) j;
 

@@ -29,12 +29,14 @@ TEST_FUNCTION_START(nmod_mat_addmul_submul, state)
         k = n_randint(state, 100);
         n = n_randint(state, 100);
 
-        /* Force Strassen test */
+        /* Force Strassen test: it starts between dimensions 128 and 400,
+           depending on the modulus and on the machine */
         if (n_randint(state, 5) == 0)
         {
-            m += 300;
-            k += 300;
-            n += 300;
+            const slong d = 100 + n_randint(state, 200);
+            m += d;
+            k += d;
+            n += d;
         }
 
         type = n_randint(state, 2);

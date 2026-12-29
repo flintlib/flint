@@ -25,7 +25,7 @@ gr_mat_permute_rows(gr_mat_t mat, slong * perm_store, const slong * perm_act, gr
     mat_tmp->entries = GR_TMP_ALLOC(mat->r * mat->c * sz);
     mat_tmp->r = mat->r;
     mat_tmp->c = mat->c;
-    mat_tmp->stride = mat->stride;
+    mat_tmp->stride = mat->c;
 
     for (i = 0; i < mat->r; i++)
         _gr_vec_set_shallow(GR_MAT_ENTRY(mat_tmp, i, 0, sz), GR_MAT_ENTRY(mat, perm_act[i], 0, sz), mat->c, ctx);
@@ -54,7 +54,7 @@ gr_mat_permute_rows_inv(gr_mat_t mat, slong * perm_store, const slong * perm_act
     mat_tmp->entries = GR_TMP_ALLOC(mat->r * mat->c * sz);
     mat_tmp->r = mat->r;
     mat_tmp->c = mat->c;
-    mat_tmp->stride = mat->stride;
+    mat_tmp->stride = mat->c;
 
     for (i = 0; i < mat->r; i++)
         _gr_vec_set_shallow(GR_MAT_ENTRY(mat_tmp, perm_act[i], 0, sz), GR_MAT_ENTRY(mat, i, 0, sz), mat->c, ctx);

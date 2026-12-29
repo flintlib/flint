@@ -39,6 +39,13 @@
 #define MAX_BLAS_SP_INT  (UWORD(1) << 24)
 
 
+/*
+    The matrices dA, dB and dC below are in a single block of memory. With the
+    default settings of glibc's malloc, three blocks of similar sizes are given
+    back to the system each time they are freed, and the page faults of the next
+    product take up to half of its time; a single block is reused, up to 32 MB.
+*/
+
 /* helper for distributing the input conversion work */
 static void _distribute_rows(
     slong * Astartrow, slong * Astoprow,    /* limits for A */
@@ -172,9 +179,9 @@ static int _nmod_mat_mul_blas_sp(nmod_mat_t C,
     thread_pool_handle * handles;
     void * tmp;
 
-    dA = flint_malloc(m*k*sizeof(float));
-    dB = flint_malloc(k*n*sizeof(float));
-    dC = flint_calloc(m*n, sizeof(float));
+    dA = flint_malloc((m*k + k*n + m*n)*sizeof(float));
+    dB = dA + m*k;
+    dC = dB + k*n;
 
     num_workers = flint_request_threads(&handles, INT_MAX);
 
@@ -263,8 +270,6 @@ static int _nmod_mat_mul_blas_sp(nmod_mat_t C,
     flint_give_back_threads(handles, num_workers);
 
     flint_free(dA);
-    flint_free(dB);
-    flint_free(dC);
 
     return 1;
 }
@@ -472,9 +477,9 @@ static int _nmod_mat_mul_blas_crt(nmod_mat_t C,
         crtmod[crtnum - 1 - pi] = tmp;
     }
 
-    dA = flint_malloc(m*k*sizeof(double));
-    dB = flint_malloc(k*n*sizeof(double));
-    dC = flint_calloc(crtnum*m*n, sizeof(double));
+    dA = flint_malloc((m*k + k*n + crtnum*m*n)*sizeof(double));
+    dB = dA + m*k;
+    dC = dB + k*n;
 
     num_workers = flint_request_threads(&handles, INT_MAX);
 
@@ -556,8 +561,6 @@ static int _nmod_mat_mul_blas_crt(nmod_mat_t C,
     flint_give_back_threads(handles, num_workers);
 
     flint_free(dA);
-    flint_free(dB);
-    flint_free(dC);
 
     fmpz_clear(maxentry);
     fmpz_clear(prodmod);
@@ -683,9 +686,9 @@ int nmod_mat_mul_blas(nmod_mat_t C, const nmod_mat_t A, const nmod_mat_t B)
     if (lo < MAX_BLAS_SP_INT)
         return _nmod_mat_mul_blas_sp(C, A, B);
 
-    dA = flint_malloc(m*k*sizeof(double));
-    dB = flint_malloc(k*n*sizeof(double));
-    dC = flint_calloc(m*n, sizeof(double));
+    dA = flint_malloc((m*k + k*n + m*n)*sizeof(double));
+    dB = dA + m*k;
+    dC = dB + k*n;
 
     num_workers = flint_request_threads(&handles, INT_MAX);
 
@@ -774,8 +777,6 @@ int nmod_mat_mul_blas(nmod_mat_t C, const nmod_mat_t A, const nmod_mat_t B)
     flint_give_back_threads(handles, num_workers);
 
     flint_free(dA);
-    flint_free(dB);
-    flint_free(dC);
 
     return 1;
 }

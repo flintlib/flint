@@ -202,6 +202,59 @@ TEST_FUNCTION_START(nmod_mat_mul, state)
         nmod_mat_clear(D);
     }
 
+    /* larger products, around the dimensions from which nmod_mat_mul uses
+       Strassen (128 to 400 for most moduli and machines) and one-pass
+       floating-point products */
+    for (i = 0; i < 12 * flint_test_multiplier(); i++)
+    {
+        nmod_mat_t A, B, C, D;
+        const slong d = 100 + n_randint(state, 200);
+        slong m, k, n;
+        ulong mod;
+
+        m = d + n_randint(state, 100);
+        k = d + n_randint(state, 100);
+        n = d + n_randint(state, 100);
+        mod = n_randbits(state, 9 + n_randint(state, FLINT_BITS - 8));
+        /* also square matrices, for the aliasing */
+        if (n_randint(state, 2))
+            m = k = n;
+
+        nmod_mat_init(A, m, k, mod);
+        nmod_mat_init(B, k, n, mod);
+        nmod_mat_init(C, m, n, mod);
+        nmod_mat_init(D, m, n, mod);
+        nmod_mat_randfull(A, state);
+        nmod_mat_randfull(B, state);
+        nmod_mat_randtest(C, state);
+
+        flint_set_num_threads(n_randint(state, 2) ? 1 : 1 + n_randint(state, 4));
+
+        nmod_mat_mul(C, A, B);
+        nmod_mat_mul_classical(D, A, B);
+
+        if (!nmod_mat_equal(C, D))
+            TEST_FUNCTION_FAIL("larger products: m: %wd, k: %wd, n: %wd, "
+                               "mod: %wu, threads: %d\n",
+                               m, k, n, mod, flint_get_num_threads());
+
+        if (m == k && k == n)
+        {
+            nmod_mat_struct * X = n_randint(state, 2) ? A : B;
+
+            nmod_mat_mul(X, A, B);
+            if (!nmod_mat_equal(X, D))
+                TEST_FUNCTION_FAIL("larger products, aliasing: n: %wd, "
+                                   "mod: %wu, threads: %d\n",
+                                   n, mod, flint_get_num_threads());
+        }
+
+        nmod_mat_clear(A);
+        nmod_mat_clear(B);
+        nmod_mat_clear(C);
+        nmod_mat_clear(D);
+    }
+
     /* thin shapes (one dimension up to 8, the others larger), which
        nmod_mat_mul sends to specific code, on windows of larger matrices
        half of the time */

@@ -55,7 +55,7 @@ ca_mat_pow_ui_binexp(ca_mat_t B, const ca_mat_t A, ulong exp, ca_ctx_t ctx)
                 ca_mat_swap(T, U, ctx);
         }
 
-        ca_mat_swap(B, T, ctx);
+        ca_mat_set(B, T, ctx);
         ca_mat_clear(T, ctx);
         ca_mat_clear(U, ctx);
     }

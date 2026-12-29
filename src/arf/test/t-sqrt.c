@@ -62,11 +62,12 @@ TEST_FUNCTION_START(arf_sqrt, state)
             else if (n_randint(state, 20) == 0)
                 arf_mul(x, x, x, prec, ARF_RND_UP);
 
-            switch (n_randint(state, 4))
+            switch (n_randint(state, 5))
             {
                 case 0:  rnd = ARF_RND_DOWN; break;
                 case 1:  rnd = ARF_RND_UP; break;
                 case 2:  rnd = ARF_RND_FLOOR; break;
+                case 3:  rnd = ARF_RND_NEAR; break;
                 default: rnd = ARF_RND_CEIL; break;
             }
 
@@ -100,6 +101,51 @@ TEST_FUNCTION_START(arf_sqrt, state)
                     flint_abort();
                 }
                 break;
+            }
+        }
+
+        arf_clear(x);
+        arf_clear(z);
+        arf_clear(v);
+    }
+
+    /* x = 2^e - 2^f: roots just below a power of two */
+    {
+        const slong precs[] = { 2, FLINT_BITS - 1, FLINT_BITS, FLINT_BITS + 1, 2 * FLINT_BITS };
+        const arf_rnd_t rnds[] = { ARF_RND_DOWN, ARF_RND_UP, ARF_RND_NEAR };
+        arf_t x, z, v;
+        slong e, f, i, j, r1, r2;
+
+        arf_init(x);
+        arf_init(z);
+        arf_init(v);
+
+        for (e = 1; e <= 2 * FLINT_BITS + 4; e++)
+        {
+            for (f = 0; f < e; f++)
+            {
+                arf_one(x);
+                arf_mul_2exp_si(x, x, e - f);
+                arf_sub_ui(x, x, 1, ARF_PREC_EXACT, ARF_RND_DOWN);
+                arf_mul_2exp_si(x, x, f);
+
+                for (i = 0; i < 5; i++)
+                {
+                    for (j = 0; j < 3; j++)
+                    {
+                        r1 = arf_sqrt(z, x, precs[i], rnds[j]);
+                        r2 = arf_sqrt_naive(v, x, precs[i], rnds[j]);
+                        if (!arf_equal(z, v) || r1 != r2)
+                        {
+                            flint_printf("FAIL (2^%wd - 2^%wd)!\n", e, f);
+                            flint_printf("prec = %wd, rnd = %d\n\n", precs[i], rnds[j]);
+                            flint_printf("z = "); arf_print(z); flint_printf("\n\n");
+                            flint_printf("v = "); arf_print(v); flint_printf("\n\n");
+                            flint_printf("r1 = %wd, r2 = %wd\n", r1, r2);
+                            flint_abort();
+                        }
+                    }
+                }
             }
         }
 

@@ -180,7 +180,7 @@ acb_mat_exp(acb_mat_t B, const acb_mat_t A, slong prec)
         for (i = 0; i < r; i++)
         {
             acb_mat_sqr(T, B, wp);
-            acb_mat_swap(T, B);
+            acb_mat_swap_entrywise(T, B);
         }
 
         for (i = 0; i < dim; i++)

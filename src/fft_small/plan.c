@@ -44,6 +44,42 @@ int _fft_small_plan_set_bound(fft_small_plan_t P, ulong c, ulong e, ulong np_max
     return 1;
 }
 
+/*
+    With b the bit size of n, s = max(b - 16, 0), t = floor((n - 1) / 2^s) + 1:
+    n <= t 2^s, so the sums are at most len_bound n^2 <= (len_bound t^2) 2^(2s).
+    Since n - 1 < 2^b, t <= 2^16 and t^2 fits in a limb. The bound is nearly
+    exact: t 2^s < n + 2^s <= n (1 + 2^-15), so that the length where a prime
+    is added is less than the one for len_bound n^2 by at most a factor 1 - 2^-14.
+
+    The product of the primes has to be larger than the sums, which reach
+    len_bound n^2 for entries equal to n. It is, for n > 1 (modulo 1, all is 0):
+    it is at least c 2^(2s), and these are not equal, since a product of
+    distinct odd primes is odd and squarefree, while c 2^(2s) is even if s > 0
+    and is a multiple of n^2 if s = 0.
+*/
+int _fft_small_plan_set_bound_reduced(fft_small_plan_t P, ulong len_bound,
+                    nmod_t mod)
+{
+    ulong b = NMOD_BITS(mod);
+    ulong s = (b > 16) ? b - 16 : 0;
+    ulong t = ((mod.n - 1) >> s) + 1;
+    ulong hi, c;
+    int success;
+
+    umul_ppmm(hi, c, len_bound, t * t);
+
+    if (hi == 0)
+        success = _fft_small_plan_set_bound(P, c, 2 * s, MPN_CTX_NCRTS);
+    else
+        success = _fft_small_plan_set_bound(P, len_bound, 2 * b, MPN_CTX_NCRTS);
+
+    /* the conversions out read bound_c as a number of products */
+    P->bound_c = len_bound;
+    P->bound_e = 2 * b;
+
+    return success;
+}
+
 /* as _fft_small_plan_set_window, taking the transform length at least
    zn + headroom when there is no wraparound */
 static void _fft_small_plan_set_window_headroom(fft_small_plan_t P,
@@ -345,8 +381,9 @@ have_choice:
    Direct computation requires n to be prime and n - 1 to have
    sufficiently high 2-valuation.
    This is usually faster when CRT would need multiple primes, but it pays
-   the setup cost of initializing and clearing a temporary `sd_fft_ctx_t`,
-   which is only significant for very short operands.
+   the setup cost of initializing an `sd_fft_ctx_t`, unless the last such
+   plan was modulo the same n. This cost is only significant for very short
+   operands.
    The nmod_poly product rules call it to know which moduli fft_small
    handles with one prime. */
 int
@@ -388,11 +425,40 @@ _nmod_poly_should_directly_fft(ulong bn, ulong depth, ulong n)
     return 0;
 }
 
+/*
+    The context of the last cleared plan of this thread that transformed
+    directly modulo a prime, kept for the next plan modulo the same prime,
+    which then has no tables to compute. A plan owns its context: it takes
+    this one out of here, or makes one, and fft_small_plan_clear puts it here.
+    So several plans modulo one prime have different contexts, and a plan can
+    be used and cleared by other threads than the one that made it.
+*/
+static FLINT_TLS_PREFIX sd_fft_ctx_struct * last_direct_fft = NULL;
+static FLINT_TLS_PREFIX int last_direct_fft_registered = 0;
+
+static void
+_last_direct_fft_clear(void)
+{
+    if (last_direct_fft != NULL)
+    {
+        sd_fft_ctx_clear(last_direct_fft);
+        flint_free(last_direct_fft);
+        last_direct_fft = NULL;
+    }
+}
+
+static void
+_last_direct_fft_cleanup(void)
+{
+    _last_direct_fft_clear();
+    last_direct_fft_registered = 0;
+}
+
 /* np/offset selection shared by the nmod plans. len_bound * 2^prod_bits
    is guaranteed to fit four primes for prod_bits <= 2*modbits and any
-   realistic len_bound; larger accumulation bounds passed in by bilinear
-   applications can use up to MPN_CTX_NCRTS primes, beyond which we
-   return 0. */
+   realistic len_bound, and so is len_bound * n^2 for prod_bits = 0; larger
+   accumulation bounds passed in by bilinear applications can use up to
+   MPN_CTX_NCRTS primes, beyond which we return 0. */
 static int _fft_small_plan_set_bound_nmod(fft_small_plan_t P,
                     ulong len_bound, ulong prod_bits, nmod_t mod,
                     ulong direct_len)
@@ -401,7 +467,7 @@ static int _fft_small_plan_set_bound_nmod(fft_small_plan_t P,
     slong i;
 
     P->bound_c = len_bound;
-    P->bound_e = prod_bits;
+    P->bound_e = (prod_bits != 0) ? prod_bits : 2 * NMOD_BITS(mod);
 
     /* first see if mod.n is one of R->ffts[i].mod.n */
     i = _fft_small_mpn_ctx_prime_index(R, mod.n);
@@ -418,7 +484,19 @@ static int _fft_small_plan_set_bound_nmod(fft_small_plan_t P,
     if (direct_len != 0 &&
         _nmod_poly_should_directly_fft(direct_len, P->depth, mod.n))
     {
-        sd_fft_ctx_init_prime(P->direct_fft, mod.n);
+        if (last_direct_fft != NULL && last_direct_fft->mod.n == mod.n)
+        {
+            P->direct_fft = last_direct_fft;
+            last_direct_fft = NULL;
+        }
+        else
+        {
+            /* before the allocations, which can then reuse this memory */
+            _last_direct_fft_clear();
+            P->direct_fft = flint_malloc(sizeof(sd_fft_ctx_struct));
+            sd_fft_ctx_init_prime(P->direct_fft, mod.n);
+        }
+
         P->np = 1;
         P->offset = 0;
         P->ffts = P->direct_fft;
@@ -426,6 +504,9 @@ static int _fft_small_plan_set_bound_nmod(fft_small_plan_t P,
         P->use_direct_fft = 1;
         return 1;
     }
+
+    if (prod_bits == 0)
+        return _fft_small_plan_set_bound_reduced(P, len_bound, mod);
 
     /* need prod_of_primes >= len_bound * 2^prod_bits */
     return _fft_small_plan_set_bound(P, len_bound, prod_bits, MPN_CTX_NCRTS);
@@ -450,26 +531,18 @@ int fft_small_plan_init_nmod(fft_small_plan_t P, mpn_ctx_t R,
 
 int fft_small_plan_init_nmod_cyclic(fft_small_plan_t P, mpn_ctx_t R,
                     ulong depth, ulong zh,
-                    ulong len_bound, ulong prod_bits, nmod_t mod)
+                    ulong len_bound, ulong prod_bits, nmod_t mod,
+                    ulong direct_len)
 {
     ulong N = n_pow2(depth);
 
     FLINT_ASSERT(depth >= 4);
     FLINT_ASSERT(zh <= N);
 
-    P->R = R;
-    P->sign = 0;
-    P->depth = depth;
-    P->zl = 0;
-    P->zh = zh;
-    P->zn = N;
-    P->ztrunc = N;
-
-    if (!_fft_small_plan_set_bound_nmod(P, len_bound, prod_bits, mod, 0))
-        return 0;
-
-    _fft_small_plan_set_normalizers(P);
-    return 1;
+    /* the window [0, zh) of a convolution of length N, a power of two:
+       _fft_small_plan_set_window_nmod takes N as the transform length */
+    return fft_small_plan_init_nmod(P, R, 0, zh, N, N, len_bound, prod_bits,
+                                    mod, direct_len);
 }
 
 int fft_small_plan_init_mpn(fft_small_plan_t P, mpn_ctx_t R,
@@ -690,5 +763,15 @@ int fft_small_plan_init_mpn_cyclic(fft_small_plan_t P, mpn_ctx_t R,
 void fft_small_plan_clear(fft_small_plan_t P)
 {
     if (P->use_direct_fft)
-        sd_fft_ctx_clear(P->direct_fft);
+    {
+        if (!last_direct_fft_registered)
+        {
+            flint_register_cleanup_function(_last_direct_fft_cleanup);
+            last_direct_fft_registered = 1;
+        }
+
+        _last_direct_fft_clear();
+        last_direct_fft = P->direct_fft;
+        P->use_direct_fft = 0;
+    }
 }

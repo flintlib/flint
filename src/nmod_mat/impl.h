@@ -15,6 +15,8 @@
 #include "flint.h"
 #include "flint-mparam.h"  /* FLINT_NMOD_MAT_MUL_FP50_U32_{MIN,MAX}_K */
 #include <stdint.h>         /* _nmod_mat_mul_rows_uint32 */
+#include "nmod_vec.h"
+#include "nmod_mat.h"
 
 /*
     Whether nmod_mat_mul_u52 has a kernel: it needs AVX512-IFMA (with F and
@@ -190,6 +192,15 @@
 #endif
 
 /*
+    With AVX512-IFMA, the inner dimension from which nmod_mat_mul takes the
+    few-columns path for B with 3 columns and 2 to 8 rows of A, for
+    2^26 < n <= 2^52 (_nmod_mat_mul_rows_wanted in mul.c): it took 0.60 to
+    0.95 of the time of the rows path from k = 16 on Zen 4, but 1.03 to
+    1.14 times as long on Ice Lake SP, whence the parameter
+    FLINT_NMOD_MAT_MUL_COLS3_MIN_K of flint-mparam.h (0: never).
+*/
+
+/*
     The number of entries of B read (len x ncols) from which
     _nmod_mat_mul_rows_simd treats B as large (see nmod_vec_mul.c): B read
     as streams by the u52 path too, software prefetches, and the u64 path
@@ -213,13 +224,12 @@
     pack all of B and pad A to a whole tile at each call. How the limits
     are applied: _nmod_mat_mul_rows_band_max in mul.c.
 
-    FLINT_NMOD_MAT_MUL_ROWS_BAND_MAX + suffix, moduli, default:
+    NMOD_MAT_MUL_ROWS_BAND_MAX + suffix, moduli, value:
     _LOW          IFMA, n <= 2^26;           32 with IFMA or 512-bit vectors,
                   x86 fold path, n <= 2^31   10 with 256-bit vectors
     _LOW_LARGE    the same, large B          16 with 256-bit vectors
     (none)        IFMA, 2^26 < n <= 2^52;    16; 6 on NEON (8 if k >= 64
                   NEON fold path             and n <= 32)
-    _U32          no IFMA, 2^31 < n <= 2^32  no band
     _FP50         no IFMA, 2^32 < n < 2^50   12 with 512-bit vectors, 10 with
                                              256-bit vectors, 8 on NEON
     _FP50_LARGE   the same, large B          no band with 256-bit vectors
@@ -228,68 +238,44 @@
                                              or large B; without IFMA, 64
                                              there)
 
-    Large B means k n >= FLINT_NMOD_MAT_MUL_ROWS_STREAM_ENTRIES; a _LARGE
-    limit left at its default otherwise takes the value of the other one.
+    Large B means k n >= FLINT_NMOD_MAT_MUL_ROWS_STREAM_ENTRIES. There is no
+    limit for 8 to 23 columns and k > 8n where _nmod_mat_mul_rows_long holds,
+    and no band without IFMA for 2^31 < n <= 2^32.
 
     Measured from 9 to 64 rows, k, n = 64 to 8192, 20 to 63 bits, on Zen 4
     and Ice Lake SP (IFMA), Cascade Lake (AVX-512), Meteor Lake (AVX2) and
     Apple M4: with these limits nmod_mat_mul is within 1.00 to 1.07 times
     the best route on average. With 256-bit vectors the blocks only win up
     to 10 rows while B is small; above 2^61 the classical code wins for
-    medium k and n. flint-mparam.h may set any of these limits.
+    medium k and n.
 */
-#ifndef FLINT_NMOD_MAT_MUL_ROWS_BAND_MAX
-# if NMOD_MAT_HAVE_MUL_U52 || NMOD_MAT_HAVE_VECMAT_U32
-#  define FLINT_NMOD_MAT_MUL_ROWS_BAND_MAX 16
-# elif NMOD_MAT_HAVE_VECMAT_NEON
-#  define FLINT_NMOD_MAT_MUL_ROWS_BAND_MAX 6
-# else
-#  define FLINT_NMOD_MAT_MUL_ROWS_BAND_MAX NMOD_MAT_MUL_ROWS_MAX
-# endif
+#if NMOD_MAT_HAVE_MUL_U52 || NMOD_MAT_HAVE_VECMAT_512
+# define NMOD_MAT_MUL_ROWS_BAND_MAX 16
+# define NMOD_MAT_MUL_ROWS_BAND_MAX_LOW 32
+# define NMOD_MAT_MUL_ROWS_BAND_MAX_LOW_LARGE 32
+# define NMOD_MAT_MUL_ROWS_BAND_MAX_FP50 12
+# define NMOD_MAT_MUL_ROWS_BAND_MAX_FP50_LARGE 12
+#elif NMOD_MAT_HAVE_VECMAT_U32
+# define NMOD_MAT_MUL_ROWS_BAND_MAX 16
+# define NMOD_MAT_MUL_ROWS_BAND_MAX_LOW 10
+# define NMOD_MAT_MUL_ROWS_BAND_MAX_LOW_LARGE 16
+# define NMOD_MAT_MUL_ROWS_BAND_MAX_FP50 10
+# define NMOD_MAT_MUL_ROWS_BAND_MAX_FP50_LARGE NMOD_MAT_MUL_ROWS_MAX
+#elif NMOD_MAT_HAVE_VECMAT_NEON
+# define NMOD_MAT_MUL_ROWS_BAND_MAX 6
+# define NMOD_MAT_MUL_ROWS_BAND_MAX_LOW 6
+# define NMOD_MAT_MUL_ROWS_BAND_MAX_LOW_LARGE 6
+# define NMOD_MAT_MUL_ROWS_BAND_MAX_FP50 8
+# define NMOD_MAT_MUL_ROWS_BAND_MAX_FP50_LARGE 8
+#else
+# define NMOD_MAT_MUL_ROWS_BAND_MAX NMOD_MAT_MUL_ROWS_MAX
+# define NMOD_MAT_MUL_ROWS_BAND_MAX_LOW NMOD_MAT_MUL_ROWS_MAX
+# define NMOD_MAT_MUL_ROWS_BAND_MAX_LOW_LARGE NMOD_MAT_MUL_ROWS_MAX
+# define NMOD_MAT_MUL_ROWS_BAND_MAX_FP50 NMOD_MAT_MUL_ROWS_MAX
+# define NMOD_MAT_MUL_ROWS_BAND_MAX_FP50_LARGE NMOD_MAT_MUL_ROWS_MAX
 #endif
-#ifndef FLINT_NMOD_MAT_MUL_ROWS_BAND_MAX_LOW
-# if NMOD_MAT_HAVE_MUL_U52 || NMOD_MAT_HAVE_VECMAT_512
-#  define FLINT_NMOD_MAT_MUL_ROWS_BAND_MAX_LOW 32
-# elif NMOD_MAT_HAVE_VECMAT_U32
-#  define FLINT_NMOD_MAT_MUL_ROWS_BAND_MAX_LOW 10
-# else
-#  define FLINT_NMOD_MAT_MUL_ROWS_BAND_MAX_LOW FLINT_NMOD_MAT_MUL_ROWS_BAND_MAX
-# endif
-#endif
-#ifndef FLINT_NMOD_MAT_MUL_ROWS_BAND_MAX_LOW_LARGE
-# if NMOD_MAT_HAVE_VECMAT_U32 && !NMOD_MAT_HAVE_VECMAT_512
-#  define FLINT_NMOD_MAT_MUL_ROWS_BAND_MAX_LOW_LARGE 16
-# else
-#  define FLINT_NMOD_MAT_MUL_ROWS_BAND_MAX_LOW_LARGE FLINT_NMOD_MAT_MUL_ROWS_BAND_MAX_LOW
-# endif
-#endif
-#ifndef FLINT_NMOD_MAT_MUL_ROWS_BAND_MAX_U32
-# define FLINT_NMOD_MAT_MUL_ROWS_BAND_MAX_U32 NMOD_MAT_MUL_ROWS_MAX
-#endif
-#ifndef FLINT_NMOD_MAT_MUL_ROWS_BAND_MAX_FP50
-# if NMOD_MAT_HAVE_VECMAT_512
-#  define FLINT_NMOD_MAT_MUL_ROWS_BAND_MAX_FP50 12
-# elif NMOD_MAT_HAVE_VECMAT_U32
-#  define FLINT_NMOD_MAT_MUL_ROWS_BAND_MAX_FP50 10
-# elif NMOD_MAT_HAVE_VECMAT_NEON
-#  define FLINT_NMOD_MAT_MUL_ROWS_BAND_MAX_FP50 8
-# else
-#  define FLINT_NMOD_MAT_MUL_ROWS_BAND_MAX_FP50 NMOD_MAT_MUL_ROWS_MAX
-# endif
-#endif
-#ifndef FLINT_NMOD_MAT_MUL_ROWS_BAND_MAX_FP50_LARGE
-# if NMOD_MAT_HAVE_VECMAT_U32 && !NMOD_MAT_HAVE_VECMAT_512
-#  define FLINT_NMOD_MAT_MUL_ROWS_BAND_MAX_FP50_LARGE NMOD_MAT_MUL_ROWS_MAX
-# else
-#  define FLINT_NMOD_MAT_MUL_ROWS_BAND_MAX_FP50_LARGE FLINT_NMOD_MAT_MUL_ROWS_BAND_MAX_FP50
-# endif
-#endif
-#ifndef FLINT_NMOD_MAT_MUL_ROWS_BAND_MAX_U64
-# define FLINT_NMOD_MAT_MUL_ROWS_BAND_MAX_U64 64
-#endif
-#ifndef FLINT_NMOD_MAT_MUL_ROWS_BAND_MAX_U64_HALVES
-# define FLINT_NMOD_MAT_MUL_ROWS_BAND_MAX_U64_HALVES 16
-#endif
+#define NMOD_MAT_MUL_ROWS_BAND_MAX_U64 64
+#define NMOD_MAT_MUL_ROWS_BAND_MAX_U64_HALVES 16
 
 /* whether nmod_mat_mul has SIMD kernels for this modulus (mul_u32 below
    2^32 on any 64-bit target, mul_u52 with IFMA, mul_fp50 or mul_k52 with
@@ -343,7 +329,12 @@
     || !defined(FLINT_NMOD_MAT_MUL_K52_BLAS_CUTOFF) \
     || !defined(FLINT_NMOD_MAT_MUL_FP50_MAX_BITS) \
     || !defined(FLINT_NMOD_MAT_MUL_FP50_U32_MIN_K) \
-    || !defined(FLINT_NMOD_MAT_MUL_FP50_U32_MAX_K)
+    || !defined(FLINT_NMOD_MAT_MUL_FP50_U32_MAX_K) \
+    || !defined(FLINT_NMOD_MAT_MUL_COLS3_MIN_K) \
+    || !defined(FLINT_NMOD_MAT_MUL_TILES_STRASSEN_CUTOFF) \
+    || !defined(FLINT_NMOD_MAT_MUL_TILES_U32_MAX_BITS) \
+    || !defined(FLINT_NMOD_MAT_MUL_TILES_COPY_MIN_ENTRIES) \
+    || !defined(FLINT_NMOD_MAT_MUL_THREADS_MIN_PRODUCTS)
 # error "flint-mparam.h must define all FLINT_NMOD_MAT_MUL_* parameters (see src/mpn_extras/generic/flint-mparam.h)"
 #endif
 
@@ -539,6 +530,138 @@ slong _nmod_mat_ple_wrap(slong * P, slong * pivots_nonpivots, nmod_mat_t A,
         int flags, slong (* ple)(slong *, slong *, nmod_mat_t, slong));
 
 /*
+    Products by register tiles reading B in place (mul_tiles.c), with one of
+    several ways to accumulate the products, chosen by _nmod_mat_mul_tiles_kind
+    for k rows of B and the modulus n (0: none).
+
+    _nmod_mat_mul_tiles computes D = C + A B, or C - A B (neg), or +-A B (C
+    NULL), for the m x k matrix A; D may be C but may not overlap A or B. With
+    copy, B is read from copies of blocks of columns: this pays for the
+    larger k (rows of B in conflict in the caches). Returns 0, with nothing
+    done, if k < 1 or if kind is not available or not suitable for n.
+*/
+#define NMOD_MAT_HAVE_TILES (FLINT_BITS == 64 && NMOD_MAT_HAVE_FPV \
+    && (NMOD_MAT_HAVE_VECMAT_U64 || NMOD_MAT_HAVE_VECMAT_NEON))
+
+/*
+    With AVX512-IFMA, most bits of n for which the products are accumulated in
+    one word (U32) rather than by halves of 52 bits (U52) from k = 5. Both
+    take two operations per product; on Zen 4, U52 was 1.1 to 1.3 times slower
+    at 27 to 30 bits, whereas Ice Lake SP preferred it (0: never U32). This is
+    FLINT_NMOD_MAT_MUL_TILES_U32_MAX_BITS, in flint-mparam.h.
+
+    FLINT_NMOD_MAT_MUL_TILES_COPY_MIN_ENTRIES, in flint-mparam.h, is the number
+    of entries of B from which the tiles read copies of blocks of its columns
+    rather than B in place, for k >= 16 and 12 to 31 rows; an eighth of it from
+    32 rows, and 2 or 4 times it for 6 to 11 rows. There, copies take 0.35 to
+    1.05 of the time on Intel processors (0.55 to 0.8 from 32 rows for moduli
+    up to 26 bits on Ice Lake SP), but they never paid on Zen 4 and Apple M4
+    (0: never).
+*/
+
+#define NMOD_MAT_TILES_U32 1
+#define NMOD_MAT_TILES_LO26 2
+#define NMOD_MAT_TILES_U52 3
+#define NMOD_MAT_TILES_FP 4
+#define NMOD_MAT_TILES_D2 5
+#define NMOD_MAT_TILES_I64 6
+#define NMOD_MAT_TILES_D3 7
+
+int _nmod_mat_mul_tiles_kind(slong k, ulong n);
+int _nmod_mat_mul_tiles(ulong * D, slong dstride, const ulong * C,
+        slong cstride, const ulong * A, slong astride, slong m, slong k,
+        const nmod_mat_t B, int neg, int kind, int copy);
+
+/* whether the single-threaded products of an m x k by a k x n matrix, added to
+   a matrix if acc is nonzero, should use the tiles: 0 no, 1 with B in place,
+   2 with copies */
+int _nmod_mat_mul_tiles_route(slong m, slong k, slong n, ulong modn, int acc);
+
+/*
+    Whether nmod_mat_mul, with one thread, uses Strassen for the product of an
+    m x k by a k x n matrix modulo modn > 255, on top of the products that it
+    would use otherwise. This compares min_dim = min(m, k, n) with a parameter
+    of flint-mparam.h (0 to 4: never, since nmod_mat_mul_strassen sends
+    dimensions up to 4 back to nmod_mat_mul):
+
+    - FLINT_NMOD_MAT_MUL_SIMD_STRASSEN_CUTOFF up to 2^32, and from 2^50 to
+      2^52 without IFMA, where large products use the packed kernels;
+    - FLINT_NMOD_MAT_MUL_TILES_STRASSEN_CUTOFF for the other moduli, where
+      they use the tiles. The tiles have no packing and are fast on small
+      blocks, and a product costs more than for small moduli, whereas an
+      addition does not: this cutoff is the smaller one.
+
+    Returns 0 for the moduli above 2^32 without tiles: nmod_mat_mul then has
+    its own limits.
+
+    Fitted on timings with 0 to 4 levels of Strassen, for 19 square shapes of
+    dimension 128 to 3000 and 39 rectangular ones with a least dimension of
+    150 to 900, at 14 to 64 bits, on Zen 4 and Ice Lake SP (IFMA and AVX2
+    code), Meteor Lake, Cascade Lake and Apple M4. The least dimension is
+    enough for the rule: the number of levels it gives takes on average 1.00
+    to 1.05 of the time of the best one, for each processor and size of
+    modulus. Below 128, one level never gained more than 5%.
+*/
+static inline int
+_nmod_mat_mul_want_strassen(slong min_dim, slong k, ulong modn)
+{
+#if FLINT_BITS == 64
+    const int packed = modn < (UWORD(1) << 32)
+        || (NMOD_MAT_HAVE_TILES && !NMOD_MAT_HAVE_MUL_U52
+            && modn >= (UWORD(1) << 50) && modn <= (UWORD(1) << 52));
+    const slong cutoff = packed ? FLINT_NMOD_MAT_MUL_SIMD_STRASSEN_CUTOFF
+                                : FLINT_NMOD_MAT_MUL_TILES_STRASSEN_CUTOFF;
+
+    return cutoff > 4 && min_dim >= cutoff
+        && (packed || _nmod_mat_mul_tiles_kind(k, modn) != 0);
+#else
+    (void) min_dim; (void) k; (void) modn;
+    return 0;
+#endif
+}
+
+/*
+    The number of threads for the choice of a route for the product of an
+    m x k by a k x n matrix: 1 (the routes for one thread, in particular the
+    tiles) rather than flint_get_num_threads() when the threaded routes do not
+    pay, that is
+
+    - for m k n < FLINT_NMOD_MAT_MUL_THREADS_MIN_PRODUCTS (flint-mparam.h),
+      and an eighth of it above 2^52, where a product costs more. With 2 to
+      8 threads, products of dimension 20 to 60 took 1.3 to 1.9 times as
+      long as with one on average at 20 to 50 bits, depending on the
+      processor. On timings of 59 shapes (dimensions from 6 to 3000) at 20 to
+      63 bits, the time over the best of one thread and several was 1.2 to
+      1.8 on average (up to 17) with the threaded routes only, and is 1.01 to
+      1.06 (up to 2.8) with the limit 2^20 and the condition below, on Zen 4,
+      Meteor Lake, Cascade Lake and Apple M4; on an Ice Lake SP with two
+      sockets, 2.3 becomes 1.05 with 2^23;
+    - above 2^52 (no SIMD kernel) with a dimension below
+      NMOD_MAT_MUL_TRANSPOSE_CUTOFF, where nmod_mat_mul_classical_threaded
+      uses a single thread: up to 7.6 times as long as the tiles.
+*/
+static inline slong
+_nmod_mat_mul_num_threads(slong m, slong k, slong n, ulong modn)
+{
+    slong num_threads = flint_get_num_threads();
+
+#if NMOD_MAT_HAVE_TILES
+    const int large = modn > (UWORD(1) << 52);
+
+    if (num_threads > 1
+            && ((large ? 8.0 : 1.0) * (double) m * (double) k * (double) n
+                    < (double) FLINT_NMOD_MAT_MUL_THREADS_MIN_PRODUCTS
+                || (large && FLINT_MIN(FLINT_MIN(m, k), n)
+                                 < NMOD_MAT_MUL_TRANSPOSE_CUTOFF)))
+        num_threads = 1;
+#else
+    (void) m; (void) k; (void) n; (void) modn;
+#endif
+
+    return num_threads;
+}
+
+/*
     Whether nmod_mat_addmul and nmod_mat_submul (single-threaded, below
     the Strassen cutoff) should compute A * B with nmod_mat_mul and add
     it, rather than with the fused classical _nmod_mat_mul_classical_op:
@@ -546,13 +669,22 @@ slong _nmod_mat_ple_wrap(slong * P, slong * pivots_nonpivots, nmod_mat_t A,
     modulus (mul_u8; with 64-bit words mul_u32, mul_u52,
     mul_fp50, mul_k52 and the row and column engines), except for tiny
     products and for B with fewer than 4 columns, where the temporary
-    matrix and the extra pass cost as much as they save.
+    matrix and the extra pass cost as much as they save. Above 2^52 on x86,
+    this concerns what is left by the tiles, which add C themselves: with
+    AVX2 code, nmod_mat_mul loses for k < 32, and for 9 columns above 2^61
+    (1.15 to 1.23 times as long on Ice Lake SP and Meteor Lake). Also when
+    nmod_mat_mul uses Strassen: the crossover is the same as without the
+    sum, even against the tiles, which add C with no temporary matrix.
 */
 static inline int
 _nmod_mat_addmul_want_mul(slong m, slong k, slong n, nmod_t mod)
 {
     if (n < 4 || m * k * FLINT_MIN(n, 128) < 128)
         return 0;
+
+    if (mod.n > 255
+            && _nmod_mat_mul_want_strassen(FLINT_MIN(FLINT_MIN(m, k), n), k, mod.n))
+        return 1;
 
     /* nmod_mat_mul_u8, which does not pay for its conversions below
        dimension 16 */
@@ -565,9 +697,73 @@ _nmod_mat_addmul_want_mul(slong m, slong k, slong n, nmod_t mod)
 
     if (mod.n <= (UWORD(1) << 52) && (NMOD_MAT_HAVE_MUL_U52 || NMOD_MAT_HAVE_FPV))
         return 1;
+
+    if (NMOD_MAT_HAVE_VECMAT_U64)
+        return n >= 8 && (NMOD_MAT_HAVE_VECMAT_512 || (k >= 32 && n != 9));
 #endif
 
     return 0;
+}
+
+/*
+    D = C + A B (add = 1) or C - A B (add = 0) for a column A and a row B:
+    each row of D is a scalar multiple of B added to the row of C, with no
+    temporary matrix and no accumulation (see the outer products in
+    nmod_mat_mul). Returns 0, with nothing done, for the other shapes, where
+    several threads are used, or if D is A or B.
+*/
+static inline int
+_nmod_mat_addmul_outer(nmod_mat_t D, const nmod_mat_t C, const nmod_mat_t A,
+                       const nmod_mat_t B, int add)
+{
+    slong i;
+
+    if (A->c != 1 || B->c < 2 || D == A || D == B
+            || _nmod_mat_mul_num_threads(A->r, 1, B->c, D->mod.n) != 1)
+        return 0;
+
+    for (i = 0; i < A->r; i++)
+    {
+        const ulong a = nmod_mat_entry(A, i, 0);
+
+        if (D != C)
+            _nmod_vec_set(nmod_mat_entry_ptr(D, i, 0),
+                          nmod_mat_entry_ptr(C, i, 0), B->c);
+        _nmod_vec_scalar_addmul_nmod(nmod_mat_entry_ptr(D, i, 0),
+                                     nmod_mat_entry_ptr(B, 0, 0), B->c,
+                                     add ? a : nmod_neg(a, D->mod), D->mod);
+    }
+
+    return 1;
+}
+
+/*
+    D = C + A B (add = 1) or C - A B (add = 0) by tiles, with no temporary
+    matrix, for the shapes where nmod_mat_mul uses them without Strassen.
+    Returns 0, with nothing done, for the other ones, where several threads
+    are used, or if D is A or B.
+*/
+static inline int
+_nmod_mat_addmul_tiles(nmod_mat_t D, const nmod_mat_t C, const nmod_mat_t A,
+                       const nmod_mat_t B, int add)
+{
+    const slong m = A->r, k = A->c, n = B->c;
+    int route;
+
+    /* up to 255: nmod_mat_mul_u8 */
+    if (C->mod.n <= 255 || D == A || D == B
+            || _nmod_mat_mul_num_threads(m, k, n, C->mod.n) != 1
+            || _nmod_mat_mul_want_strassen(FLINT_MIN(FLINT_MIN(m, k), n), k,
+                                           C->mod.n))
+        return 0;
+
+    route = _nmod_mat_mul_tiles_route(m, k, n, C->mod.n, 1);
+
+    return route != 0
+        && _nmod_mat_mul_tiles(D->entries, D->stride, C->entries, C->stride,
+                               A->entries, A->stride, m, k, B, !add,
+                               _nmod_mat_mul_tiles_kind(k, C->mod.n),
+                               route == 2);
 }
 
 /*

@@ -104,6 +104,42 @@ TEST_FUNCTION_START(ca_mat_mul, state)
         ca_mat_randtest_rational(Y, state, 200, ctx);
 
         ca_mat_mul(AB, A, B, ctx);
+
+        /* the output may be a window, also when it is an operand; V is a
+           second view of the entries of the window W */
+        {
+            ca_mat_t P, W, V;
+
+            ca_mat_init(P, M + 1, K + 2, ctx);
+            ca_mat_window_init(W, P, 1, 1, M + 1, K + 1, ctx);
+            ca_mat_window_init(V, P, 1, 1, M + 1, K + 1, ctx);
+
+            if (N == K)
+            {
+                ca_mat_set(W, A, ctx);
+                ca_mat_mul(W, W, B, ctx);
+            }
+            else if (M == N)
+            {
+                ca_mat_set(W, B, ctx);
+                ca_mat_mul(W, A, W, ctx);
+            }
+            else
+                ca_mat_mul(W, A, B, ctx);
+
+            if (ca_mat_check_equal(V, AB, ctx) == T_FALSE)
+            {
+                flint_printf("FAIL (window output)\n\n");
+                flint_printf("A = "); ca_mat_print(A, ctx); flint_printf("\n");
+                flint_printf("B = "); ca_mat_print(B, ctx); flint_printf("\n");
+                flint_abort();
+            }
+
+            ca_mat_window_clear(W, ctx);
+            ca_mat_window_clear(V, ctx);
+            ca_mat_clear(P, ctx);
+        }
+
         ca_mat_mul(X, AB, C, ctx);
         ca_mat_mul(BC, B, C, ctx);
         ca_mat_mul(Y, A, BC, ctx);

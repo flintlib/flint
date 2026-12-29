@@ -265,7 +265,7 @@ int nmod_poly_mat_mulmid_fft_small(nmod_poly_mat_t C,
         nmod_poly_mat_init(T, ar, bc, nmod_poly_mat_modulus(A));
         success = nmod_poly_mat_mulmid_fft_small(T, A, B, zl, zh);
         if (success)
-            nmod_poly_mat_swap(C, T);
+            nmod_poly_mat_swap_entrywise(C, T);
         nmod_poly_mat_clear(T);
         return success;
     }

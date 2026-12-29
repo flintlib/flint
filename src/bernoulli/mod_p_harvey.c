@@ -338,7 +338,10 @@ static ulong bernsum_pow2(ulong p, ulong pinv, ulong k, ulong g, ulong n)
 #if NUM_TABLES != 8 && NUM_TABLES != 4
                 nn_ptr target;
 #else
-                nn_ptr target0, target1, target2, target3, target4, target5, target6, target7;
+                nn_ptr target0, target1, target2, target3;
+#if NUM_TABLES == 8
+                nn_ptr target4, target5, target6, target7;
+#endif
 #endif
 
                 y = *next;

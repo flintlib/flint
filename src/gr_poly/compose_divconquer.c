@@ -141,7 +141,15 @@ _gr_poly_compose_divconquer(gr_ptr res, gr_srcptr poly1, slong len1,
         }
     }
 
-    status |= _gr_poly_mul(res, pow, powlen, h[1], hlen[1], ctx);
+    /* h[1] is shorter, or empty, if the leading coefficients of poly1 are zero */
+    n = (len1 - 1) * (len2 - 1) + 1;
+    k = 0;
+    if (hlen[1] > 0)
+    {
+        k = powlen + hlen[1] - 1;
+        status |= _gr_poly_mul(res, pow, powlen, h[1], hlen[1], ctx);
+    }
+    status |= _gr_vec_zero(GR_ENTRY(res, k, sz), n - k, ctx);
     status |= _gr_vec_add(res, res, h[0], hlen[0], ctx);
 
     GR_TMP_CLEAR_VEC(v, alloc + 2 * powlen, ctx);

@@ -53,7 +53,7 @@ nmod_poly_mat_pow(nmod_poly_mat_t B, const nmod_poly_mat_t A, ulong exp)
                 nmod_poly_mat_swap(T, U);
         }
 
-        nmod_poly_mat_swap(B, T);
+        nmod_poly_mat_swap_entrywise(B, T);
         nmod_poly_mat_clear(T);
         nmod_poly_mat_clear(U);
     }

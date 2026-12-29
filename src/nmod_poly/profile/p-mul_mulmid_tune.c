@@ -502,7 +502,7 @@ print_plan(slong fn, slong gn, nmod_t mod)
     slong outlen = gn - fn + 1;
 
     if (!fft_small_plan_init_nmod(P, get_default_mpn_ctx(), fn - 1, gn,
-                fn + gn - 1, xt, fn, 2 * NMOD_BITS(mod), mod, gn))
+                fn + gn - 1, xt, fn, 0, mod, gn))
     {
         flint_printf(" |  -      -      -");
         return;
@@ -516,7 +516,7 @@ print_plan(slong fn, slong gn, nmod_t mod)
        and outlen, exported on [0, outlen) */
     xt = n_max(_fft_small_len_trunc((ulong) fn), _fft_small_len_trunc((ulong) outlen));
     if (!fft_small_plan_init_nmod(P, get_default_mpn_ctx(), 0, outlen,
-                gn, xt, fn, 2 * NMOD_BITS(mod), mod, FLINT_MAX(fn, outlen)))
+                gn, xt, fn, 0, mod, FLINT_MAX(fn, outlen)))
     {
         flint_printf("      -");
         return;

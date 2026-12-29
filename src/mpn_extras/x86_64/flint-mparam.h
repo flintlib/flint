@@ -125,17 +125,18 @@
       FP50_MAX_BITS        in that range, the floating point kernel
                            nmod_mat_mul_fp50 is preferred to k52 up to
                            this modulus bit size (through 50; 0: never)
-      K52_BLAS_CUTOFF      in that range and with an external BLAS,
-                           nmod_mat_mul_blas and its CRT are preferred to
-                           k52 / fp50 from this dimension on (0: never).
-                           The crossover grows with the modulus size, since
-                           blas needs more primes; the value is the one for
-                           the bottom of the range.
+      K52_BLAS_CUTOFF      with an external BLAS, nmod_mat_mul_blas and its
+                           CRT are preferred to k52 / fp50 in that range,
+                           and to the tiles above 2^52 without IFMA, from
+                           this dimension on (0: never). The crossover
+                           grows with the modulus size, since blas needs
+                           more primes; the value is the one for the
+                           bottom of the range.
 */
 #define FLINT_NMOD_MAT_MUL_SIMD_MIN_DIM 8
-#define FLINT_NMOD_MAT_MUL_BLAS_1PASS_CUTOFF 256
+#define FLINT_NMOD_MAT_MUL_BLAS_1PASS_CUTOFF 128
 #define FLINT_NMOD_MAT_MUL_BLAS_1PASS_CUTOFF_MT 256
-#define FLINT_NMOD_MAT_MUL_SIMD_STRASSEN_CUTOFF 768
+#define FLINT_NMOD_MAT_MUL_SIMD_STRASSEN_CUTOFF 300
 #define FLINT_NMOD_MAT_MUL_U52_MIN_BITS 31
 #define FLINT_NMOD_MAT_MUL_U52_LO_MAX_BITS 0
 #define FLINT_NMOD_MAT_MUL_K52_MIN_BITS 33
@@ -163,6 +164,30 @@
 # define FLINT_NMOD_MAT_MUL_FP50_U32_MIN_K 1
 # define FLINT_NMOD_MAT_MUL_FP50_U32_MAX_K 1
 #endif
+
+/*
+    nmod_mat_mul, products by register tiles and by few columns; see
+    src/nmod_mat/impl.h (not measured on this target: default):
+
+    COLS3_MIN_K            with AVX512-IFMA, inner dimension from which the
+                           few-columns path is taken for 3 columns and 2 to
+                           8 rows, 2^26 < n <= 2^52 (0: never)
+    TILES_STRASSEN_CUTOFF  single-threaded, Strassen is put on top of the
+                           tiles from this dimension on, for n >= 2^32
+                           except from 2^50 to 2^52 without IFMA (0: never)
+    TILES_U32_MAX_BITS     with AVX512-IFMA, most bits of n for which the
+                           tiles accumulate the products in one word, from
+                           k = 5 on (0: never)
+    TILES_COPY_MIN_ENTRIES entries of B from which the tiles read copies
+                           of its columns rather than B in place (0: never)
+    THREADS_MIN_PRODUCTS   number m k n of products from which several
+                           threads are used (an eighth of it above 2^52)
+*/
+#define FLINT_NMOD_MAT_MUL_COLS3_MIN_K 0
+#define FLINT_NMOD_MAT_MUL_TILES_STRASSEN_CUTOFF 128
+#define FLINT_NMOD_MAT_MUL_TILES_U32_MAX_BITS 0
+#define FLINT_NMOD_MAT_MUL_TILES_COPY_MIN_ENTRIES 65536
+#define FLINT_NMOD_MAT_MUL_THREADS_MIN_PRODUCTS 1048576
 
 /*
     nmod_vec_dot: the split-limbs SIMD dot product (AVX2 / AVX-512, moduli

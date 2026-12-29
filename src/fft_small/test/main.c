@@ -28,6 +28,8 @@
 #include "t-nmod_poly_mul_tr_precomp.c"
 #include "t-op_mpn.c"
 #include "t-op_nmod.c"
+#include "t-plan_direct_fft.c"
+#include "t-plan_set_bound_reduced.c"
 #include "t-sd_fft.c"
 #include "t-transformed_mpn.c"
 #include "t-transformed_mpn_get_low.c"
@@ -54,6 +56,8 @@ test_struct tests[] =
     TEST_FUNCTION(_nmod_poly_mul_tr_precomp),
     TEST_FUNCTION(fft_small_op_mpn),
     TEST_FUNCTION(fft_small_op_nmod),
+    TEST_FUNCTION(fft_small_plan_direct_fft),
+    TEST_FUNCTION(_fft_small_plan_set_bound_reduced),
     TEST_FUNCTION(sd_fft),
     TEST_FUNCTION(gr_transformed_mpn),
     TEST_FUNCTION(gr_transformed_mpn_get_low),

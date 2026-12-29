@@ -20,7 +20,7 @@
    against classical multiplications. Inflating prod_bits beyond the
    2*modbits an ordinary multiplication needs also drives the plan onto
    5 to 8 primes, exercising the template-generated nmod chinese
-   remaindering. */
+   remaindering. prod_bits = 0 is the bound of an ordinary multiplication. */
 TEST_FUNCTION_START(fft_small_op_nmod, state)
 {
     mpn_ctx_t R;
@@ -53,7 +53,8 @@ TEST_FUNCTION_START(fft_small_op_nmod, state)
         ulong atrunc = n_round_up(an, BLK_SZ);
         ulong btrunc = n_round_up(bn, BLK_SZ);
         ulong extra_bits = n_randint(state, 300);
-        ulong modbits = 2 + n_randint(state, 49);
+        ulong modbits = 2 + n_randint(state, 63);
+        ulong prod_bits;
         ulong i, k;
         int use_sqr, use_sub, use_add;
         fft_small_plan_t P;
@@ -65,11 +66,16 @@ TEST_FUNCTION_START(fft_small_op_nmod, state)
 
         nmod_init(&mod, n_randbits(state, modbits));
 
+        if (n_randint(state, 4) == 0)
+            extra_bits = prod_bits = 0;
+        else
+            prod_bits = 2*modbits + extra_bits;
+
         /* z = sum_k a_k * b_k needs len_bound = K*min(an, bn); inflate
            prod_bits to force more primes than 2*modbits would need */
         if (!fft_small_plan_init_nmod(P, R, zl, zh, zn,
                         FLINT_MAX(atrunc, btrunc), K*FLINT_MIN(an, bn),
-                        2*modbits + extra_bits, mod, 0))
+                        prod_bits, mod, 0))
         {
             continue;   /* bound needs more than MPN_CTX_NCRTS primes */
         }
@@ -216,6 +222,61 @@ TEST_FUNCTION_START(fft_small_op_nmod, state)
         flint_free(ta);
     }
 
+    /* (A_0 + A_1) B with all coefficients n - 1: len_bound counts one
+       product per term, and prod_bits has one bit more for the sum. The
+       coefficients can then have three words while len_bound * n^2 has two */
+    for (slong iter = 0; iter < 100 * flint_test_multiplier(); iter++)
+    {
+        nmod_t mod;
+        ulong modbits = (n_randint(state, 4) == 0) ? 2 + n_randint(state, 63)
+                                                   : 58 + n_randint(state, 7);
+        ulong an = 1 + n_randint(state, 300);
+        ulong zn = 2*an - 1;
+        ulong atrunc, i;
+        fft_small_plan_t P;
+        fft_small_op_t A, B, Z, T;
+        ulong *a, *z;
+
+        nmod_init(&mod, n_randbits(state, modbits));
+
+        if (!fft_small_plan_init_nmod(P, R, 0, zn, zn, n_round_up(an, BLK_SZ),
+                                      an, 2*modbits + 1, mod, 0))
+            TEST_FUNCTION_FAIL("plan refused: n = %wu, an = %wu\n", mod.n, an);
+
+        atrunc = _fft_small_op_trunc(an, P);
+        a = FLINT_ARRAY_ALLOC(an, ulong);
+        z = FLINT_ARRAY_ALLOC(zn, ulong);
+        for (i = 0; i < an; i++)
+            a[i] = mod.n - 1;
+
+        fft_small_op_init(A, P);
+        fft_small_op_init(B, P);
+        fft_small_op_init(Z, P);
+        fft_small_op_init(T, P);
+
+        fft_small_fft_nmod(A, a, an, atrunc, mod, P);
+        fft_small_fft_nmod(T, a, an, atrunc, mod, P);
+        fft_small_op_add(A, A, T, P);
+        fft_small_fft_nmod(B, a, an, atrunc, mod, P);
+        fft_small_op_mul(Z, A, B, P);
+        fft_small_ifft(Z, P);
+        fft_small_export_nmod(z, Z, mod, P);
+
+        /* (n - 1)^2 = 1 modulo n */
+        for (i = 0; i < zn; i++)
+            if (z[i] != nmod_set_ui(2*n_min(i + 1, zn - i), mod))
+                TEST_FUNCTION_FAIL("sum of operands: n = %wu, an = %wu, np = %wu, "
+                                   "i = %wu, got %wu\n", mod.n, an, P->np, i, z[i]);
+
+        fft_small_op_clear(A);
+        fft_small_op_clear(B);
+        fft_small_op_clear(Z);
+        fft_small_op_clear(T);
+        fft_small_plan_clear(P);
+        flint_free(a);
+        flint_free(z);
+    }
+
     /* the transposed product, as documented with fft_small_ifft_tr_nmod:
        z[j] = sum_i b[i] v[i + j] for 0 <= j < an, which is the range
        [bn - 1, bn - 1 + an) of rev(b)*v */
@@ -239,7 +300,7 @@ TEST_FUNCTION_START(fft_small_op_nmod, state)
 
         if (!fft_small_plan_init_nmod(P, R, 0, an, pn,
                         FLINT_MAX(_fft_small_len_trunc(an), _fft_small_len_trunc(bn)),
-                        bn, 2 * NMOD_BITS(mod), mod, 0))
+                        bn, 0, mod, 0))
         {
             continue;
         }

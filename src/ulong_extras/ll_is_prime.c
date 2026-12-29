@@ -20,7 +20,9 @@
    primality test for integers up to about 81 bits. More precisely, the
    test is valid for n < SWbound = 3317044064679887385961981. */
 
+#if FLINT_BITS == 64
 static const ulong SWbound[2] = { UWORD(0x51adc5b22410a5fd), UWORD(0x2be69) };
+#endif
 
 
 /* GCC 11/Zen 3: the following functions are faster implemented with

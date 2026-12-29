@@ -35,12 +35,10 @@
    Skylake) but slower on Zen 2-5 where it is 1 uop with 3 cycle latency */
 #define FLINT_FFT_SMALL_ROUND_USE_NATIVE 1
 
-/* warning: set by default, likely not optimal         */
-/* if you have the relevant architecture, you can help */
-/* determine this by running profiling files:          */
-/*    nmod_vec's p-scalar_mul, p-scalar_addmul         */
-/*    nmod_mat's p-nmod_vec_mul                        */
-#define FLINT_MULMOD_SHOUP_THRESHOLD 10
+/* length from which the Shoup loop, including its precomputation, beats the
+   generic loop in scalar multiplication and addmul (not measured on this
+   target: as Apple M4) */
+#define FLINT_MULMOD_SHOUP_THRESHOLD 0
 
 /* Shoup precomputation floor(a 2^FLINT_BITS / n) without a hardware division
    (multiplications by the precomputed inverse of n): the division is slow
@@ -129,17 +127,18 @@
       FP50_MAX_BITS        in that range, the floating point kernel
                            nmod_mat_mul_fp50 is preferred to k52 up to
                            this modulus bit size (through 50; 0: never)
-      K52_BLAS_CUTOFF      in that range and with an external BLAS,
-                           nmod_mat_mul_blas and its CRT are preferred to
-                           k52 / fp50 from this dimension on (0: never).
-                           The crossover grows with the modulus size, since
-                           blas needs more primes; the value is the one for
-                           the bottom of the range.
+      K52_BLAS_CUTOFF      with an external BLAS, nmod_mat_mul_blas and its
+                           CRT are preferred to k52 / fp50 in that range,
+                           and to the tiles above 2^52 without IFMA, from
+                           this dimension on (0: never). The crossover
+                           grows with the modulus size, since blas needs
+                           more primes; the value is the one for the
+                           bottom of the range.
 */
 #define FLINT_NMOD_MAT_MUL_SIMD_MIN_DIM 8
-#define FLINT_NMOD_MAT_MUL_BLAS_1PASS_CUTOFF 0
+#define FLINT_NMOD_MAT_MUL_BLAS_1PASS_CUTOFF 128
 #define FLINT_NMOD_MAT_MUL_BLAS_1PASS_CUTOFF_MT 600
-#define FLINT_NMOD_MAT_MUL_SIMD_STRASSEN_CUTOFF 300
+#define FLINT_NMOD_MAT_MUL_SIMD_STRASSEN_CUTOFF 256
 #define FLINT_NMOD_MAT_MUL_U52_MIN_BITS 31
 #define FLINT_NMOD_MAT_MUL_U52_LO_MAX_BITS 0
 #define FLINT_NMOD_MAT_MUL_K52_MIN_BITS 33
@@ -148,9 +147,9 @@
 
 /*
     nmod_mat_mul: inner dimension from which u52 is preferred to fp50
-    (33-50 bits) and, in its single-IFMA mode, to u32 (only used with
-    AVX512-IFMA); see src/nmod_mat/mul.c (not measured on this target:
-    default)
+    (33-50 bits) and to u32 (up to U52_LO_MAX_BITS, and from U52_MIN_BITS
+    to 32 bits); only used with AVX512-IFMA; see src/nmod_mat/mul.c (not
+    measured on this target: default)
 */
 #define FLINT_NMOD_MAT_MUL_U52_MIN_K 12
 
@@ -161,6 +160,31 @@
 */
 #define FLINT_NMOD_MAT_MUL_FP50_U32_MIN_K 1
 #define FLINT_NMOD_MAT_MUL_FP50_U32_MAX_K 1
+
+/*
+    nmod_mat_mul, products by register tiles and by few columns; see
+    src/nmod_mat/impl.h (measured on Apple M4; the first two are
+    unused: no AVX512-IFMA):
+
+    COLS3_MIN_K            with AVX512-IFMA, inner dimension from which the
+                           few-columns path is taken for 3 columns and 2 to
+                           8 rows, 2^26 < n <= 2^52 (0: never)
+    TILES_STRASSEN_CUTOFF  single-threaded, Strassen is put on top of the
+                           tiles from this dimension on, for n >= 2^32
+                           except from 2^50 to 2^52 without IFMA (0: never)
+    TILES_U32_MAX_BITS     with AVX512-IFMA, most bits of n for which the
+                           tiles accumulate the products in one word, from
+                           k = 5 on (0: never)
+    TILES_COPY_MIN_ENTRIES entries of B from which the tiles read copies
+                           of its columns rather than B in place (0: never)
+    THREADS_MIN_PRODUCTS   number m k n of products from which several
+                           threads are used (an eighth of it above 2^52)
+*/
+#define FLINT_NMOD_MAT_MUL_COLS3_MIN_K 0
+#define FLINT_NMOD_MAT_MUL_TILES_STRASSEN_CUTOFF 128
+#define FLINT_NMOD_MAT_MUL_TILES_U32_MAX_BITS 0
+#define FLINT_NMOD_MAT_MUL_TILES_COPY_MIN_ENTRIES 0
+#define FLINT_NMOD_MAT_MUL_THREADS_MIN_PRODUCTS 1048576
 
 /*
     nmod_vec_dot: the split-limbs SIMD dot product (AVX2 / AVX-512, moduli
@@ -195,7 +219,7 @@
 /*
     radix_mulmid: with fft_small, the classical algorithm is used below this
     many limb products per limb of the convolution that fft_small computes;
-    see src/radix.h (not measured on this target: as arm64, measured on Apple M4)
+    see src/radix.h (not measured on this target: as Apple M4)
 */
 #define FLINT_RADIX_MULMID_FFT_SMALL_CUTOFF_RATIO 85
 
@@ -267,8 +291,7 @@
     ((bits) < 40 ? 0 : (bits) <= 46 ? 112 : (bits) <= 63 ? 192 : 112)
 #define FLINT_NMOD_POLY_FFT_SMALL_MULMID_UNB_MIN_LEN(bits) \
     FLINT_NMOD_POLY_FFT_SMALL_MULMID_MIN_LEN(bits)
-/* low squares at 31-50 bits (measured on the M4, whose builds use
-   arm64/flint-mparam.h) */
+/* low squares at 31-50 bits (measured on the M4) */
 #define FLINT_NMOD_POLY_LOWSQR_CLASSICAL_MAX_LEN(bits) \
     ((bits) <= 32 ? 108 : (bits) <= 40 ? 192 : 320)
 #define FLINT_NMOD_POLY_LOWSQR_FFT_SMALL_MIN_LEN(bits) \

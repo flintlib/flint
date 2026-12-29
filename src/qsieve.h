@@ -243,7 +243,7 @@ typedef struct
    fmpz * A_used;      /* the A coefficients used so far (if s > 3) */
    slong A_used_num;
    slong A_used_alloc;
-   ulong A_rand;       /* state of random generator for choosing A */
+   uint64_t A_rand;    /* state of random generator for choosing A */
    slong A_window;     /* number of candidates for the first factors of A */
 
 #if QS_DEBUG

@@ -342,7 +342,8 @@ static void _crt_2(
        should have <= 63 bits. */
     FLINT_ASSERT(mod.n < (UWORD(1) << (FLINT_BITS - 1)));
 
-    /* The output coefficients are bounded by min(an,bn) * (n-1)^2. If
+    /* The output coefficients are bounded by min(an,bn) * n^2 (n rather
+       than n - 1, as in the choice of the primes, for entries equal to n). If
        the high words are smaller than n (i.e. already reduced mod n), we
        can use NMOD_RED2 (or NMOD_RED2_NONFULLWORD), otherwise NMOD2_RED2.
        We could do something faster than NMOD2_RED2, but in practice the bound
@@ -352,7 +353,7 @@ static void _crt_2(
 
     {
         ulong hi, lo;
-        umul_ppmm(hi, lo, mod.n - 1, mod.n - 1);
+        umul_ppmm(hi, lo, mod.n, mod.n);
         mullo_2x1(&hi, &lo, hi, lo, min_an_bn);
         if (hi < mod.n)
             high_reduced = 1;
@@ -452,8 +453,8 @@ static void _crt_3(
     /* Modulus has MSB set. */
     int mod_fullword = (mod.norm == 0);
 
-    /* Bound coefficients before modular reduction. */
-    umul_ppmm(hi, lo, mod.n - 1, mod.n - 1);
+    /* Bound coefficients before modular reduction, by min_an_bn * n^2. */
+    umul_ppmm(hi, lo, mod.n, mod.n);
     FLINT_MPN_MUL_2X1(u2, u1, u0, hi, lo, min_an_bn);
     (void) u0;
     two_limbs = (u2 == 0);
@@ -477,8 +478,8 @@ static void _crt_3(
            2^64 mod n, alpha2 = 2^128 mod n, and (qhi, qlo) for n < 2^63 */
         n_ll_barrett_precomp_preinv(&qhi, &qlo, &alpha1, &alpha2, mod.n, mod.ninv);
 
-        /* the coefficients are at most (n - 1)^2 min_an_bn, with top word
-           at most u2 */
+        /* the coefficients are at most n^2 min_an_bn, with top word at
+           most u2 */
         if (mod_fullword)
             fold_nosub = _nmod_red3_fold_can_skip_sub(u2, alpha1, alpha2, mod);
     }
@@ -751,10 +752,16 @@ static void _op_export_worker_func(void* varg)
 {
     _op_export_worker_struct* W = (_op_export_worker_struct*) varg;
     const fft_small_plan_struct* P = W->P;
+    ulong c = P->bound_c, e = P->bound_e, k = 2 * NMOD_BITS(W->mod);
+
+    /* the reductions modulo n are chosen for a sum of c products of at most
+       n^2, and 2^e <= 2^(e - k + 2) n^2 */
+    if (e > k)
+        c = (e - k + 2 < (ulong) flint_clz(c)) ? c << (e - k + 2) : UWORD_MAX;
 
     W->crt_fn((void*) W->z, P->zl, W->start_zi, W->stop_zi,
               P->ffts + P->offset, W->X->data, P->stride,
-              P->crts + P->offset, P->bound_c, NULL, &W->mod);
+              P->crts + P->offset, c, NULL, &W->mod);
 }
 
 void fft_small_export_nmod_range(ulong* z, const fft_small_op_t X,
@@ -855,7 +862,6 @@ void _nmod_poly_mul_mid_mpn_ctx(
     nmod_t mod,
     mpn_ctx_t R)
 {
-    ulong modbits = FLINT_BITS - mod.norm;
     ulong zn = an + bn - 1;
     ulong mn = n_min(an, bn);
     ulong mx = n_max(an, bn);
@@ -890,12 +896,12 @@ void _nmod_poly_mul_mid_mpn_ctx(
     atrunc = _fft_small_len_trunc(an);
     btrunc = _fft_small_len_trunc(bn);
 
-    /* at most min(an, bn) products, each < 2^(2*modbits), accumulate onto
-       one output coefficient */
+    /* at most min(an, bn) products of two residues accumulate onto one
+       output coefficient */
     /* the direct-fft branch is gated on the longer operand, as in
        _nmod_poly_mul_tr_mpn_ctx; nothing here depends on the operand order */
     success = fft_small_plan_init_nmod(P, R, zl, zh, zn,
-                        n_max(atrunc, btrunc), mn, 2*modbits, mod, mx);
+                        n_max(atrunc, btrunc), mn, 0, mod, mx);
     FLINT_ASSERT(success);
     (void) success;
 
@@ -1020,7 +1026,6 @@ void _nmod_poly_mul_tr_mpn_ctx(
     nmod_t mod,
     mpn_ctx_t R)
 {
-    ulong modbits = FLINT_BITS - mod.norm;
     ulong pn = an + zn - 1;          /* length of the transposed product */
     ulong atrunc, ztrunc;
     int success;
@@ -1036,12 +1041,12 @@ void _nmod_poly_mul_tr_mpn_ctx(
     ztrunc = _fft_small_len_trunc(zn);
 
     /* the plan of the multiplication of lengths an and zn, exported on
-       [0, zn): every output coefficient is a sum of at most an products,
-       each < 2^(2*modbits). The direct-fft branch is gated on the longer
+       [0, zn): every output coefficient is a sum of at most an products
+       of two residues. The direct-fft branch is gated on the longer
        length: its setup cost is paid against the whole transform, and
        one-sided shapes (zn or an < 100) are where it pays most */
     success = fft_small_plan_init_nmod(P, R, 0, zn, pn,
-                        n_max(atrunc, ztrunc), an, 2*modbits, mod,
+                        n_max(atrunc, ztrunc), an, 0, mod,
                         n_max(an, zn));
     FLINT_ASSERT(success);
     (void) success;
@@ -1116,7 +1121,6 @@ static void _nmod_poly_mul_mod_xpnm1(
     mpn_ctx_t R)
 {
     ulong N = n_pow2(depth);
-    ulong modbits = FLINT_BITS - mod.norm;
     fft_small_plan_t P;
     fft_small_conv_arg_struct A;
     int success;
@@ -1125,10 +1129,11 @@ static void _nmod_poly_mul_mod_xpnm1(
     FLINT_ASSERT(bn > 0);
     FLINT_ASSERT(ztrunc <= N);
 
-    /* a cyclic convolution accumulates up to N products onto one output
-       coefficient */
-    success = fft_small_plan_init_nmod_cyclic(P, R, depth, ztrunc, N,
-                                              2*modbits, mod);
+    /* once the operands are folded to length at most N, at most
+       min(an, bn, N) products accumulate onto one output coefficient */
+    success = fft_small_plan_init_nmod_cyclic(P, R, depth, ztrunc,
+                                              n_min(n_min(an, bn), N),
+                                              0, mod, n_max(an, bn));
     FLINT_ASSERT(success);
     (void) success;
 
@@ -1170,7 +1175,6 @@ int _mul_precomp_init(
     nmod_t mod,
     mpn_ctx_t R)
 {
-    ulong modbits = FLINT_BITS - mod.norm;
     ulong N = n_pow2(depth);
 
     FLINT_ASSERT(depth >= 4);
@@ -1178,7 +1182,7 @@ int _mul_precomp_init(
 
     /* the window [0, N) of a length N convolution: a cyclic plan */
     if (!fft_small_plan_init_nmod(M->P, R, 0, N, N, N, len_bound,
-                                  2*modbits, mod, direct_len))
+                                  0, mod, direct_len))
         return 0;
 
     M->bn = bn;
@@ -1302,12 +1306,10 @@ int _mul_precomp_init_tr(
     nmod_t mod,
     mpn_ctx_t R)
 {
-    ulong modbits = FLINT_BITS - mod.norm;
-
     FLINT_ASSERT(vn > 0);
 
     if (!fft_small_plan_init_nmod(M->P, R, 0, vn, vn, _fft_small_len_trunc(vn),
-                                  len_bound, 2*modbits, mod, direct_len))
+                                  len_bound, 0, mod, direct_len))
         return 0;
 
     M->bn = vn;
@@ -1517,22 +1519,18 @@ void _nmod_poly_divrem_precomp_init(
     _nmod_poly_inv_series(B, t, bn, Bn, mod);
     _nmod_poly_reverse(B, B, Bn, Bn);
 
-
-    /* TODO: both precomputations keep the bound 2^depth on the number of
-       accumulated products and do not allow the direct transform modulo a
-       prime (direct_len = 0), as before _mul_precomp_init had these
-       parameters. Passing a nonzero direct_len (and a tighter bound where
-       the operand lengths allow) would let a prime modulus that fft_small
-       transforms directly use a single prime instead of two or three;
-       to be measured. */
+    /* the other operand of both products has length qn <= Bn (the top
+       coefficients of the dividend, then the quotient), folded to length
+       at most N in the second one: at most Bn and min(Bn, N) products
+       accumulate onto one output coefficient */
     ulong lgQ = n_max(LG_BLK_SZ, n_clog2(2*Bn-1));
     int success = _mul_precomp_init(M->quo_maker, B, Bn, Bn, lgQ,
-                                     n_pow2(lgQ), 0, mod, R);
+                                     Bn, Bn, mod, R);
 
     ulong lgN = n_max(LG_BLK_SZ, n_clog2(bn-1));
     ulong N = n_pow2(lgN);
     success = success && _mul_precomp_init(M->rem_maker, b, bn, N, lgN,
-                                           N, 0, mod, R);
+                                           n_min(Bn, N), bn, mod, R);
     FLINT_ASSERT(success);
     (void) success;
 

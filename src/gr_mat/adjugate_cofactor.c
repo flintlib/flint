@@ -38,6 +38,15 @@ gr_mat_adjugate_cofactor(gr_mat_t adj, gr_ptr det, const gr_mat_t A, gr_ctx_t ct
         return status;
     }
 
+    if (adj == A)
+    {
+        gr_mat_init(T, n, n, ctx);
+        status |= gr_mat_adjugate_cofactor(T, det, A, ctx);
+        status |= gr_mat_swap_entrywise(adj, T, ctx);
+        gr_mat_clear(T, ctx);
+        return status;
+    }
+
     if (n == 2)
     {
         gr_ptr t, u;
@@ -50,15 +59,6 @@ gr_mat_adjugate_cofactor(gr_mat_t adj, gr_ptr det, const gr_mat_t A, gr_ctx_t ct
         status |= gr_set(GR_MAT_ENTRY(adj, 1, 1, sz), GR_MAT_ENTRY(A, 0, 0, sz), ctx);
         status |= gr_sub(det, t, u, ctx);
         GR_TMP_CLEAR2(t, u, ctx);
-        return status;
-    }
-
-    if (adj == A)
-    {
-        gr_mat_init(T, n, n, ctx);
-        status |= gr_mat_adjugate_cofactor(T, det, A, ctx);
-        gr_mat_swap(adj, T, ctx);
-        gr_mat_clear(T, ctx);
         return status;
     }
 

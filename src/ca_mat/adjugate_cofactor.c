@@ -33,6 +33,15 @@ ca_mat_adjugate_cofactor(ca_mat_t adj, ca_t det, const ca_mat_t A, ca_ctx_t ctx)
         return;
     }
 
+    if (adj == A)
+    {
+        ca_mat_init(T, n, n, ctx);
+        ca_mat_adjugate_cofactor(T, det, A, ctx);
+        ca_mat_set(adj, T, ctx);
+        ca_mat_clear(T, ctx);
+        return;
+    }
+
     if (n == 2)
     {
         ca_t t, u;
@@ -47,15 +56,6 @@ ca_mat_adjugate_cofactor(ca_mat_t adj, ca_t det, const ca_mat_t A, ca_ctx_t ctx)
         ca_sub(det, t, u, ctx);
         ca_clear(t, ctx);
         ca_clear(u, ctx);
-        return;
-    }
-
-    if (adj == A)
-    {
-        ca_mat_init(T, n, n, ctx);
-        ca_mat_adjugate_cofactor(T, det, A, ctx);
-        ca_mat_swap(adj, T, ctx);
-        ca_mat_clear(T, ctx);
         return;
     }
 
