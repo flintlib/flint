@@ -79,6 +79,57 @@ TEST_FUNCTION_START(fmpz_is_perfect_power, state)
       mpz_clear(d_m);
    }
 
+   for (i = 0; i < 1000 * flint_test_multiplier(); i++) /* +-p^exp and +-p^exp*q without small factors */
+   {
+      exp = n_randint(state, 60) + 1;
+      fmpz_randprime(d, state, 11 + n_randint(state, 80), 0);
+      fmpz_pow_ui(n, d, exp);
+      if (n_randint(state, 2))
+         fmpz_neg(n, n);
+
+      result = fmpz_is_perfect_power(root, n);
+
+      /* a negative number is only an odd power */
+      if (fmpz_sgn(n) < 0)
+         exp >>= flint_ctz(exp);
+
+      if ((result > 1) != (exp > 1) || (result != 0 && exp % result != 0))
+      {
+         flint_printf("FAIL:\n");
+         fmpz_print(n);
+         flint_printf(" = +-p^%wu, result = %d\n", exp, result);
+         fflush(stdout);
+         flint_abort();
+      }
+
+      if (result != 0)
+      {
+         fmpz_pow_ui(pow, root, result);
+         if (!fmpz_equal(pow, n))
+         {
+            flint_printf("FAIL:\n");
+            fmpz_print(root);
+            flint_printf("^%d != ", result);
+            fmpz_print(n);
+            fflush(stdout);
+            flint_abort();
+         }
+      }
+
+      /* the next prime does not divide n */
+      fmpz_nextprime(d, d, 0);
+      fmpz_mul(n, n, d);
+
+      if (fmpz_is_perfect_power(root, n))
+      {
+         flint_printf("FAIL:\n");
+         fmpz_print(n);
+         flint_printf(" is declared a perfect power\n");
+         fflush(stdout);
+         flint_abort();
+      }
+   }
+
    for (i = 0; i < 100 * flint_test_multiplier(); i++) /* aliasing test, perfect powers */
    {
       bits = n_randint(state, 80) + 2;
