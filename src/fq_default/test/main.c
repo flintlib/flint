@@ -20,6 +20,7 @@
 #include "t-get_set_fmpz_poly.c"
 #include "t-init.c"
 #include "t-inlines.c"
+#include "t-multiplicative_order.c"
 
 /* Array of test functions ***************************************************/
 
@@ -33,7 +34,8 @@ test_struct tests[] =
     TEST_FUNCTION(fq_default_get_set_fmpz_mod_poly),
     TEST_FUNCTION(fq_default_get_set_fmpz_poly),
     TEST_FUNCTION(fq_default_init),
-    TEST_FUNCTION(fq_default_inlines)
+    TEST_FUNCTION(fq_default_inlines),
+    TEST_FUNCTION(fq_default_multiplicative_order)
 };
 
 /* main function *************************************************************/
