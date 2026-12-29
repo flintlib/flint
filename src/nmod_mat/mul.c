@@ -949,7 +949,7 @@ nmod_mat_mul(nmod_mat_t C, const nmod_mat_t A, const nmod_mat_t B)
         _nmod_mat_mul_cols_simd multiplies each row of A with all of them at
         once, as dot products sharing the loads of the row, on the transposed
         columns. This avoids calling the kernels which would pad them to
-        NR = 8-24 columns; this also avoids reading B column by column as in
+        NR = 4-16 columns; this also avoids reading B column by column as in
         the classical code.
     */
     if (n >= 2 && n <= NMOD_MAT_MUL_COLS_MAX && k >= 1
@@ -973,7 +973,7 @@ nmod_mat_mul(nmod_mat_t C, const nmod_mat_t A, const nmod_mat_t B)
         measured so far (Cascade/Ice/Meteor Lake, Zen 4, Apple M4) is:
 
         - Where nmod_mat_mul_blas needs several dgemm passes and a CRT
-          (k*(n/2)^2 >= 2^53, always the case from 25 bits on), the SIMD
+          (k*(n/2)^2 >= 2^53, the case from 25 bits on for k >= 128), the SIMD
           kernels are 2-5x faster than any other method from dimension 8.
         - Where one dgemm pass suffices (up to about 23 bits), u32 wins
           below a dimension of about 100-250 (mul_blas pays O(n^2)
@@ -985,11 +985,11 @@ nmod_mat_mul(nmod_mat_t C, const nmod_mat_t A, const nmod_mat_t B)
           with an external BLAS.
         - u52 removes the 31-32 bit cliff of u32 (whose in-kernel folds
           then come every 1-2 products) and extends the single pass to
-          52 bits, where the alternative is 4-5 dgemm passes. Its two-IFMA
+          52 bits, where the alternative is 4-6 dgemm passes. Its two-IFMA
           mode is slower than u32 between 27 and 30-31 bits (1.5-1.65x on
           Zen 4, up to 1.1x on Ice Lake), hence U52_MIN_BITS.
         - Thin shapes: what the kernels pay for is the padding of the
-          last tile of C, of MR rows (4-14) and NR columns (8-24), and
+          last tile of C, of MR rows (2-14) and NR columns (4-16), and
           the packing of A and B, whereas the inner dimension k has no
           such cost. So the kernels are used for any k >= 1 as soon as
           n >= SIMD_MIN_DIM, and m >= SIMD_MIN_DIM or m >= SIMD_MIN_DIM/2
@@ -1004,7 +1004,7 @@ nmod_mat_mul(nmod_mat_t C, const nmod_mat_t A, const nmod_mat_t B)
           bits) and fp50 (33-50 bits) are 1.15-2.3x faster on Ice Lake
           (1000 x k x 1000); u52 wins from k = 16 on. Hence the
           parameter FLINT_NMOD_MAT_MUL_U52_MIN_K of flint-mparam.h
-          TODO measured on one machine so far, could be useful to
+          TODO measured on two machines so far, could be useful to
           analyze it more thoroughly
         - Tiny inner dimension, moduli up to 2^32: fp50 is 1.1-2x faster
           than u32 at k = 1..3 on AVX2; with AVX-512 and on NEON the range
@@ -1093,7 +1093,7 @@ nmod_mat_mul(nmod_mat_t C, const nmod_mat_t A, const nmod_mat_t B)
         {
             /*
                 33 to 52 bits without IFMA, where the alternative is
-                4-5 dgemm passes and a CRT: the floating point kernel
+                4-6 dgemm passes and a CRT: the floating point kernel
                 where the parameters prefer it (it stops below 2^50),
                 the integer two-limb one otherwise. Past
                 K52_BLAS_CUTOFF the multimodular route wins after all

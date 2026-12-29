@@ -85,12 +85,14 @@ $$
 steps, after which it is folded again. This *cadence* is 256, so that
 no fold is needed inside a block, for $N$ up to about $2^{28.5}$; it is
 128 at 29 bits, 32 at 30 bits, 8 for $N = 2^{31} - 1$ and 2 for $N$ close
-to $2^{32}$. At the end of a block, $x$ is reduced exactly: the quotient
+to $2^{32}$ (but 1 for $N = 2^{32} - 2$). At the end of a block, $x$ is
+reduced exactly: the quotient
 $q = \operatorname{round}(x / N)$ is computed in double precision, and
-$x - qN$, which lies in $(-N, 2N)$, is corrected by one addition or
-subtraction of $N$. The kernel is correct for every $N < 2^{32}$ with no
-case analysis; it slows down only near $2^{32}$, where the folds become
-frequent.
+$x - qN$, which lies in $(-N, N)$, is corrected by one addition of $N$
+when it is negative (the portable C code truncates the quotient instead,
+and corrects up to twice on each side). The kernel is correct for
+every $N < 2^{32}$ with no case analysis; it slows down only near
+$2^{32}$, where the folds become frequent.
 
 The same kernel serves `_nmod_mat_mul_u32` on arrays of 32-bit entries,
 such as those of the `nmod32` contexts of `gr`.
@@ -113,7 +115,8 @@ tile. In this mode it is faster than `nmod_mat_mul_u32`, which needs a
 multiplication and an addition per product; in the two-accumulator mode
 it is slower than
 `nmod_mat_mul_u32` up to about 30 bits, which is why `nmod_mat_mul` uses
-it only from 31 bits on (`FLINT_NMOD_MAT_MUL_U52_MIN_BITS`).
+it only from 31 or 32 bits on, depending on the processor
+(`FLINT_NMOD_MAT_MUL_U52_MIN_BITS`).
 
 At the end of a block, the two sums $L, H < 2^{61}$ represent
 $2^{52} H + L$, which is reduced as follows, with $c = 2^{52} \bmod N$:
@@ -294,32 +297,33 @@ three digits the multiples of $2^{32}$.
 
 ## Thin matrices {#thin}
 
-The kernels pad the last tile of $C$ to $m_r$ rows (4 to 14) and $n_r$
-columns (8 to 24), which wastes most of the work when $A$ has very few
+The kernels pad the last tile of $C$ to $m_r$ rows (2 to 14) and $n_r$
+columns (4 to 16), which wastes most of the work when $A$ has very few
 rows or $B$ very few columns. `nmod_mat_mul` therefore uses two other
 methods for such shapes when a vector code path exists for $N$ and the
 [register tiles](#tiles) are not faster.
 
-- *Few rows* (at most 4, or 8 with IFMA): the product is computed as a
-  sum of the rows of $B$ multiplied by the entries of $A$, reading each
-  row of $B$ once for all rows of $A$. The accumulators stay in vector
-  registers (or, for very wide $B$, in the level 1 cache). With IFMA,
-  low and high 52-bit halves are accumulated and reduced every 511 rows;
-  with AVX2 or AVX-512 and $N \le 2^{32}$, products are split at bit 56
-  as in [](algorithms/linear-algebra/dot-products#split) and folded every
-  255 rows; otherwise, for $N < 2^{50}$, the floating-point modular
+- *Few rows* (at most 8 on x86-64 with AVX2 or AVX-512, 4 otherwise): the
+  product is computed as a sum of the rows of $B$ multiplied by the
+  entries of $A$, reading each row of $B$ once for all rows of $A$. The
+  accumulators stay in vector registers (or, for very wide $B$, in the
+  level 1 cache). With IFMA, low and high 52-bit halves are accumulated
+  and reduced every 511 rows; with AVX2 or AVX-512 and $N \le 2^{32}$,
+  products are split at bit 56 as in
+  [](algorithms/linear-algebra/dot-products#split) and folded every 255
+  rows; otherwise, for $N < 2^{50}$, the floating-point modular
   multiplication is used with a fold every four rows. For the larger
   moduli (with AVX2 or AVX-512; above $2^{52}$ with IFMA) the entries are
   split into two limbs of at most 32 bits whose products are accumulated
   in three to six vector lanes per entry of $C$, as in
   [](algorithms/linear-algebra/dot-products#split-limbs), carried into
-  each other every few rows (for $N \le 2^{61}$, every $2^{63-b}$ rows
-  or so, $b$ the bit length of $N - 1$) or never (32-bit limbs, larger
-  $N$), and each entry is reduced once from up to three words at the end;
-  when $B$ takes more than 512 KB (half of a level 2 cache of 1 MB, a
+  each other every few rows (for $N \le 2^{61}$, every $2^{63-b}$ rows or
+  so, $b$ the bit length of $N - 1$) or never (32-bit limbs, larger $N$),
+  and each entry is reduced once from up to three words at the end; when
+  $B$ takes more than 512 KB (half of a level 2 cache of 1 MB, a
   compile-time parameter), the rows go 16 at a time and the accumulators
-  are kept in the level 2 cache in between. `nmod_mat_mul` uses it when $B$
-  has at least 6 columns. This is also the algorithm of
+  are kept in the level 2 cache in between. `nmod_mat_mul` uses it when
+  $B$ has at least 6 columns. This is also the algorithm of
   `nmod_mat_nmod_vec_mul` (for $B$ wide enough).
 - *Few columns* (2 to 4, or 2 to 8 with IFMA): the columns of $B$ are
   transposed once, and each row of $A$ is multiplied with all of them as

@@ -22,18 +22,19 @@
     product h, one for the quotient, its rounding, and two fused
     multiply-adds for h - q*n and h - a*b whose difference is the result,
     plus the accumulation, see mul_fp_vec.h); the mulmod result lies in
-    (-9/8 n, 9/8 n), see fft_small/mulmod_satisfies_bounds.c. Up to 2^53/n
-    such terms can then be summed exactly, so the accumulators are folded
-    back to (-0.51 n, 0.51 n) every "cadence" steps with a reduce_pm1n
-    (three operations), which for n near 2^50 is every 6 steps and below
-    2^45 never inside a block. This is the arithmetic of fft_small applied to
-    a matrix product: it covers moduli up to 50 bits in one pass, where
-    nmod_mat_mul_blas needs several dgemm passes and a CRT, on any machine
-    with a vector FMA. Its cost is 6-7 floating point operations per
-    product against 1 for a dgemm, 2 for nmod_mat_mul_u32 and 3 for the
-    integer two-limb kernel of mul_k52.c. The latter is the alternative on the
-    same machines and how they compare depends on the architecture;
-    use the profile p-mul_tune.c to compare them on complete multiplications.
+    (-9/8 n, 9/8 n), see fft_small/mulmod_satisfies_bounds.c. About
+    8/9 (2^53/n - 1) such terms can then be summed exactly, so the
+    accumulators are folded back to (-0.51 n, 0.51 n) every "cadence" steps
+    with a reduce_pm1n (three operations), which for n near 2^50 is every 6
+    steps and for n <= 2^53/289 (about 2^44.8) never inside a block. This is
+    the arithmetic of fft_small applied to a matrix product: it covers moduli
+    up to 50 bits in one pass, where nmod_mat_mul_blas needs several dgemm
+    passes and a CRT, on any machine with a vector FMA. Its cost is 6-7
+    floating point operations per product against 1 for a dgemm, 2 for
+    nmod_mat_mul_u32 and 3 for the integer two-limb kernel of mul_k52.c. The
+    latter is the alternative on the same machines and how they compare
+    depends on the architecture; use the profile p-mul_tune.c to compare them
+    on complete multiplications.
 
     The packing, the register-tile microkernel, the blocked core and the
     thread split are those of mul_blocked_templ.h; the vector primitives
@@ -118,7 +119,7 @@ fp50_ctx_struct;
 static void
 fp50_ctx_init(fp50_ctx_struct * ctx, ulong n)
 {
-    double cad;
+    ulong cad;
 
     FLINT_ASSERT(n >= 1 && n < (UWORD(1) << 50));
 
@@ -129,13 +130,12 @@ fp50_ctx_init(fp50_ctx_struct * ctx, ulong n)
     /*
         The accumulator starts from a canonical entry of C or from a fold,
         so |acc| <= n, and each step adds less than 9/8 n in absolute value:
-        n + cadence * 9/8 n < 2^53 keeps every partial sum exact.
+        n + cadence * 9/8 n <= 2^53 keeps every partial sum exact. This
+        gives 6 for n near 2^50.
     */
-    cad = (0x1.0p53 / (double) n - 1.0) * (8.0 / 9.0);
-    if (cad >= (double) FP50_KC)
-        ctx->cadence = FP50_KC;
-    else
-        ctx->cadence = FLINT_MAX((slong) cad, 1);
+    cad = (8 * ((UWORD(1) << 53) - n)) / (9 * n);
+    ctx->cadence = (slong) FLINT_MIN(cad, (ulong) FP50_KC);
+    FLINT_ASSERT(ctx->cadence >= 1);
 }
 
 /* symmetric lift of a canonical residue: a - n if a > n/2, as a double */
