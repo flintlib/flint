@@ -17,9 +17,8 @@
 int TEMPLATE(T, is_square)(const TEMPLATE(T, t) op,
                                       const TEMPLATE(T, ctx_t) ctx)
 {
-    fmpz_t ord;
-    TEMPLATE(T, t) pow;
-    int is_square = 0;
+    fmpz_t norm;
+    int is_square;
 
 #if defined(FQ_NMOD_H) || defined(FQ_ZECH_H)
     if (TEMPLATE(T, is_zero)(op, ctx) || TEMPLATE(T, is_one)(op, ctx) ||
@@ -32,19 +31,18 @@ int TEMPLATE(T, is_square)(const TEMPLATE(T, t) op,
         return 1;
     }
 
-    fmpz_init(ord);
-    TEMPLATE(T, init)(pow, ctx);
+    /* a^((q-1)/2) = N(a)^((p-1)/2) */
+    fmpz_init(norm);
 
-    TEMPLATE(T, ctx_order)(ord, ctx);
-    fmpz_sub_ui(ord, ord, 1);
-    fmpz_tdiv_q_2exp(ord, ord, 1);
+    TEMPLATE(T, norm)(norm, op, ctx);
+#if defined(FQ_NMOD_H) || defined(FQ_ZECH_H)
+    is_square = n_jacobi_unsigned(fmpz_get_ui(norm),
+                                      TEMPLATE(T, ctx_prime)(ctx)) == 1;
+#else
+    is_square = fmpz_jacobi(norm, TEMPLATE(T, ctx_prime)(ctx)) == 1;
+#endif
 
-    TEMPLATE(T, pow)(pow, op, ord, ctx);
-
-    is_square = TEMPLATE(T, is_one)(pow, ctx);
-
-    fmpz_clear(ord);
-    TEMPLATE(T, clear)(pow, ctx);
+    fmpz_clear(norm);
 
     return is_square;
 }

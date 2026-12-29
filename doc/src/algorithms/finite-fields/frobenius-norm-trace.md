@@ -1,6 +1,6 @@
 ---
 title: Frobenius map, norm, trace and roots
-summary: How FLINT applies the Frobenius automorphism $a \mapsto a^{p^e}$, computes the trace from power sums given by Newton's identities and the norm as a resultant, and computes $p$-th roots, square roots (Tonelli–Shanks) and multiplicative orders in $\mathbb{F}_{p^d}$.
+summary: How FLINT applies the Frobenius automorphism $a \mapsto a^{p^e}$, computes the trace from power sums given by Newton's identities and the norm as a resultant, and computes $p$-th roots, square roots (Tonelli–Shanks, or the norm in degree 2) and multiplicative orders in $\mathbb{F}_{p^d}$.
 complexity: Frobenius $\sigma^e$: $O(e \log p)$ multiplications in $\mathbb{F}_q$; trace: $O(dt)$ operations in $\mathbb{F}_p$ once per element ($t$ terms in $f$); norm: one resultant of degree-$d$ polynomials; square root: $O(\log q + s^2)$ multiplications with $2^s \parallel q - 1$.
 order: 30
 ---
@@ -103,7 +103,10 @@ $c^m$ when $f$ is not monic. For $a \in \mathbb{F}_p$ it returns $a^d$.
 
 The group $\mathbb{F}_q^\times$ is cyclic of order $q - 1$, so for odd
 $p$ exactly half of its elements are squares, and $a \ne 0$ is a square
-if and only if $a^{(q-1)/2} = 1$ (Euler's criterion; `fq_is_square`).
+if and only if $a^{(q-1)/2} = 1$ (Euler's criterion). Since
+$(q - 1)/2 = (1 + p + \cdots + p^{d-1}) (p - 1)/2$, this power is
+$N(a)^{(p-1)/2}$, so $a$ is a square if and only if its norm is a square
+in $\mathbb{F}_p$; `fq_is_square` computes the Jacobi symbol of the norm.
 In characteristic 2 every element is a square, with the unique square
 root $\sigma^{-1}(a)$.
 
@@ -132,6 +135,31 @@ and $O(s^2)$ for the loop. `fq_poly_sqrt` computes square roots of
 polynomials with a power series square root and `fq_sqrt` for the
 lowest nonzero coefficient.
 
+For $d = 2$ no arithmetic in $\mathbb{F}_q$ is needed.
+
+::: algorithm Square root in a quadratic extension {#alg-sqrt-quadratic}
+**Input:** $a \in \mathbb{F}_{p^2} \setminus \mathbb{F}_p$, $p$ odd.
+
+**Output:** $b$ with $b^2 = a$, or that $a$ is not a square.
+
+1. Compute $s \in \mathbb{F}_p$ with $s^2 = N(a)$; if there is none, $a$
+   is not a square.
+2. If $\operatorname{Tr}(a) + 2s$ is not a square in $\mathbb{F}_p$,
+   replace $s$ by $-s$.
+3. Compute $u \in \mathbb{F}_p$ with $u^2 = \operatorname{Tr}(a) + 2s$ and
+   return $b = (a + s) / u$.
+:::
+
+Indeed, a root $b$ satisfies $b^2 - \operatorname{Tr}(b) b + N(b) = 0$,
+$N(b)^2 = N(a)$ and $\operatorname{Tr}(b)^2 = \operatorname{Tr}(a) + 2 N(b)$.
+Exactly one sign of $s$ works, because the product
+$(\operatorname{Tr}(a) + 2s)(\operatorname{Tr}(a) - 2s) =
+\operatorname{Tr}(a)^2 - 4 N(a)$ is the discriminant of the minimal
+polynomial of $a$, which is not a square in $\mathbb{F}_p$. For
+$a \in \mathbb{F}_p$ either $a$ has a root in $\mathbb{F}_p$, or $a D$ has
+one, where $D = c_1^2 - 4 c_0 = (c_1 + 2x)^2$ is the discriminant of the
+defining polynomial $x^2 + c_1 x + c_0$, and $\sqrt{a} = \sqrt{aD} (c_1 + 2x) / D$.
+
 ## Multiplicative order {#order}
 
 The order of $a \ne 0$ divides $q - 1$. `fq_multiplicative_order`
@@ -153,6 +181,6 @@ if its root `fq_gen` is.
 - `fq_norm`, `fq_nmod_norm` ([](#prop-norm)); `fq_zech_norm` (a power of
   the norm of the generator).
 - `fq_pth_root`, `fq_nmod_pth_root`, `fq_sqrt`, `fq_nmod_sqrt`
-  ([](#alg-ts)), `fq_is_square`, `fq_multiplicative_order` and the
+  ([](#alg-ts), [](#alg-sqrt-quadratic)), `fq_is_square`, `fq_multiplicative_order` and the
   corresponding `fq_nmod` and `fq_default` functions; `fq_zech` computes
   square roots and $p$-th roots on logarithms.
