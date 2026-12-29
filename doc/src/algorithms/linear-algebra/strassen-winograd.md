@@ -168,8 +168,12 @@ off when a product of dimension $d/2$ costs more than about 15 additions
 of that size. With the classical algorithm, which forms one dot product
 per entry, this happens around dimension 200 to 400 in FLINT. With the
 SIMD kernels, which run at a much higher rate, the crossover
-`FLINT_NMOD_MAT_MUL_SIMD_STRASSEN_CUTOFF` is between 256 and 800,
-depending on the processor. The byte kernels of `nmod_mat_mul_u8` recurse
+`FLINT_NMOD_MAT_MUL_SIMD_STRASSEN_CUTOFF` is between 256 and 768,
+depending on the processor. With the
+[register tiles](algorithms/linear-algebra/modular-matrix-kernels#tiles),
+which are already fast on small blocks, and for moduli above $2^{32}$, whose
+products cost more, it is lower: `FLINT_NMOD_MAT_MUL_TILES_STRASSEN_CUTOFF`,
+between 128 and 280. The byte kernels of `nmod_mat_mul_u8` recurse
 from dimension 256 ($N \le 16$) or 2048 ($17 \le N \le 255$), and the
 bit-packed kernels for $N = 2$ and $N = 3$ from 8192 and 16384, since
 their leaves are much cheaper relative to an addition.

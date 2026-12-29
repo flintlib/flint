@@ -169,6 +169,9 @@
     COLS3_MIN_K            with AVX512-IFMA, inner dimension from which the
                            few-columns path is taken for 3 columns and 2 to
                            8 rows, 2^26 < n <= 2^52 (0: never)
+    TILES_STRASSEN_CUTOFF  single-threaded, Strassen is put on top of the
+                           tiles from this dimension on, for n >= 2^32
+                           except from 2^50 to 2^52 without IFMA (0: never)
     TILES_U32_MAX_BITS     with AVX512-IFMA, most bits of n for which the
                            tiles accumulate the products in one word, from
                            k = 5 on (0: never)
@@ -178,6 +181,7 @@
                            threads are used (an eighth of it above 2^52)
 */
 #define FLINT_NMOD_MAT_MUL_COLS3_MIN_K 0
+#define FLINT_NMOD_MAT_MUL_TILES_STRASSEN_CUTOFF 280
 #define FLINT_NMOD_MAT_MUL_TILES_U32_MAX_BITS 0
 #define FLINT_NMOD_MAT_MUL_TILES_COPY_MIN_ENTRIES 65536
 #define FLINT_NMOD_MAT_MUL_THREADS_MIN_PRODUCTS 1048576

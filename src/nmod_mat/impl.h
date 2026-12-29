@@ -331,6 +331,7 @@
     || !defined(FLINT_NMOD_MAT_MUL_FP50_U32_MIN_K) \
     || !defined(FLINT_NMOD_MAT_MUL_FP50_U32_MAX_K) \
     || !defined(FLINT_NMOD_MAT_MUL_COLS3_MIN_K) \
+    || !defined(FLINT_NMOD_MAT_MUL_TILES_STRASSEN_CUTOFF) \
     || !defined(FLINT_NMOD_MAT_MUL_TILES_U32_MAX_BITS) \
     || !defined(FLINT_NMOD_MAT_MUL_TILES_COPY_MIN_ENTRIES) \
     || !defined(FLINT_NMOD_MAT_MUL_THREADS_MIN_PRODUCTS)
@@ -558,12 +559,6 @@ slong _nmod_mat_ple_wrap(slong * P, slong * pivots_nonpivots, nmod_mat_t A,
     (0: never).
 */
 
-/*
-    Least dimension from which nmod_mat_mul uses Strassen on top of the
-    tiles: usually 0.8 to 0.95 of the time of the tiles alone from there.
-*/
-#define NMOD_MAT_MUL_TILES_STRASSEN_CUTOFF 512
-
 #define NMOD_MAT_TILES_U32 1
 #define NMOD_MAT_TILES_LO26 2
 #define NMOD_MAT_TILES_U52 3
@@ -581,6 +576,49 @@ int _nmod_mat_mul_tiles(ulong * D, slong dstride, const ulong * C,
    a matrix if acc is nonzero, should use the tiles: 0 no, 1 with B in place,
    2 with copies */
 int _nmod_mat_mul_tiles_route(slong m, slong k, slong n, ulong modn, int acc);
+
+/*
+    Whether nmod_mat_mul, with one thread, uses Strassen for the product of an
+    m x k by a k x n matrix modulo modn > 255, on top of the products that it
+    would use otherwise. This compares min_dim = min(m, k, n) with a parameter
+    of flint-mparam.h (0 to 4: never, since nmod_mat_mul_strassen sends
+    dimensions up to 4 back to nmod_mat_mul):
+
+    - FLINT_NMOD_MAT_MUL_SIMD_STRASSEN_CUTOFF up to 2^32, and from 2^50 to
+      2^52 without IFMA, where large products use the packed kernels;
+    - FLINT_NMOD_MAT_MUL_TILES_STRASSEN_CUTOFF for the other moduli, where
+      they use the tiles. The tiles have no packing and are fast on small
+      blocks, and a product costs more than for small moduli, whereas an
+      addition does not: this cutoff is the smaller one.
+
+    Returns 0 for the moduli above 2^32 without tiles: nmod_mat_mul then has
+    its own limits.
+
+    Fitted on timings with 0 to 4 levels of Strassen, for 19 square shapes of
+    dimension 128 to 3000 and 39 rectangular ones with a least dimension of
+    150 to 900, at 14 to 64 bits, on Zen 4 and Ice Lake SP (IFMA and AVX2
+    code), Meteor Lake, Cascade Lake and Apple M4. The least dimension is
+    enough for the rule: the number of levels it gives takes on average 1.00
+    to 1.05 of the time of the best one, for each processor and size of
+    modulus. Below 128, one level never gained more than 5%.
+*/
+static inline int
+_nmod_mat_mul_want_strassen(slong min_dim, slong k, ulong modn)
+{
+#if FLINT_BITS == 64
+    const int packed = modn < (UWORD(1) << 32)
+        || (NMOD_MAT_HAVE_TILES && !NMOD_MAT_HAVE_MUL_U52
+            && modn >= (UWORD(1) << 50) && modn <= (UWORD(1) << 52));
+    const slong cutoff = packed ? FLINT_NMOD_MAT_MUL_SIMD_STRASSEN_CUTOFF
+                                : FLINT_NMOD_MAT_MUL_TILES_STRASSEN_CUTOFF;
+
+    return cutoff > 4 && min_dim >= cutoff
+        && (packed || _nmod_mat_mul_tiles_kind(k, modn) != 0);
+#else
+    (void) min_dim; (void) k; (void) modn;
+    return 0;
+#endif
+}
 
 /*
     The number of threads for the choice of a route for the product of an
@@ -634,13 +672,19 @@ _nmod_mat_mul_num_threads(slong m, slong k, slong n, ulong modn)
     matrix and the extra pass cost as much as they save. Above 2^52 on x86,
     this concerns what is left by the tiles, which add C themselves: with
     AVX2 code, nmod_mat_mul loses for k < 32, and for 9 columns above 2^61
-    (1.15 to 1.23 times as long on Ice Lake SP and Meteor Lake).
+    (1.15 to 1.23 times as long on Ice Lake SP and Meteor Lake). Also when
+    nmod_mat_mul uses Strassen: the crossover is the same as without the
+    sum, even against the tiles, which add C with no temporary matrix.
 */
 static inline int
 _nmod_mat_addmul_want_mul(slong m, slong k, slong n, nmod_t mod)
 {
     if (n < 4 || m * k * FLINT_MIN(n, 128) < 128)
         return 0;
+
+    if (mod.n > 255
+            && _nmod_mat_mul_want_strassen(FLINT_MIN(FLINT_MIN(m, k), n), k, mod.n))
+        return 1;
 
     /* nmod_mat_mul_u8, which does not pay for its conversions below
        dimension 16 */
@@ -695,9 +739,9 @@ _nmod_mat_addmul_outer(nmod_mat_t D, const nmod_mat_t C, const nmod_mat_t A,
 
 /*
     D = C + A B (add = 1) or C - A B (add = 0) by tiles, with no temporary
-    matrix, for the shapes where nmod_mat_mul uses them. Returns 0, with
-    nothing done, for the other ones, where several threads are used, or if D
-    is A or B.
+    matrix, for the shapes where nmod_mat_mul uses them without Strassen.
+    Returns 0, with nothing done, for the other ones, where several threads
+    are used, or if D is A or B.
 */
 static inline int
 _nmod_mat_addmul_tiles(nmod_mat_t D, const nmod_mat_t C, const nmod_mat_t A,
@@ -709,7 +753,8 @@ _nmod_mat_addmul_tiles(nmod_mat_t D, const nmod_mat_t C, const nmod_mat_t A,
     /* up to 255: nmod_mat_mul_u8 */
     if (C->mod.n <= 255 || D == A || D == B
             || _nmod_mat_mul_num_threads(m, k, n, C->mod.n) != 1
-            || FLINT_MIN(FLINT_MIN(m, k), n) >= NMOD_MAT_MUL_TILES_STRASSEN_CUTOFF)
+            || _nmod_mat_mul_want_strassen(FLINT_MIN(FLINT_MIN(m, k), n), k,
+                                           C->mod.n))
         return 0;
 
     route = _nmod_mat_mul_tiles_route(m, k, n, C->mod.n, 1);

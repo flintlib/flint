@@ -577,13 +577,16 @@ _nmod_mat_mul_outer_fp50(slong m, slong n, ulong modn)
 }
 
 /*
-    With an external BLAS, the dimensions from which nmod_mat_mul_blas is
-    preferred to the vector code of FLINT with one thread: when one dgemm
-    pass suffices, with several passes and a CRT without IFMA (33 to 52
-    bits), and above 2^52 (as at the end of nmod_mat_mul).
+    Whether nmod_mat_mul_blas is preferred to the vector code of FLINT, and to
+    Strassen on top of it, with one thread:
+
+    - when one dgemm pass suffices (_blas_1pass_wanted), except that FLINT's
+      own gemm was never measured faster than the IFMA code;
+    - with an external BLAS, with several passes and a CRT without IFMA (33
+      to 52 bits), and above 2^52 (as at the end of nmod_mat_mul).
 */
 static int
-_nmod_mat_mul_prefers_blas(slong k, slong min_dim, ulong modn)
+_nmod_mat_mul_prefers_gemm(slong k, slong min_dim, ulong modn)
 {
 #if FLINT_BITS == 64 && FLINT_USES_BLAS
     if (modn < (UWORD(1) << 32))
@@ -593,6 +596,9 @@ _nmod_mat_mul_prefers_blas(slong k, slong min_dim, ulong modn)
             && FLINT_NMOD_MAT_MUL_K52_BLAS_CUTOFF > 0
             && min_dim >= FLINT_NMOD_MAT_MUL_K52_BLAS_CUTOFF;
     return min_dim > 450;
+#elif FLINT_BITS == 64
+    return !NMOD_MAT_HAVE_MUL_U52 && modn < (UWORD(1) << 32)
+        && _blas_1pass_wanted(k, min_dim, modn, 1);
 #else
     (void) k; (void) min_dim; (void) modn;
     return 0;
@@ -607,6 +613,7 @@ nmod_mat_mul(nmod_mat_t C, const nmod_mat_t A, const nmod_mat_t B)
     slong n = B->c;
     slong min_dim = FLINT_MIN(FLINT_MIN(m, k), n);
     slong cutoff, flint_num_threads;
+    int prefers_gemm;
 
     FLINT_ASSERT(C->r == A->r);
     FLINT_ASSERT(C->c == B->c);
@@ -737,24 +744,41 @@ nmod_mat_mul(nmod_mat_t C, const nmod_mat_t A, const nmod_mat_t B)
         return;
     }
 
+    prefers_gemm = _nmod_mat_mul_prefers_gemm(k, min_dim, C->mod.n);
+
+    /*
+        Strassen, whose products come back here.
+        TODO with 4 threads it did not pay up to 4096 (which is not that
+        large) on several machines, so it is not used with several threads,
+        but of course one may handle multi-threading differently within
+        Strassen: this requires investigation.
+    */
+    if (flint_num_threads == 1 && !prefers_gemm
+            && _nmod_mat_mul_want_strassen(min_dim, k, C->mod.n))
+    {
+        if (C == A || C == B)
+        {
+            nmod_mat_t T;
+            nmod_mat_init(T, m, n, A->mod.n);
+            nmod_mat_mul_strassen(T, A, B);
+            nmod_mat_swap_entrywise(C, T);
+            nmod_mat_clear(T);
+        }
+        else
+            nmod_mat_mul_strassen(C, A, B);
+        return;
+    }
+
     /*
         Products by register tiles, which read B in place and reduce each
         entry once: small and medium shapes, for almost every modulus (see
-        mul_tiles.c). From dimension 512 on, Strassen on top, whose products
-        come back here.
+        mul_tiles.c).
         TODO handle multithreading
     */
-    if (flint_num_threads == 1 && C != A && C != B
-            && !_nmod_mat_mul_prefers_blas(k, min_dim, C->mod.n))
+    if (flint_num_threads == 1 && !prefers_gemm && C != A && C != B)
     {
         const int route = _nmod_mat_mul_tiles_route(m, k, n, C->mod.n, 0);
         const int kind = (route != 0) ? _nmod_mat_mul_tiles_kind(k, C->mod.n) : 0;
-
-        if (kind != 0 && min_dim >= NMOD_MAT_MUL_TILES_STRASSEN_CUTOFF)
-        {
-            nmod_mat_mul_strassen(C, A, B);
-            return;
-        }
 
         if (kind != 0
                 && _nmod_mat_mul_tiles(C->entries, C->stride, NULL, 0,
@@ -960,12 +984,6 @@ nmod_mat_mul(nmod_mat_t C, const nmod_mat_t A, const nmod_mat_t B)
           than u32 at k = 1..3 on AVX2; with AVX-512 and on NEON the range
           depends on the machine (FLINT_NMOD_MAT_MUL_FP50_U32_MIN_K / _MAX_K,
           see impl.h).
-        - Single-threaded, Strassen on top (its recursive calls come back
-          here) pays from SIMD_STRASSEN_CUTOFF on (e.g. 320-512 on Zen 4).
-          TODO with 4 threads it did not pay up to 4096 (which is not that
-          large) on several machine, so it is not used with several threads,
-          but of course one may handle multi-threading differently within
-          Strassen: this requires investigation.
         - Without IFMA, k52 and fp50 are the single-pass options from 33
           bits on, and which of the two wins is a property of the
           instruction set rather than of the modulus (FP50_MAX_BITS).
@@ -1061,30 +1079,8 @@ nmod_mat_mul(nmod_mat_t C, const nmod_mat_t A, const nmod_mat_t B)
                 simd_mul = nmod_mat_mul_k52;
         }
 
-        if (simd_mul != NULL)
-        {
-            /* the cutoff must exceed 4: _nmod_mat_mul_strassen_rec sends
-               dimensions <= 4 back to nmod_mat_mul (0: never) */
-            if (flint_num_threads == 1
-                    && FLINT_NMOD_MAT_MUL_SIMD_STRASSEN_CUTOFF > 4
-                    && min_dim >= FLINT_NMOD_MAT_MUL_SIMD_STRASSEN_CUTOFF)
-            {
-                if (C == A || C == B)
-                {
-                    nmod_mat_t T;
-                    nmod_mat_init(T, m, n, A->mod.n);
-                    nmod_mat_mul_strassen(T, A, B);
-                    nmod_mat_swap_entrywise(C, T);
-                    nmod_mat_clear(T);
-                }
-                else
-                    nmod_mat_mul_strassen(C, A, B);
-                return;
-            }
-
-            if (simd_mul(C, A, B))
-                return;
-        }
+        if (simd_mul != NULL && simd_mul(C, A, B))
+            return;
     }
 #endif
 

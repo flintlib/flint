@@ -158,27 +158,29 @@ parameters are listed in [](nmod_mat/mul#dispatch). In summary, on a
 - Small and medium shapes with one thread, for almost every $N$: register
   tiles that read $B$ in place
   ([](algorithms/linear-algebra/modular-matrix-kernels#tiles)). With
-  AVX512-IFMA they take most shapes, with Strassen–Winograd on top from
-  dimension 512; the next items are then for what remains, and for several
-  threads.
+  AVX512-IFMA they take most shapes, and above $2^{32}$ they are also used
+  for the blocks of Strassen–Winograd; the next items are then for what
+  remains, and for several threads.
 - $N < 2^{32}$: `nmod_mat_mul_u32`, possibly replaced by a single `dgemm`
   for large matrices when it is exact.
 - $2^{32} \le N \le 2^{52}$: `nmod_mat_mul_fp50` (x86-64, $N < 2^{50}$)
   or `nmod_mat_mul_k52` (AArch64, and for $2^{50} \le N \le 2^{52}$).
   On processors with AVX512-IFMA, `nmod_mat_mul_u52` replaces them, and
   also `nmod_mat_mul_u32` for $N \ge 2^{30}$.
-- $N > 2^{52}$: classical multiplication with two- or three-word dot
-  products, Strassen–Winograd from dimension 200, and `nmod_mat_mul_blas`
-  with several `dgemm` calls from dimension 450; on x86-64 with AVX2, when
-  $A$ has at most 4 rows (8 with IFMA), $k \ge 2$ and $B$ at least 6
-  columns (4 for $k \le 128$ and $N \le 2^{61}$), the few-rows code of the
-  next item.
+- $N > 2^{52}$ without tiles: classical multiplication with two- or
+  three-word dot products, Strassen–Winograd from dimension 200, and
+  `nmod_mat_mul_blas` with several `dgemm` calls from dimension 450; on
+  x86-64 with AVX2, when $A$ has at most 4 rows (8 with IFMA), $k \ge 2$
+  and $B$ at least 6 columns (4 for $k \le 128$ and $N \le 2^{61}$), the
+  few-rows code of the next item.
 - Matrices with very few rows or columns, for which the kernels would pad
   most of a register tile with zeros, go to code that streams the other
   operand once ([](algorithms/linear-algebra/modular-matrix-kernels#thin)).
-- With one thread and dimensions above
-  `FLINT_NMOD_MAT_MUL_SIMD_STRASSEN_CUTOFF`, Strassen–Winograd is applied
-  on top of the kernels.
+- With one thread and dimensions of at least
+  `FLINT_NMOD_MAT_MUL_SIMD_STRASSEN_CUTOFF` (mainly for $N < 2^{32}$) or
+  `FLINT_NMOD_MAT_MUL_TILES_STRASSEN_CUTOFF` (mainly above),
+  Strassen–Winograd is applied on top of the kernels and of the tiles; see
+  [](nmod_mat/mul#dispatch).
 
 With several threads, the kernels split $C$ into blocks of rows or
 columns, `nmod_mat_mul_blas` relies on a threaded `gemm`, and the

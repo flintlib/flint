@@ -47,14 +47,26 @@ where $d = \min(m, k, n)$.
 | $N \le 255$ and $d \ge 8$ | `nmod_mat_mul_u8`: bit-packed for $N = 2, 3$, byte table lookups for $N \le 16$, `flint_sgemm` above |
 | $n = 1$, $m \ge 8$, one thread | `nmod_mat_mul_nmod_vec` |
 | $k = 1$, $m, n \ge 2$, one thread | one `_nmod_vec_scalar_mul_nmod` per row of $A$ (`nmod_mat_mul_fp50`, or register tiles, for some narrow $B$ and $m \ge 32$) |
-| $k \ge 2$, one thread, $C$ not aliased, AVX2, AVX-512 or NEON: most small and medium shapes, see below | register tiles, which read $B$ in place, with Strassen–Winograd on top for $d \ge 512$ |
+| one thread, and $d$ at least a cutoff which depends on $N$, see below | `nmod_mat_mul_strassen`, whose products follow this table again |
+| $k \ge 2$, one thread, $C$ not aliased, AVX2, AVX-512 or NEON: most small and medium shapes, see below | register tiles, which read $B$ in place |
 | at most 4 rows in $A$ (8 with AVX512-IFMA), $k \ge 2$, a vector code path for $N$ (on x86-64 with AVX2 every $N$ has one), $C$ not aliased, and $B$ not too narrow for it (for instance, the path of $N \ge 2^{50}$, of $N > 2^{52}$ with IFMA, and of $2^{32} < N < 2^{50}$ without FMA, needs $n \ge 6$, or $n \ge 4$ and $k \le 128$ for $N \le 2^{61}$; the next case is preferred for 2 columns and $k \ge 128$) | the rows of $B$ are streamed once for all rows of $A$, as in `nmod_mat_nmod_vec_mul` |
 | 2 to 4 columns in $B$ (8 with AVX512-IFMA), one thread, a vector code path for $N$, $C$ not aliased | each row of $A$ is multiplied by all columns of $B$ at once |
-| $N \le 2^{52}$, $n \ge 8$ and $m \ge 8$ (or $m \ge 4$ and $n \ge 32$) | a SIMD kernel, see below, with Strassen–Winograd on top for $d \ge$ `FLINT_NMOD_MAT_MUL_SIMD_STRASSEN_CUTOFF` and one thread |
+| $N \le 2^{52}$, $n \ge 8$ and $m \ge 8$ (or $m \ge 4$ and $n \ge 32$) | a SIMD kernel, see below |
 | $d > 100$ and $d$ above a cutoff | `nmod_mat_mul_blas` |
 | several threads | `nmod_mat_mul_classical_threaded` |
 | $d < 400$ ($N < 2048$) or $d < 200$ | `nmod_mat_mul_classical` |
 | otherwise | `nmod_mat_mul_strassen` |
+
+The cutoff for Strassen–Winograd is
+`FLINT_NMOD_MAT_MUL_SIMD_STRASSEN_CUTOFF` (256 to 768 depending on the
+processor) for $N < 2^{32}$ and, without AVX512-IFMA, for
+$2^{50} \le N \le 2^{52}$, where the products below it use the SIMD kernels
+mainly. For the other $N$ they use the register tiles, and the cutoff is
+`FLINT_NMOD_MAT_MUL_TILES_STRASSEN_CUTOFF` (128 to 280): the tiles are
+faster than the kernels on small blocks, since they have no packing, and
+for a large $N$ a product costs more while an addition does not. This does
+not apply where `nmod_mat_mul_blas` is preferred, nor when neither the
+tiles nor the kernels exist for $N$.
 
 The [register tiles](algorithms/linear-algebra/modular-matrix-kernels#tiles)
 take the shapes where they were measured faster than the following cases,
@@ -120,12 +132,12 @@ Strassen–Winograd are available.
 ## Adding a product {#addmul}
 
 `nmod_mat_addmul` and `nmod_mat_submul` compute $D = C \pm AB$. With one
-thread, where `nmod_mat_mul` uses register tiles for the shape (and
-$N > 255$, $d < 512$), these add $C$ before the last reduction of each
-entry; for $k = 1$, each row is one `_nmod_vec_scalar_addmul_nmod`.
+thread, where `nmod_mat_mul` uses register tiles for the shape without
+Strassen–Winograd (and $N > 255$), these add $C$ before the last reduction of
+each entry; for $k = 1$, each row is one `_nmod_vec_scalar_addmul_nmod`.
 Otherwise they compute $AB$ with `nmod_mat_mul` into a temporary matrix
 and add it, except with one thread, a dimension below 400 ($N < 2048$) or 200, and a
-modulus for which `nmod_mat_mul` has no faster kernel than the classical
+product for which `nmod_mat_mul` has nothing faster than the classical
 algorithm. In that case they use the classical algorithm and add each dot
 product to the entry of $C$ before the final reduction.
 
