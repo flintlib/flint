@@ -753,8 +753,12 @@ $c$ are written. In the `_ptr` version, entry $i$ of $a$ and $c$ is
 version, which copies.
 
 ::: details
-The rows of $B$ are accumulated with delayed reductions where a vector
-code path exists: with AVX512-IFMA for $n \le 2^{52}$ (as in
+For $B$ wide enough (from 16 to 64 columns on with AVX512-IFMA for
+$n \ge 2^{26}$, from $kn \ge 120$ on for $n < 2^{31}$ without it, for
+instance), the product is computed by
+[register tiles](algorithms/linear-algebra/modular-matrix-kernels#tiles).
+Otherwise, the rows of $B$ are accumulated with delayed reductions where a
+vector code path exists: with AVX512-IFMA for $n \le 2^{52}$ (as in
 `nmod_mat_mul_u52`), with AVX2 or AVX-512 without IFMA for $n \le 2^{32}$
 (splitting each product at bit 56 as in
 [](algorithms/linear-algebra/dot-products#split); the next path is used

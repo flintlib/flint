@@ -27,7 +27,10 @@ these three functions.
   $D$ to be $C$, which is the usual way to update a matrix in place, but
   not $A$ or $B$.
 - With `flint_set_num_threads`, the large products and most kernels use
-  several threads.
+  several threads. Where vector code is available, a single one is used for
+  $mkn <$ `FLINT_NMOD_MAT_MUL_THREADS_MIN_PRODUCTS` ($2^{20}$ on most
+  processors, and an eighth of it for $N > 2^{52}$), and for $N > 2^{52}$
+  when a dimension is below 20.
 
 All methods compute the exact product modulo $N$, so the result never
 depends on the method chosen.
@@ -43,13 +46,48 @@ where $d = \min(m, k, n)$.
 | $m = k = 1$ | `_nmod_vec_scalar_mul_nmod` |
 | $N \le 255$ and $d \ge 8$ | `nmod_mat_mul_u8`: bit-packed for $N = 2, 3$, byte table lookups for $N \le 16$, `flint_sgemm` above |
 | $n = 1$, $m \ge 8$, one thread | `nmod_mat_mul_nmod_vec` |
+| $k = 1$, $m, n \ge 2$, one thread | one `_nmod_vec_scalar_mul_nmod` per row of $A$ (`nmod_mat_mul_fp50`, or register tiles, for some narrow $B$ and $m \ge 32$) |
+| one thread, and $d$ at least a cutoff which depends on $N$, see below | `nmod_mat_mul_strassen`, whose products follow this table again |
+| $k \ge 2$, one thread, $C$ not aliased, AVX2, AVX-512 or NEON: most small and medium shapes, see below | register tiles, which read $B$ in place |
 | at most 4 rows in $A$ (8 with AVX512-IFMA), $k \ge 2$, a vector code path for $N$ (on x86-64 with AVX2 every $N$ has one), $C$ not aliased, and $B$ not too narrow for it (for instance, the path of $N \ge 2^{50}$, of $N > 2^{52}$ with IFMA, and of $2^{32} < N < 2^{50}$ without FMA, needs $n \ge 6$, or $n \ge 4$ and $k \le 128$ for $N \le 2^{61}$; the next case is preferred for 2 columns and $k \ge 128$) | the rows of $B$ are streamed once for all rows of $A$, as in `nmod_mat_nmod_vec_mul` |
 | 2 to 4 columns in $B$ (8 with AVX512-IFMA), one thread, a vector code path for $N$, $C$ not aliased | each row of $A$ is multiplied by all columns of $B$ at once |
-| $N \le 2^{52}$, $n \ge 8$ and $m \ge 8$ (or $m \ge 4$ and $n \ge 32$) | a SIMD kernel, see below, with Strassen–Winograd on top for $d \ge$ `FLINT_NMOD_MAT_MUL_SIMD_STRASSEN_CUTOFF` and one thread |
+| $N \le 2^{52}$, $n \ge 8$ and $m \ge 8$ (or $m \ge 4$ and $n \ge 32$) | a SIMD kernel, see below |
 | $d > 100$ and $d$ above a cutoff | `nmod_mat_mul_blas` |
 | several threads | `nmod_mat_mul_classical_threaded` |
 | $d < 400$ ($N < 2048$) or $d < 200$ | `nmod_mat_mul_classical` |
 | otherwise | `nmod_mat_mul_strassen` |
+
+The cutoff for Strassen–Winograd is
+`FLINT_NMOD_MAT_MUL_SIMD_STRASSEN_CUTOFF` (256 to 768 depending on the
+processor) for $N < 2^{32}$ and, without AVX512-IFMA, for
+$2^{50} \le N \le 2^{52}$, where the products below it use the SIMD kernels
+mainly. For the other $N$ they use the register tiles, and the cutoff is
+`FLINT_NMOD_MAT_MUL_TILES_STRASSEN_CUTOFF` (128 to 280): the tiles are
+faster than the kernels on small blocks, since they have no packing, and
+for a large $N$ a product costs more while an addition does not. This does
+not apply where `nmod_mat_mul_blas` is preferred, nor when neither the
+tiles nor the kernels exist for $N$.
+
+The [register tiles](algorithms/linear-algebra/modular-matrix-kernels#tiles)
+take the shapes where they were measured faster than the following cases,
+with bounds on $m$, $k$, $n$ that depend on the size of $N$ and on the
+instruction set. They leave to these cases mainly the tiniest shapes, the
+narrow $B$ with $k > 8n$ (for $n < 8$, and for some sizes of $N$ up to
+$n = 23$), very large $B$ with few rows ($m \le 8$ for
+$N < 2^{31}$ and, with AVX512-IFMA, for $N < 2^{52}$; otherwise
+$m \le 4$, or $m \le 3$ for $N > 2^{61}$ without AVX512-IFMA), and, except
+with AVX512-IFMA, the products with $m \ge 12$ where $mk$ is
+large (more than 512 to 8192 according to $N$; for $N < 2^{31}$ and a very
+large $B$, only from $m = 24$ or $m = 64$; on x86-64, no bound for
+$2^{32} < N < 2^{50}$ nor for $N > 2^{52}$; on AArch64, for
+$2^{52} < N < 2^{62}$, the bound is $k \le 200$). `nmod_mat_addmul` and
+`nmod_mat_submul` use them
+for smaller shapes too, since the other methods need a temporary
+matrix. There are no tiles for some even $N$ (with AVX512-IFMA, the
+multiples of $2^{52}$ above $2^{52}$; otherwise, the multiples of $2^{32}$
+above $2^{50}$).
+With an external BLAS, they are not used from the dimensions where
+`nmod_mat_mul_blas` is preferred.
 
 The SIMD kernel depends on the bit size $b$ of $N$:
 
@@ -57,17 +95,20 @@ The SIMD kernel depends on the bit size $b$ of $N$:
   dimension (by default $k \le 3$ with AVX2 and $k = 1$ otherwise), or
   `nmod_mat_mul_blas` when a single floating-point product is exact
   ($k \lfloor N/2 \rfloor^2 < 2^{53}$) and $d$ is at least
-  `FLINT_NMOD_MAT_MUL_BLAS_1PASS_CUTOFF` (256 by default on x86-64,
-  between 128 and 800 on the tuned x86-64 targets, and 0, meaning never,
-  on Zen 4, Tiger Lake, Sapphire Rapids and AArch64).
+  `FLINT_NMOD_MAT_MUL_BLAS_1PASS_CUTOFF` (104 or 128 on most processors
+  without AVX512-IFMA; with it, only an external BLAS is considered, from 800
+  on Ice Lake and never on the others). With one thread and FLINT's own
+  `gemm`, this is limited to $mk + kn + mn \le 2^{22}$ (32 MB of temporary
+  memory); above, Strassen–Winograd comes first, on top of it.
 - $33 \le b \le 50$: `nmod_mat_mul_fp50` on x86-64,
   `nmod_mat_mul_k52` on AArch64.
 - $51 \le b \le 52$: `nmod_mat_mul_k52`.
 - With AVX512-IFMA, `nmod_mat_mul_u52` replaces these for $b \ge 31$ (and
   on some processors for $b \le 26$) when $k \ge 12$, and for $b \ge 51$
   whatever $k$.
-- With an external BLAS, `nmod_mat_mul_blas` replaces `nmod_mat_mul_k52`
-  and `nmod_mat_mul_fp50` from dimension
+- With an external BLAS and without AVX512-IFMA, `nmod_mat_mul_blas`
+  replaces `nmod_mat_mul_k52` and `nmod_mat_mul_fp50`, and the register
+  tiles for $N > 2^{52}$, from dimension
   `FLINT_NMOD_MAT_MUL_K52_BLAS_CUTOFF` on, where this parameter is nonzero
   (384 on Apple M processors, 512 on Broadwell, 3000 on Skylake).
 
@@ -79,8 +120,9 @@ serial for so few rows).
 
 For $N > 2^{52}$ and large matrices, `nmod_mat_mul_blas` reduces the
 product to several floating-point products and a Chinese remainder
-reconstruction. It is used from $d > 450$ with one thread, where it
-competes with Strassen–Winograd, and from
+reconstruction. With one thread and no register tiles for $N$, it is used
+from $d > 450$, where it competes with Strassen–Winograd; with several
+threads, from
 $d > 100 + 5 T \max(b, 32)/2$ with $T$ threads. Below, the classical
 algorithm forms each entry as a dot product with a single reduction
 ([](algorithms/linear-algebra/dot-products)), and Strassen–Winograd is
@@ -94,17 +136,21 @@ Strassen–Winograd are available.
 
 ## Adding a product {#addmul}
 
-`nmod_mat_addmul` and `nmod_mat_submul` compute $D = C \pm AB$. They
-compute $AB$ with `nmod_mat_mul` into a temporary matrix and add it,
-except with one thread, a dimension below 400 ($N < 2048$) or 200, and a
-modulus for which `nmod_mat_mul` has no faster kernel than the classical
+`nmod_mat_addmul` and `nmod_mat_submul` compute $D = C \pm AB$. With one
+thread, where `nmod_mat_mul` uses register tiles for the shape without
+Strassen–Winograd (and $N > 255$), these add $C$ before the last reduction of
+each entry; for $k = 1$, each row is one `_nmod_vec_scalar_addmul_nmod`.
+Otherwise they compute $AB$ with `nmod_mat_mul` into a temporary matrix
+and add it, except with one thread, a dimension below 400 ($N < 2048$) or 200, and a
+product for which `nmod_mat_mul` has nothing faster than the classical
 algorithm. In that case they use the classical algorithm and add each dot
 product to the entry of $C$ before the final reduction.
 
 On 64-bit machines the kernels of `nmod_mat_mul` are preferred for
 $N \le 2^{32}$, and for $N \le 2^{52}$ when the AVX512-IFMA or the
 floating-point kernels are available (on 32-bit machines only for
-$N \le 255$). The fused classical branch is kept for small products
+$N \le 255$), and above on x86-64 with AVX2 for $n \ge 8$ (and
+$k \ge 32$ without AVX-512). The fused classical branch is kept for small products
 (fewer than 4 columns of $B$, or $mk \min(n, 128) < 128$), for which the
 temporary matrix and the extra pass cost as much as they save, and for
 $N \le 255$ when $\min(m, k)$ and $n$ are at least 8 but one of them is

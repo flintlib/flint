@@ -41,6 +41,40 @@ _blas_1pass_cutoff(slong num_threads)
     return (slong) n_sqrt((ulong) c1 * (ulong) c4);
 }
 
+/*
+    With one thread, FLINT's own gemm is only used when its three matrices
+    have at most this many entries, that is, 32 MB of doubles. Above, glibc's
+    malloc maps new pages at each call, and Strassen, whose products come back
+    to gemm once small enough, is faster: at 20 bits, for squares of dimension
+    1700 to 3000, one or two levels took 0.76 to 0.92 of the time of the best
+    of the kernels with Strassen, against 0.78 to 1.11 for gemm alone (Meteor
+    Lake, Cascade Lake, AVX2 code on Zen 4 and Ice Lake SP, Apple M4).
+*/
+#define NMOD_MAT_MUL_GEMM_MAX_WORDS (WORD(1) << 22)
+
+/*
+    Whether nmod_mat_mul_blas is preferred to the kernels for n < 2^32: from
+    BLAS_1PASS_CUTOFF(_MT) on (0: never) when it can do the product in one
+    dgemm pass, k*(n/2)^2 < 2^53. Here half < 2^31, so half^2 does not
+    overflow. min_dim > 100: the BLAS branch of nmod_mat_mul requires it, and
+    the kernels must not be skipped without BLAS taking over.
+*/
+static int
+_blas_1pass_wanted(slong m, slong k, slong n, ulong modn, slong num_threads)
+{
+    const slong min_dim = FLINT_MIN(FLINT_MIN(m, k), n);
+    const ulong half = modn / 2;
+    const slong cut = _blas_1pass_cutoff(num_threads);
+
+#if !FLINT_USES_BLAS
+    if (num_threads == 1 && m * k + k * n + m * n > NMOD_MAT_MUL_GEMM_MAX_WORDS)
+        return 0;
+#endif
+
+    return cut > 0 && min_dim >= cut && min_dim > 100
+        && (half == 0 || (ulong) k <= ((UWORD(1) << 53) - 1) / (half * half));
+}
+
 #endif
 
 /*
@@ -199,7 +233,10 @@ _nmod_mat_mul_tiny(nmod_mat_t C, const nmod_mat_t A, const nmod_mat_t B)
       than the fold tier, whose final reduction is scalar), the u32 kernel
       at small k with more columns (up to 2.5 times faster at 4 rows), the
       few-columns path at 2 and 3 columns (1.3-1.9 times faster from
-      k = 64); blocks of up to 4 rows won against the u32 kernel at 5 and 6
+      k = 64, and from k = 32 with 4 rows or more: 0.52-0.93 of the time
+      of the other routes) and at 4 columns with 5 to 8 rows from k = 16
+      (0.32-0.90; up to 1.27 times slower with 2 to 4 rows); blocks of up
+      to 4 rows won against the u32 kernel at 5 and 6
       rows (0.73-0.93 of its time on average from k, n = 64) but lost at 7
       and 8 (1.02-1.14 times), except for k >= 64 and n <= 32 (see
       _nmod_mat_mul_rows_band_max). Replay of the measurements: 1.00-1.01
@@ -221,7 +258,10 @@ _nmod_mat_mul_neon_route(slong m, slong k, slong n, ulong modn)
     if (NMOD_MAT_HAVE_VECMAT_NEON && modn <= (UWORD(1) << 31))
     {
         if (n <= 3)
-            return (k >= 64) ? NMOD_MAT_NEON_COLS : NMOD_MAT_NEON_CLASSICAL;
+            return (k >= (r == 4 ? 32 : 64)) ? NMOD_MAT_NEON_COLS
+                                              : NMOD_MAT_NEON_CLASSICAL;
+        if (n == 4 && m >= 5 && k >= 16)
+            return NMOD_MAT_NEON_COLS;
         if ((k <= 4 && (r == 2 || n <= (r == 3 ? 64 : 12)))
                 || (n <= 6 && k <= 8))
             return NMOD_MAT_NEON_CLASSICAL;
@@ -258,6 +298,35 @@ _nmod_mat_mul_neon_route(slong m, slong k, slong n, ulong modn)
 #endif
 
 /*
+    Few columns and a long k (8 to 23 columns, k > 8n) for which the rows path
+    is used with one thread for any number of rows of A, by blocks beyond
+    NMOD_MAT_MUL_ROWS_MAX, unless the tiles take the shape. There the kernels
+    pad B to a whole tile, and the few-columns path and the classical code
+    make one dot product per entry. Time over that of the routes used
+    before, on average for m = 2 to 256, k = 128 to 1024: with IFMA, 0.78 to
+    0.91 up to 2^52 (Zen 4, Ice Lake SP); on x86 without IFMA, 0.80 to 0.93
+    at 51-52 bits, and 0.73 to 0.80 up to 2^26, where the tiles take k <= 32n
+    and the partial vectors of columns (Meteor Lake, Cascade Lake, AVX2 code
+    on Zen 4 and Ice Lake SP). The rows path lost at 31 bits without IFMA,
+    and does not gain above 2^52.
+*/
+static int
+_nmod_mat_mul_rows_long(slong k, slong n, ulong modn)
+{
+#if FLINT_BITS == 64
+    if (n < 8 || n >= 24 || k <= 8 * n)
+        return 0;
+    if (NMOD_MAT_HAVE_MUL_U52)
+        return modn <= (UWORD(1) << 52);
+    if (NMOD_MAT_HAVE_VECMAT_U32)
+        return modn < (UWORD(1) << 26)
+            || (modn >= (UWORD(1) << 50) && modn <= (UWORD(1) << 52));
+#endif
+    (void) k; (void) n; (void) modn;
+    return 0;
+}
+
+/*
     Whether nmod_mat_mul tries the rows path for m = 2..NMOD_MAT_MUL_ROWS_MAX
     rows, k >= 2 and n columns, when the modulus modn has one (on top of the
     conditions in nmod_mat_mul). Measured on Zen 4 and Ice Lake SP
@@ -269,7 +338,15 @@ _nmod_mat_mul_neon_route(slong m, slong k, slong n, ulong modn)
     blocks won at 5 to 8 rows wherever it took a block of 4 (Cascade
     Lake, k, n = 64..2048).
 
-    TODO check with measurements on an AVX2 (non-AVX-512) machine
+    The few-columns path, for 2 to 8 rows, compared with the other routes:
+    - without IFMA, n > 2^32: faster for 2 and 3 columns from k = 16, and
+      for 4 columns from k = 64, usually by 5 to 20% and sometimes more;
+    - with IFMA, n > 2^26: faster for 2 columns from k = 16. For 3 columns
+      this depends on the processor (faster on Zen 4, slower on Ice Lake
+      SP), hence FLINT_NMOD_MAT_MUL_COLS3_MIN_K;
+    - with IFMA, n <= 2^26: slower, except for 2 columns from k = 128.
+    Measured for k = 16 to 512 on Zen 4, Ice Lake SP, Meteor Lake and
+    Cascade Lake.
 */
 static int
 _nmod_mat_mul_rows_wanted(slong m, slong k, slong n, ulong modn,
@@ -283,6 +360,9 @@ _nmod_mat_mul_rows_wanted(slong m, slong k, slong n, ulong modn,
 
     (void) kernel_shape;
 
+    if (num_threads == 1 && _nmod_mat_mul_rows_long(k, n, modn))
+        return 1;
+
 #if NMOD_MAT_MUL_NEON_SECTION
     /* NEON: the routes of _nmod_mat_mul_neon_route (the band asks for
        NMOD_MAT_MUL_ROWS_MAX rows) */
@@ -290,11 +370,28 @@ _nmod_mat_mul_rows_wanted(slong m, slong k, slong n, ulong modn,
         return _nmod_mat_mul_neon_route(m, k, n, modn) == NMOD_MAT_NEON_ROWS;
 #endif
 
+    /* the few-columns path for 2 to 4 columns from these inner dimensions
+       (see the comment above _nmod_mat_mul_rows_wanted) */
     if (n >= 2 && n <= NMOD_MAT_MUL_COLS_MAX && num_threads == 1
-            && NMOD_MAT_MUL_COLS_IS_SIMD(modn)
-            && ((n == 2 && k >= (x86_no_ifma ? 32 : 128))
-                || (x86_no_ifma && n <= 4 && k >= 128)))
-        return 0;
+            && NMOD_MAT_MUL_COLS_IS_SIMD(modn))
+    {
+        slong kmin;
+
+        /* without IFMA, 2 columns: the rows path below k = 8, the
+           classical code from 8 to 63 and the few-columns path from 64
+           (see _nmod_mat_mul_cols_wanted) */
+        if (x86_no_ifma)
+            kmin = (n == 2) ? 8 : (n == 3) ? 16 : (n == 4) ? 64 : WORD_MAX;
+        else if (modn <= (UWORD(1) << 26))
+            kmin = (n == 2) ? 128 : WORD_MAX;
+        else
+            kmin = (n == 2) ? 16
+                   : (n == 3 && FLINT_NMOD_MAT_MUL_COLS3_MIN_K > 0)
+                   ? FLINT_NMOD_MAT_MUL_COLS3_MIN_K : WORD_MAX;
+
+        if (k >= kmin)
+            return 0;
+    }
 
     if (NMOD_MAT_NMOD_VEC_MUL_IS_U64(modn))
     {
@@ -320,10 +417,13 @@ _nmod_mat_mul_rows_wanted(slong m, slong k, slong n, ulong modn,
 
 #if FLINT_BITS == 64
     /* for small k, the rows path takes its fp50 tier (see
-       NMOD_MAT_VECMAT_U32_TO_FP50), which also beats the kernels */
+       NMOD_MAT_VECMAT_U32_TO_FP50), which also beats the kernels; at 3
+       columns it takes 0.52-0.87 of the time of the few-columns path for
+       k <= 6 */
     if (NMOD_MAT_HAVE_VECMAT_U32 && modn <= (UWORD(1) << 32))
-        return n >= 4 && (NMOD_MAT_VECMAT_U32_TO_FP50(k, n)
-                          || !(k <= 4 && kernel_shape));
+        return (n >= 4 && (NMOD_MAT_VECMAT_U32_TO_FP50(k, n)
+                           || !(k <= 4 && kernel_shape)))
+            || (n == 3 && k <= 6);
 
     /* for k <= 2, the kernels where nmod_mat_mul reaches them (more than
        NMOD_MAT_MUL_COLS_MAX columns, otherwise the few-columns path comes
@@ -331,15 +431,6 @@ _nmod_mat_mul_rows_wanted(slong m, slong k, slong n, ulong modn,
     if (NMOD_MAT_HAVE_MUL_U52 && modn <= (UWORD(1) << 52))
     {
         flint_bitcnt_t bits = FLINT_BIT_COUNT(modn);
-
-        /* 8 rows with small k above 2^26 (two IFMA per product): the fp50
-           kernel was up to 2.8 times faster for k <= 4 from 12 to 32
-           columns on, and for k = 6 to 8 from 64 to 128 columns on
-           (Zen 4 and Ice Lake SP, 31 and 50 bits, k, n = 2..512);
-           nmod_mat_mul takes it for these shapes, also below 2^32 */
-        if (m >= 8 && modn > (UWORD(1) << 26) && modn <= (UWORD(1) << 50)
-                && ((k <= 4 && n >= 16) || (k <= 8 && n >= 128)))
-            return 0;
 
         return !(k <= 2 && kernel_shape && n > NMOD_MAT_MUL_COLS_MAX
                  && bits > 32 && bits <= FLINT_NMOD_MAT_MUL_FP50_MAX_BITS);
@@ -350,9 +441,62 @@ _nmod_mat_mul_rows_wanted(slong m, slong k, slong n, ulong modn,
 }
 
 /*
+    Thin products (few columns, small k) for which the blocks of rows are
+    used for any number of rows. Time of the blocks over that of the best of
+    the few-columns path, the classical code and the kernels, on average for
+    33 to 1024 rows:
+    - IFMA, n = 2..8, k <= 32, up to 2^26: 0.66 on Zen 4 and 0.69 on Ice Lake
+      SP (0.39-1.08);
+    - x86 without IFMA, n = 3..7, k <= 8, up to 2^32: 0.73-0.96 (Meteor Lake,
+      Cascade Lake, AVX2 code on Zen 4 and Ice Lake SP), although up to 1.8
+      for some shapes;
+    - x86 without IFMA, above 2^32 and below 2^50, k <= 4, 12, 32 for n = 2,
+      3, 4..7: 0.68-0.84 on the same machines (0.40-1.22).
+*/
+static int
+_nmod_mat_mul_rows_thin(slong k, slong n, ulong modn)
+{
+#if FLINT_BITS == 64
+    if (NMOD_MAT_HAVE_MUL_U52)
+        return modn <= (UWORD(1) << 26) && n <= 8 && k <= 32;
+    if (NMOD_MAT_HAVE_VECMAT_U64 && modn <= (UWORD(1) << 32))
+        return n >= 3 && n <= 7 && k <= 8;
+    if (NMOD_MAT_HAVE_VECMAT_U64 && modn < (UWORD(1) << 50))
+        return n >= 2 && n <= 7 && k <= (n == 2 ? 4 : n == 3 ? 12 : 32);
+#endif
+    (void) k; (void) n; (void) modn;
+    return 0;
+}
+
+/*
+    Whether nmod_mat_mul takes the few-columns path for B with n columns
+    (2 <= n <= NMOD_MAT_MUL_COLS_MAX) when it gets there: on x86 without
+    IFMA (2^32 < n < 2^50), 2 columns below k = 64 go to the classical
+    code instead, which took 0.59-0.82 of the time of the few-columns path
+    at k = 8 and 0.62-1.01 at k = 16 (2 to 8 rows; Meteor Lake, Cascade
+    Lake, AVX2 code on Zen 4 and Ice Lake SP), and 0.79-1.12 at k = 32;
+    for thin products with more rows it was 1.1-1.3 times faster than
+    nmod_mat_mul on average at 50 bits (up to 1.8 times). Below k = 8,
+    _nmod_mat_mul_rows_wanted keeps the rows path for up to 8 rows, which
+    took 0.57-0.79 of the time of the better of the two at k <= 6 (AVX2
+    code; Cascade Lake up to k = 3).
+*/
+static int
+_nmod_mat_mul_cols_wanted(slong k, slong n, ulong modn)
+{
+#if FLINT_BITS == 64
+    if (NMOD_MAT_HAVE_VECMAT_U64 && !NMOD_MAT_HAVE_MUL_U52
+            && n == 2 && k < 64 && modn > (UWORD(1) << 32))
+        return 0;
+#endif
+    (void) k; (void) n; (void) modn;
+    return 1;
+}
+
+/*
     Most rows of A (beyond NMOD_MAT_MUL_ROWS_MAX) for which nmod_mat_mul
     uses the rows path by blocks, for an inner dimension k and n columns
-    (see FLINT_NMOD_MAT_MUL_ROWS_BAND_MAX and the following limits in
+    (see NMOD_MAT_MUL_ROWS_BAND_MAX and the following limits in
     impl.h), wherever _nmod_mat_mul_rows_wanted takes a block of
     NMOD_MAT_MUL_ROWS_MAX rows of that shape: against the classical code
     (moduli without SIMD kernel) and against the SIMD kernels, which pack
@@ -367,7 +511,16 @@ _nmod_mat_mul_rows_band_max(slong k, slong n, ulong modn)
     if (!_nmod_mat_mul_rows_wanted(NMOD_MAT_MUL_ROWS_MAX, k, n, modn, 1))
         return 0;
 
+    if (_nmod_mat_mul_rows_thin(k, n, modn)
+            || _nmod_mat_mul_rows_long(k, n, modn))
+        return WORD_MAX;
+
 #if FLINT_BITS == 64
+    /* tiny k, with more columns: against the kernels, 0.58-0.98 of the time
+       on average for each number of rows from 9 to 16 (x86 without IFMA) */
+    if (NMOD_MAT_HAVE_VECMAT_U32 && modn < (UWORD(1) << 50) && k <= 3 && n >= 8)
+        return 2 * NMOD_MAT_MUL_ROWS_MAX;
+
     if (!NMOD_MAT_MUL_HAVE_SIMD_KERNEL(modn))
     {
         if (modn > (UWORD(1) << 61))
@@ -377,13 +530,13 @@ _nmod_mat_mul_rows_band_max(slong k, slong n, ulong modn)
 
             if (NMOD_MAT_HAVE_MUL_U52)
                 return (k <= 128 || (kn >= 2 * big && k >= 1024 && n >= 1024))
-                       ? FLINT_NMOD_MAT_MUL_ROWS_BAND_MAX_U64_HALVES : 0;
+                       ? NMOD_MAT_MUL_ROWS_BAND_MAX_U64_HALVES : 0;
             else
                 return (k <= 128 || kn >= big)
-                       ? FLINT_NMOD_MAT_MUL_ROWS_BAND_MAX_U64
-                       : FLINT_NMOD_MAT_MUL_ROWS_BAND_MAX_U64_HALVES;
+                       ? NMOD_MAT_MUL_ROWS_BAND_MAX_U64
+                       : NMOD_MAT_MUL_ROWS_BAND_MAX_U64_HALVES;
         }
-        return FLINT_NMOD_MAT_MUL_ROWS_BAND_MAX_U64;
+        return NMOD_MAT_MUL_ROWS_BAND_MAX_U64;
     }
 
     /* large B: the limits that differ by size of B (256-bit vectors) */
@@ -394,28 +547,84 @@ _nmod_mat_mul_rows_band_max(slong k, slong n, ulong modn)
     if (NMOD_MAT_HAVE_MUL_U52 ? modn <= (UWORD(1) << 26)
                               : (NMOD_MAT_HAVE_VECMAT_U32
                                  && modn <= (UWORD(1) << 31)))
-        return large ? FLINT_NMOD_MAT_MUL_ROWS_BAND_MAX_LOW_LARGE
-                     : FLINT_NMOD_MAT_MUL_ROWS_BAND_MAX_LOW;
+        return large ? NMOD_MAT_MUL_ROWS_BAND_MAX_LOW_LARGE
+                     : NMOD_MAT_MUL_ROWS_BAND_MAX_LOW;
     /* NEON fold tier: 7 and 8 rows only for k >= 64 and n <= 32 (see
        _nmod_mat_mul_neon_route), unless the band is off */
     if (NMOD_MAT_HAVE_VECMAT_NEON && modn <= (UWORD(1) << 31)
             && k >= 64 && n <= 32
-            && FLINT_NMOD_MAT_MUL_ROWS_BAND_MAX > NMOD_MAT_MUL_ROWS_MAX)
-        return FLINT_MAX(FLINT_NMOD_MAT_MUL_ROWS_BAND_MAX,
+            && NMOD_MAT_MUL_ROWS_BAND_MAX > NMOD_MAT_MUL_ROWS_MAX)
+        return FLINT_MAX(NMOD_MAT_MUL_ROWS_BAND_MAX,
                          2 * NMOD_MAT_MUL_ROWS_MAX);
     if (NMOD_MAT_HAVE_MUL_U52 || modn <= (UWORD(1) << 31))
-        return FLINT_NMOD_MAT_MUL_ROWS_BAND_MAX;
+        return NMOD_MAT_MUL_ROWS_BAND_MAX;
     if (modn <= (UWORD(1) << 32))
-        return FLINT_NMOD_MAT_MUL_ROWS_BAND_MAX_U32;
+        return NMOD_MAT_MUL_ROWS_MAX;
     if (modn < (UWORD(1) << 50))
-        return large ? FLINT_NMOD_MAT_MUL_ROWS_BAND_MAX_FP50_LARGE
-                     : FLINT_NMOD_MAT_MUL_ROWS_BAND_MAX_FP50;
+        return large ? NMOD_MAT_MUL_ROWS_BAND_MAX_FP50_LARGE
+                     : NMOD_MAT_MUL_ROWS_BAND_MAX_FP50;
     /* 2^50 <= n <= 2^52 without IFMA (the u64 path against the kernels),
        not measured */
     return NMOD_MAT_MUL_ROWS_MAX;
 #else
     (void) modn;
     return NMOD_MAT_MUL_ROWS_MAX;
+#endif
+}
+
+/*
+    Outer products (k = 1) for which nmod_mat_mul_fp50 is preferred to one
+    _nmod_vec_scalar_mul_nmod per row: B filling exactly the columns of its
+    tile, on x86 without IFMA. The latter took 0.8-1.5 times as long with
+    n = 8 columns and 64 rows or more (AVX2 code on Zen 4, Ice Lake SP and
+    Meteor Lake), and 0.9-1.75 times with n = 16 and 32 (Cascade Lake).
+    With any other n, the partial tile makes the fp50 kernel up to 4 times
+    slower than it.
+*/
+static int
+_nmod_mat_mul_outer_fp50(slong m, slong n, ulong modn)
+{
+#if FLINT_BITS == 64
+    if (NMOD_MAT_HAVE_VECMAT_U64 && !NMOD_MAT_HAVE_MUL_U52
+            && m >= 32 && modn < (UWORD(1) << 50))
+        return NMOD_MAT_HAVE_VECMAT_512 ? (n == 16 || n == 32) : (n == 8);
+#endif
+    (void) m; (void) n; (void) modn;
+    return 0;
+}
+
+/*
+    Whether nmod_mat_mul_blas is preferred to the vector code of FLINT, and to
+    Strassen on top of it, with one thread:
+
+    - when one dgemm pass suffices (_blas_1pass_wanted), except that FLINT's
+      own gemm was never measured faster than the IFMA code. Without IFMA it
+      took, at 20 bits, 0.78 to 0.93 of the time of the best of the kernels
+      and tiles with Strassen on average, from dimension 128 to 1500
+      (Meteor Lake, Cascade Lake, AVX2 code on Zen 4 and Ice Lake SP, Apple
+      M4), and OpenBLAS took less than FLINT's gemm (AVX2 code on Sapphire
+      Rapids);
+    - with an external BLAS, with several passes and a CRT, without IFMA and
+      above 2^32, from FLINT_NMOD_MAT_MUL_K52_BLAS_CUTOFF on (0: never).
+      Above 2^52, OpenBLAS took 1.2 to 2.4 times as long at 60 bits as the
+      tiles with Strassen (squares of 128 to 1024, AVX2 code on Sapphire
+      Rapids), and 2.3 to 4.8 times with IFMA.
+*/
+static int
+_nmod_mat_mul_prefers_gemm(slong m, slong k, slong n, ulong modn)
+{
+#if FLINT_BITS == 64 && FLINT_USES_BLAS
+    if (modn < (UWORD(1) << 32))
+        return _blas_1pass_wanted(m, k, n, modn, 1);
+    return !NMOD_MAT_HAVE_MUL_U52
+        && FLINT_NMOD_MAT_MUL_K52_BLAS_CUTOFF > 0
+        && FLINT_MIN(FLINT_MIN(m, k), n) >= FLINT_NMOD_MAT_MUL_K52_BLAS_CUTOFF;
+#elif FLINT_BITS == 64
+    return !NMOD_MAT_HAVE_MUL_U52 && modn < (UWORD(1) << 32)
+        && _blas_1pass_wanted(m, k, n, modn, 1);
+#else
+    (void) m; (void) k; (void) n; (void) modn;
+    return 0;
 #endif
 }
 
@@ -426,7 +635,8 @@ nmod_mat_mul(nmod_mat_t C, const nmod_mat_t A, const nmod_mat_t B)
     slong k = A->c;
     slong n = B->c;
     slong min_dim = FLINT_MIN(FLINT_MIN(m, k), n);
-    slong cutoff;
+    slong cutoff, flint_num_threads;
+    int prefers_gemm;
 
     FLINT_ASSERT(C->r == A->r);
     FLINT_ASSERT(C->c == B->c);
@@ -467,6 +677,43 @@ nmod_mat_mul(nmod_mat_t C, const nmod_mat_t A, const nmod_mat_t B)
         return;
     }
 
+    flint_num_threads = _nmod_mat_mul_num_threads(m, k, n, C->mod.n);
+
+    /*
+        Outer product: each row of C is a scalar times the row B. The other
+        routes below reduce sums of a single product: up to 13 times
+        slower for m = 2-64 rows and n = 2-128 columns (Sapphire Rapids,
+        with AVX-512 IFMA, AVX-512 and AVX2 code), except for the shapes of
+        _nmod_mat_mul_outer_fp50. C cannot be A or B here.
+        TODO handle multithreading
+    */
+    if (k == 1 && m >= 2 && n >= 2 && flint_num_threads == 1)
+    {
+        if (_nmod_mat_mul_outer_fp50(m, n, C->mod.n)
+                && nmod_mat_mul_fp50(C, A, B))
+            return;
+
+#if NMOD_MAT_HAVE_MUL_U52
+        /* few columns: the tiles took 0.67-0.86 of the time on average at 31
+           and 50 bits (Zen 4 and Ice Lake SP, 8 to 1024 rows), but 1.15 to
+           1.3 times as long at 20 bits on Zen 4, and lost at 60 bits */
+        if (m >= 32 && n <= (C->mod.n % 2 ? 16 : 8)
+                && C->mod.n >= (UWORD(1) << 26)
+                && C->mod.n < (UWORD(1) << 52)
+                && _nmod_mat_mul_tiles(C->entries, C->stride, NULL, 0,
+                                       A->entries, A->stride, m, k, B, 0,
+                                       _nmod_mat_mul_tiles_kind(k, C->mod.n),
+                                       0))
+            return;
+#endif
+
+        for (slong i = 0; i < m; i++)
+            _nmod_vec_scalar_mul_nmod(nmod_mat_entry_ptr(C, i, 0),
+                                      nmod_mat_entry_ptr(B, 0, 0), n,
+                                      nmod_mat_entry(A, i, 0), C->mod);
+        return;
+    }
+
     /* Todo: optimize nmod_mat_mul_blas. For mod.n >= 17, nmod_mat_mul_blas
        should be faster up to dim about 1000-2000 as nmod_mat_mul_u8 does
        the same sgemm but with an extra uint8 roundtrip. Currently
@@ -476,8 +723,6 @@ nmod_mat_mul(nmod_mat_t C, const nmod_mat_t A, const nmod_mat_t B)
         nmod_mat_mul_u8(C, A, B);
         return;
     }
-
-    slong flint_num_threads = flint_get_num_threads();
 
     /*
         B is a single column: use nmod_mat_mul_nmod_vec, also for a few rows
@@ -520,6 +765,52 @@ nmod_mat_mul(nmod_mat_t C, const nmod_mat_t A, const nmod_mat_t B)
 
         TMP_END;
         return;
+    }
+
+    prefers_gemm = _nmod_mat_mul_prefers_gemm(m, k, n, C->mod.n);
+
+    if (flint_num_threads == 1 && prefers_gemm && nmod_mat_mul_blas(C, A, B))
+        return;
+
+    /*
+        Strassen, whose products come back here.
+        TODO with 4 threads it did not pay up to 4096 (which is not that
+        large) on several machines, so it is not used with several threads,
+        but of course one may handle multi-threading differently within
+        Strassen: this requires investigation.
+    */
+    if (flint_num_threads == 1 && !prefers_gemm
+            && _nmod_mat_mul_want_strassen(min_dim, k, C->mod.n))
+    {
+        if (C == A || C == B)
+        {
+            nmod_mat_t T;
+            nmod_mat_init(T, m, n, A->mod.n);
+            nmod_mat_mul_strassen(T, A, B);
+            nmod_mat_swap_entrywise(C, T);
+            nmod_mat_clear(T);
+        }
+        else
+            nmod_mat_mul_strassen(C, A, B);
+        return;
+    }
+
+    /*
+        Products by register tiles, which read B in place and reduce each
+        entry once: small and medium shapes, for almost every modulus (see
+        mul_tiles.c).
+        TODO handle multithreading
+    */
+    if (flint_num_threads == 1 && !prefers_gemm && C != A && C != B)
+    {
+        const int route = _nmod_mat_mul_tiles_route(m, k, n, C->mod.n, 0);
+        const int kind = (route != 0) ? _nmod_mat_mul_tiles_kind(k, C->mod.n) : 0;
+
+        if (kind != 0
+                && _nmod_mat_mul_tiles(C->entries, C->stride, NULL, 0,
+                                       A->entries, A->stride, m, k, B, 0,
+                                       kind, route == 2))
+            return;
     }
 
 #if NMOD_MAT_MUL_NEON_SECTION
@@ -663,7 +954,8 @@ nmod_mat_mul(nmod_mat_t C, const nmod_mat_t A, const nmod_mat_t B)
     */
     if (n >= 2 && n <= NMOD_MAT_MUL_COLS_MAX && k >= 1
             && flint_num_threads == 1 && C != A && C != B
-            && NMOD_MAT_MUL_COLS_IS_SIMD(C->mod.n))
+            && NMOD_MAT_MUL_COLS_IS_SIMD(C->mod.n)
+            && _nmod_mat_mul_cols_wanted(k, n, C->mod.n))
     {
         if (_nmod_mat_mul_cols_simd(C, A, B))
             return;
@@ -718,12 +1010,6 @@ nmod_mat_mul(nmod_mat_t C, const nmod_mat_t A, const nmod_mat_t B)
           than u32 at k = 1..3 on AVX2; with AVX-512 and on NEON the range
           depends on the machine (FLINT_NMOD_MAT_MUL_FP50_U32_MIN_K / _MAX_K,
           see impl.h).
-        - Single-threaded, Strassen on top (its recursive calls come back
-          here) pays from SIMD_STRASSEN_CUTOFF on (e.g. 320-512 on Zen 4).
-          TODO with 4 threads it did not pay up to 4096 (which is not that
-          large) on several machine, so it is not used with several threads,
-          but of course one may handle multi-threading differently within
-          Strassen: this requires investigation.
         - Without IFMA, k52 and fp50 are the single-pass options from 33
           bits on, and which of the two wins is a property of the
           instruction set rather than of the modulus (FP50_MAX_BITS).
@@ -756,22 +1042,8 @@ nmod_mat_mul(nmod_mat_t C, const nmod_mat_t A, const nmod_mat_t B)
         simd_mul = NULL;
 
         if (bits <= 32)
-        {
-            /*
-                mul_blas is preferred from BLAS_1PASS_CUTOFF(_MT) on
-                (0: never) when it can do it in one dgemm pass,
-                k*(n/2)^2 < 2^53. Here half < 2^31, so half^2 does not
-                overflow.
-            */
-            ulong half = C->mod.n / 2;
-            slong cut = _blas_1pass_cutoff(flint_num_threads);
-
-            /* min_dim > 100: the BLAS branch below requires it,
-               and u32 must not be skipped without BLAS taking over */
-            blas_1pass = cut > 0 && min_dim >= cut && min_dim > 100
-                && (half == 0
-                    || (ulong) k <= ((UWORD(1) << 53) - 1) / (half * half));
-        }
+            blas_1pass = _blas_1pass_wanted(m, k, n, C->mod.n,
+                                            flint_num_threads);
 
         if (NMOD_MAT_HAVE_MUL_U52
                 && (bits >= FLINT_NMOD_MAT_MUL_U52_MIN_BITS
@@ -833,30 +1105,8 @@ nmod_mat_mul(nmod_mat_t C, const nmod_mat_t A, const nmod_mat_t B)
                 simd_mul = nmod_mat_mul_k52;
         }
 
-        if (simd_mul != NULL)
-        {
-            /* the cutoff must exceed 4: _nmod_mat_mul_strassen_rec sends
-               dimensions <= 4 back to nmod_mat_mul (0: never) */
-            if (flint_num_threads == 1
-                    && FLINT_NMOD_MAT_MUL_SIMD_STRASSEN_CUTOFF > 4
-                    && min_dim >= FLINT_NMOD_MAT_MUL_SIMD_STRASSEN_CUTOFF)
-            {
-                if (C == A || C == B)
-                {
-                    nmod_mat_t T;
-                    nmod_mat_init(T, m, n, A->mod.n);
-                    nmod_mat_mul_strassen(T, A, B);
-                    nmod_mat_swap_entrywise(C, T);
-                    nmod_mat_clear(T);
-                }
-                else
-                    nmod_mat_mul_strassen(C, A, B);
-                return;
-            }
-
-            if (simd_mul(C, A, B))
-                return;
-        }
+        if (simd_mul != NULL && simd_mul(C, A, B))
+            return;
     }
 #endif
 

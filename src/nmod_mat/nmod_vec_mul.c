@@ -560,65 +560,9 @@ vecmat_u52_stream(ulong * const * c, const ulong * const * a, slong len,
 
 #endif  /* u52 */
 
+/* 64-bit lanes for the integer paths on x86 (u32 and u64 below) */
 #if FLINT_BITS == 64 && (NMOD_MAT_HAVE_VECMAT_U32 || NMOD_MAT_HAVE_VECMAT_U64)
-
-#include <immintrin.h>
-
-/* 64-bit lanes for the integer paths on x86 (u32 and u64 below); the
-   shift counts of vmu_srli / vmu_slli are constants, those of vmu_srlv /
-   vmu_sllv vectors (a count of 64 or more gives 0) */
-#if defined(__AVX512F__)
-# define VMU_VL 8
-typedef __m512i vmu_t;
-typedef __mmask8 vmu_mask_t;
-# define vmu_zero()        _mm512_setzero_si512()
-# define vmu_set1(x)       _mm512_set1_epi64(x)
-# define vmu_loadu(p)      _mm512_loadu_si512((const void *) (p))
-# define vmu_storeu(p, x)  _mm512_storeu_si512((void *) (p), x)
-# define vmu_mul(x, y)     _mm512_mul_epu32(x, y)
-# define vmu_add(x, y)     _mm512_add_epi64(x, y)
-# define vmu_sub(x, y)     _mm512_sub_epi64(x, y)
-# define vmu_and(x, y)     _mm512_and_si512(x, y)
-# define vmu_or(x, y)      _mm512_or_si512(x, y)
-# define vmu_srli(x, c)    _mm512_srli_epi64(x, c)
-# define vmu_slli(x, c)    _mm512_slli_epi64(x, c)
-# define vmu_srlv(x, c)    _mm512_srlv_epi64(x, c)
-# define vmu_sllv(x, c)    _mm512_sllv_epi64(x, c)
-/* the first w lanes (0 < w <= VMU_VL), and a load of them (zero above) */
-# define vmu_mask(w)       ((__mmask8) ((1 << (w)) - 1))
-# define vmu_loadu_mask(p, m) _mm512_maskz_loadu_epi64(m, (const void *) (p))
-/* the same lanes, from a load of the whole vector (all of it must be
-   readable) */
-# define vmu_loadu_clear(p, m) _mm512_maskz_mov_epi64(m, vmu_loadu(p))
-/* the first w < 2 VMU_VL uint32 entries from p (zero above) */
-# define vmu_loadu32_first(p, w) \
-    _mm512_maskz_loadu_epi32((__mmask16) ((1u << (w)) - 1), (const void *) (p))
-#else
-# define VMU_VL 4
-typedef __m256i vmu_t;
-typedef __m256i vmu_mask_t;
-# define vmu_zero()        _mm256_setzero_si256()
-# define vmu_set1(x)       _mm256_set1_epi64x(x)
-# define vmu_loadu(p)      _mm256_loadu_si256((const __m256i *) (p))
-# define vmu_storeu(p, x)  _mm256_storeu_si256((__m256i *) (p), x)
-# define vmu_mul(x, y)     _mm256_mul_epu32(x, y)
-# define vmu_add(x, y)     _mm256_add_epi64(x, y)
-# define vmu_sub(x, y)     _mm256_sub_epi64(x, y)
-# define vmu_and(x, y)     _mm256_and_si256(x, y)
-# define vmu_or(x, y)      _mm256_or_si256(x, y)
-# define vmu_srli(x, c)    _mm256_srli_epi64(x, c)
-# define vmu_slli(x, c)    _mm256_slli_epi64(x, c)
-# define vmu_srlv(x, c)    _mm256_srlv_epi64(x, c)
-# define vmu_sllv(x, c)    _mm256_sllv_epi64(x, c)
-# define vmu_mask(w)       _mm256_cmpgt_epi64(_mm256_set1_epi64x(w), \
-                                              _mm256_set_epi64x(3, 2, 1, 0))
-# define vmu_loadu_mask(p, m) _mm256_maskload_epi64((const long long *) (p), m)
-# define vmu_loadu_clear(p, m) _mm256_and_si256(vmu_loadu(p), m)
-# define vmu_loadu32_first(p, w) \
-    _mm256_maskload_epi32((const int *) (p), _mm256_cmpgt_epi32( \
-        _mm256_set1_epi32(w), _mm256_set_epi32(7, 6, 5, 4, 3, 2, 1, 0)))
-#endif
-
+# include "nmod_mat/mul_u64_vec.h"
 #endif
 
 #if FLINT_BITS == 64 && NMOD_MAT_HAVE_VECMAT_U32
@@ -1136,6 +1080,178 @@ vecmat_u32f(ulong * const * c, const ulong * const * a, slong len,
     TMP_END;
 }
 
+/*
+    The u32 path in stream mode, for large B (NMOD_MAT_VECMAT_U32_STREAM_ENTRIES
+    entries and more): the rows go by chunks of VECMAT_STREAM_ROWS, each
+    register block running through the rows of a chunk before the next
+    block, so that B is read once, in order; lo and hi are kept in the
+    buffers stl, sth (stride sw) between chunks, as in the fold path
+    (vecmat_u32f) and vecmat_u52_stream. lo is folded into hi at the end of
+    a chunk when the next one would bring more than VECMAT_U32_FOLD rows
+    since the last fold, and at the end. Against vecmat_u32_regs and
+    vecmat_u32_wide, for D x D matrices B with D = 1000..8192 and 1 to 8
+    rows: 0.50 of the time on average on Zen 4 and 0.60 on Ice Lake SP
+    (AVX2 code), 0.52 on Meteor Lake, 0.41 on Cascade Lake (down to
+    0.17-0.30); 1.00-1.16 times as long for k, n <= 512. Software
+    prefetches made it slightly slower, except on Cascade Lake. The
+    threshold is 2^20 entries rather than the 2^21 of
+    FLINT_NMOD_MAT_MUL_ROWS_STREAM_ENTRIES: at D = 1024 stream mode took
+    0.26-0.88 of the time on Cascade Lake and 0.68-0.86 on Ice Lake SP
+    (AVX2 code), 0.83-1.12 on Meteor Lake, level on Zen 4 (AVX2 code).
+*/
+#define NMOD_MAT_VECMAT_U32_STREAM_ENTRIES (WORD(1) << 20)
+
+FLINT_FORCE_INLINE void
+vecmat_u32s_block(ulong * const * c, ulong * stl, ulong * sth, slong sw,
+                  const ulong * const * a, const nmod_mat_t B, slong j0,
+                  slong w, slong i0, slong i1, int first, int last, int fold,
+                  int r, int nv)
+{
+    const vmu_t mask = vmu_set1((UWORD(1) << 56) - 1);
+    const slong wl = w - VMU_VL * (nv - 1);
+    const vmu_mask_t ml = vmu_mask(wl);
+    vmu_t lo[VECMAT_ROWS * 8], hi[VECMAT_ROWS * 8], av[VECMAT_ROWS], bv, p;
+    slong i;
+    int s, v;
+
+    for (s = 0; s < r; s++)
+        for (v = 0; v < nv; v++)
+        {
+            lo[s * nv + v] = first ? vmu_zero()
+                                   : vmu_loadu(stl + s * sw + j0 + VMU_VL * v);
+            hi[s * nv + v] = first ? vmu_zero()
+                                   : vmu_loadu(sth + s * sw + j0 + VMU_VL * v);
+        }
+
+    for (i = i0; i < i1; i++)
+    {
+        const ulong * b = nmod_mat_entry_ptr(B, i, j0);
+
+        for (s = 0; s < r; s++)
+            av[s] = vmu_set1(a[s][i]);
+
+        for (v = 0; v < nv; v++)
+        {
+            if (v < nv - 1 || wl == VMU_VL)
+                bv = vmu_loadu(b + VMU_VL * v);
+            else
+                bv = vmu_loadu_mask(b + VMU_VL * v, ml);
+            for (s = 0; s < r; s++)
+            {
+                p = vmu_mul(av[s], bv);
+                lo[s * nv + v] = vmu_add(lo[s * nv + v], vmu_and(p, mask));
+                hi[s * nv + v] = vmu_add(hi[s * nv + v], vmu_srli(p, 56));
+            }
+        }
+    }
+
+    if (fold || last)
+        for (v = 0; v < r * nv; v++)
+        {
+            hi[v] = vmu_add(hi[v], vmu_srli(lo[v], 56));
+            lo[v] = vmu_and(lo[v], mask);
+        }
+
+    if (!last)
+    {
+        for (s = 0; s < r; s++)
+            for (v = 0; v < nv; v++)
+            {
+                vmu_storeu(stl + s * sw + j0 + VMU_VL * v, lo[s * nv + v]);
+                vmu_storeu(sth + s * sw + j0 + VMU_VL * v, hi[s * nv + v]);
+            }
+        return;
+    }
+
+    for (s = 0; s < r; s++)
+        for (v = 0; v < nv; v++)
+        {
+            ulong l[VMU_VL], h[VMU_VL];
+            int k;
+
+            vmu_storeu(l, lo[s * nv + v]);
+            vmu_storeu(h, hi[s * nv + v]);
+            for (k = 0; k < VMU_VL && VMU_VL * v + k < w; k++)
+            {
+                ulong t1, t0, res;
+                add_ssaaaa(t1, t0, h[k] >> 8, h[k] << 56, UWORD(0), l[k]);
+                NMOD2_RED2(res, t1, t0, B->mod);
+                c[s][j0 + VMU_VL * v + k] = res;
+            }
+        }
+}
+
+#define VECMAT_U32S_CASE(R, NV) \
+    case 8 * (R) + (NV): \
+        vecmat_u32s_block(c, stl, sth, sw, a, B, j0, w, i0, i1, first, \
+                          last, fold, R, NV); \
+        break;
+
+static void
+vecmat_u32s(ulong * const * c, const ulong * const * a, slong len,
+            const nmod_mat_t B, int r)
+{
+    const slong ncols = B->c, sw = ncols + VMU_VL;
+    const int nvmax = vecmat_u32_regs_nv[r - 1];
+    ulong * stl, * sth;
+    slong i0, i1, since = 0;
+    TMP_INIT;
+
+    TMP_START;
+    stl = TMP_ARRAY_ALLOC(2 * r * sw, ulong);
+    sth = stl + r * sw;
+
+    for (i0 = 0; i0 < len; i0 = i1)
+    {
+        const int first = (i0 == 0);
+        int last, fold;
+        slong j0, w;
+
+        i1 = FLINT_MIN(len, i0 + VECMAT_STREAM_ROWS);
+        last = (i1 == len);
+        since += i1 - i0;
+        fold = (since + VECMAT_STREAM_ROWS > VECMAT_U32_FOLD);
+
+        for (j0 = 0; j0 < ncols; j0 += w)
+        {
+            const slong tv = (ncols - j0 + VMU_VL - 1) / VMU_VL;
+            const int nv = (int) FLINT_MIN(nvmax, tv);
+
+            w = FLINT_MIN(ncols - j0, VMU_VL * nv);
+
+            switch (8 * r + nv)
+            {
+                VECMAT_U32S_CASE(1, 1)
+                VECMAT_U32S_CASE(1, 2)
+                VECMAT_U32S_CASE(1, 3)
+                VECMAT_U32S_CASE(1, 4)
+                VECMAT_U32S_CASE(2, 1)
+                VECMAT_U32S_CASE(2, 2)
+                VECMAT_U32S_CASE(3, 1)
+                VECMAT_U32S_CASE(4, 1)
+#if VMU_VL == 8
+                VECMAT_U32S_CASE(1, 5)
+                VECMAT_U32S_CASE(1, 6)
+                VECMAT_U32S_CASE(1, 7)
+                VECMAT_U32S_CASE(1, 8)
+                VECMAT_U32S_CASE(2, 3)
+                VECMAT_U32S_CASE(2, 4)
+                VECMAT_U32S_CASE(3, 2)
+                VECMAT_U32S_CASE(3, 3)
+                VECMAT_U32S_CASE(3, 4)
+                VECMAT_U32S_CASE(4, 2)
+#endif
+                default: FLINT_UNREACHABLE;
+            }
+        }
+
+        if (fold)
+            since = 0;
+    }
+
+    TMP_END;
+}
+
 #endif  /* u32 */
 
 #if FLINT_BITS == 64
@@ -1148,11 +1264,14 @@ vecmat_u32f(ulong * const * c, const ulong * const * a, slong len,
 #endif
 #define VECMAT_HAVE_FP50 1
 
-/* balanced representative of 0 <= x < n as a double */
+/* balanced representative of 0 <= x < n as a double, without a branch:
+   gcc 13.3 compiled the conditional form to one, and the rows path took
+   1.6 times as long on average on random entries at k = 1024 (up to 3.2
+   times; Meteor Lake); elsewhere this is level */
 FLINT_FORCE_INLINE double
 vecmat_sym(ulong x, ulong n)
 {
-    return (x > n / 2) ? (double) (slong) (x - n) : (double) x;
+    return (double) (slong) (x - (n & FLINT_SIGN_EXT(n / 2 - x)));
 }
 
 /* columns per block for one row: the accumulators (8 bytes per column
@@ -1177,6 +1296,19 @@ vecmat_sym(ulong x, ulong n)
     Lake). With the partial vector in the loop of the full ones, these got
     1.1-1.25x slower (with a test, the compiler made all the loads masked;
     with a copy of the loop per case, it was slower for other reasons).
+
+    Narrow blocks (at most two vectors, w <= 2 FPV_VL) go instead through
+    vecmat_fp50_strip, one pass with the accumulators in registers and the
+    last vector read by fpv_load_u64_first. With few accumulators per row
+    of B, the loop above is bound by the latency of their round trips
+    through memory, more so when A is not in L1 (large k), and n = 5 to 7
+    on AVX2 pays a second pass: there the classical code was up to 2
+    times faster on Zen 4 and Ice Lake SP (AVX2 code) and up to 5 times on
+    Meteor Lake, at k = 1024 and 40 bits. In registers, these blocks took
+    0.40 to 0.94 of the time at k = 64 to 512 and 0.24 to 0.56 at k = 1024
+    to 2048 with A out of L1 (AVX2 code, Sapphire Rapids). Strips for
+    wider blocks too were 1.07 to 1.23 times slower at 17 to 64 columns
+    on AVX2 code.
 */
 
 /* the full vectors v0 <= v < v1 of the rows; acc has nv vectors per row */
@@ -1247,6 +1379,79 @@ vecmat_fp50_rows_last(fpv * acc, const ulong * const * a, const nmod_mat_t B,
     }
 }
 
+/* the columns j0 <= j < j0 + w, w <= nv FPV_VL with nv = 1 or 2 (a
+   constant at each call site, as r), accumulators in registers */
+FLINT_FORCE_INLINE void
+vecmat_fp50_strip(ulong * const * c, const ulong * const * a,
+                  const nmod_mat_t B, slong j0, slong w, slong len, int r,
+                  int nv, fpv nvec, fpv ninv)
+{
+    const ulong n = B->mod.n;
+    const slong wl = w - FPV_VL * (nv - 1);   /* columns of the last vector */
+    fpv acc[4][2], av, b0, b1;
+    ulong buf[FPV_VL];
+    slong i, j;
+    int s, cnt = 0;
+
+    for (s = 0; s < r; s++)
+    {
+        acc[s][0] = fpv_zero();
+        acc[s][1] = fpv_zero();
+    }
+
+    for (i = 0; i < len; i++)
+    {
+        const ulong * b = nmod_mat_entry_ptr(B, i, j0);
+
+        if (nv == 2)
+        {
+            b0 = fpv_load_u64(b);
+            b1 = fpv_load_u64_first(b + FPV_VL, wl);
+        }
+        else
+        {
+            b0 = fpv_load_u64_first(b, wl);
+            b1 = b0;
+        }
+
+        for (s = 0; s < r; s++)
+        {
+            av = fpv_set1(vecmat_sym(a[s][i], n));
+            acc[s][0] = fpv_add(acc[s][0], fpv_mulmod(av, b0, nvec, ninv));
+            if (nv == 2)
+                acc[s][1] = fpv_add(acc[s][1], fpv_mulmod(av, b1, nvec, ninv));
+        }
+
+        if (++cnt == 4)
+        {
+            for (s = 0; s < r; s++)
+            {
+                acc[s][0] = fpv_reduce_pm1n(acc[s][0], nvec, ninv);
+                if (nv == 2)
+                    acc[s][1] = fpv_reduce_pm1n(acc[s][1], nvec, ninv);
+            }
+            cnt = 0;
+        }
+    }
+
+    for (s = 0; s < r; s++)
+    {
+        if (nv == 2)
+            fpv_store_u64(c[s] + j0,
+                fpv_reduce_0n(fpv_reduce_pm1n(acc[s][0], nvec, ninv), nvec));
+        if (wl == FPV_VL)
+            fpv_store_u64(c[s] + j0 + FPV_VL * (nv - 1),
+                fpv_reduce_0n(fpv_reduce_pm1n(acc[s][nv - 1], nvec, ninv), nvec));
+        else
+        {
+            fpv_store_u64(buf,
+                fpv_reduce_0n(fpv_reduce_pm1n(acc[s][nv - 1], nvec, ninv), nvec));
+            for (j = 0; j < wl; j++)
+                c[s][j0 + FPV_VL * (nv - 1) + j] = buf[j];
+        }
+    }
+}
+
 FLINT_FORCE_INLINE void
 vecmat_fp50_block(ulong * const * c, fpv * acc, const ulong * const * a,
                   const nmod_mat_t B, slong j0, slong w, slong len, int r,
@@ -1257,6 +1462,19 @@ vecmat_fp50_block(ulong * const * c, fpv * acc, const ulong * const * a,
     ulong buf[FPV_VL];
     slong j, v;
     int s;
+
+    if (nv <= 2)
+    {
+        for (j = 0; j < w; j += 2 * FPV_VL)
+        {
+            if (w - j > FPV_VL)
+                vecmat_fp50_strip(c, a, B, j0 + j, FLINT_MIN(w - j, 2 * FPV_VL),
+                                  len, r, 2, nvec, ninv);
+            else
+                vecmat_fp50_strip(c, a, B, j0 + j, w - j, len, r, 1, nvec, ninv);
+        }
+        return;
+    }
 
     for (v = 0; v < r * nv; v++)
         acc[v] = fpv_zero();
@@ -2240,10 +2458,16 @@ _nmod_mat_mul_rows_simd_large(ulong * const * c, const ulong * const * a,
             return 1;
         }
 
+        /* large: also for the tests, which force it on small matrices */
+        const int stream = large || (ulong) len * (ulong) B->c
+                               >= (ulong) NMOD_MAT_VECMAT_U32_STREAM_ENTRIES;
+
         for (s = 0; s < r; s += 4)
         {
             const int rs = (int) FLINT_MIN(r - s, 4);
-            if (B->c <= VECMAT_U32_REGS_MAX_COLS)
+            if (stream)
+                vecmat_u32s(c + s, a + s, len, B, rs);
+            else if (B->c <= VECMAT_U32_REGS_MAX_COLS)
                 vecmat_u32_regs(c + s, a + s, len, B, rs);
             else
                 vecmat_u32_wide(c + s, a + s, len, B, rs);
@@ -2481,6 +2705,36 @@ vecmat_use_rows_simd(slong len, slong ncols, ulong n)
 }
 
 /*
+    Whether nmod_mat_nmod_vec_mul uses the register tiles of mul_tiles.c, for
+    len >= 2: as _nmod_mat_mul_tiles_route, except for
+    - very short vectors above 2^50 (2^52 with IFMA), for which one
+      scalar_addmul per entry of a is faster: the tiles took 1.0 to 3.1 times
+      as long for len = 2 and 3, and for len = 4 above 2^61 (Zen 4, Ice
+      Lake SP, Cascade Lake), but 0.45 to 0.8 of the time from len = 4, or
+      6 above 2^61, on;
+    - without IFMA, above 2^50, even n, whose longer reduction pays off for
+      wider B.
+*/
+static int
+vecmat_use_tiles(slong len, slong ncols, ulong n)
+{
+#if FLINT_BITS == 64
+    const int bits = FLINT_BIT_COUNT(n);
+
+#if NMOD_MAT_HAVE_MUL_U52
+    if (bits > 52 && len < (bits <= 61 ? 4 : 6))
+        return 0;
+#else
+    if (bits > 50 && (len < (NMOD_MAT_HAVE_VECMAT_512 ? 4 : 3)
+                      || (n % 2 == 0 && ncols < 128)))
+        return 0;
+#endif
+#endif
+
+    return _nmod_mat_mul_tiles_route(1, len, ncols, n, 0);
+}
+
+/*
     The length from which the fallback of nmod_mat_nmod_vec_mul uses the
     classical product rather than one scalar_addmul per entry of a: on x86
     with AVX2, 6 for n <= 2^32, 8 up to 2^62, 10 above (cost of the
@@ -2547,6 +2801,17 @@ void nmod_mat_nmod_vec_mul(
     {
         _nmod_vec_zero(c, ncols);
         return;
+    }
+
+    if (len >= 2 && ncols >= 6)
+    {
+        const int tiles = vecmat_use_tiles(len, ncols, B->mod.n);
+
+        if (tiles != 0
+                && _nmod_mat_mul_tiles(c, ncols, NULL, 0, a, len, 1, len, B, 0,
+                                       _nmod_mat_mul_tiles_kind(len, B->mod.n),
+                                       tiles == 2))
+            return;
     }
 
     if (len >= 2 && vecmat_use_rows_simd(len, ncols, B->mod.n)

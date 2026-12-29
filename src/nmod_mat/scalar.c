@@ -99,7 +99,8 @@ nmod_mat_scalar_addmul_ui(nmod_mat_t C, const nmod_mat_t A, const nmod_mat_t B,
            the loops on the entries (calls per row of 4 to 6 entries:
            0.41-0.98x, Nov 2026) */
         slong nrows = A->r, len = A->c;
-        int add = (C != B || C == A);
+        /* entries compared, since C and B may be two windows on the same ones */
+        int add = (C->entries != B->entries || C->entries == A->entries);
 
         if (A->stride == len && B->stride == len && C->stride == len)
         {
