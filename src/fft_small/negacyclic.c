@@ -248,10 +248,10 @@ static void
 digits_of_d(double * dig, nn_srcptr x, slong n, slong b,
                         slong m)
 {
-    const unsigned char * bytes = (const unsigned char *) x;
     ulong mask = (UWORD(1) << b) - 1;
     slong i = 0;
 #if defined(__AVX2__)
+    const unsigned char * bytes = (const unsigned char *) x;
     if (b <= 56)
     {
         /* last i whose 8-byte load ends within the n+1 limbs */

@@ -76,7 +76,8 @@ FLINT_FORCE_INLINE ulong CAT(_dot2, N)(nn_srcptr a, nn_srcptr pw, const flint_mp
     add_ssaaaa(h0, l0, h0, l0, h1, l1); \
     return _nmod_red2_any(h0, l0, L); \
 }
-DEFINE_DOT2(1) DEFINE_DOT2(2) DEFINE_DOT2(3) DEFINE_DOT2(4)
+/* (one limb is reduced directly by _dot_mod) */
+DEFINE_DOT2(2) DEFINE_DOT2(3) DEFINE_DOT2(4)
 DEFINE_DOT2(5) DEFINE_DOT2(6) DEFINE_DOT2(7) DEFINE_DOT2(8)
 #undef DEFINE_DOT2
 
@@ -92,7 +93,7 @@ FLINT_FORCE_INLINE ulong CAT(_dot3, N)(nn_srcptr a, nn_srcptr pw, const flint_mp
     } \
     return _nmod_red3_any(h, m, l, L); \
 }
-DEFINE_DOT3(1) DEFINE_DOT3(2) DEFINE_DOT3(3) DEFINE_DOT3(4)
+DEFINE_DOT3(2) DEFINE_DOT3(3) DEFINE_DOT3(4)
 DEFINE_DOT3(5) DEFINE_DOT3(6) DEFINE_DOT3(7) DEFINE_DOT3(8)
 #undef DEFINE_DOT3
 

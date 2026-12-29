@@ -1143,7 +1143,7 @@ _gamma_round_level(gr_tower_flat_t F, slong N, const slong * sel_d, const slong 
     {
         /* g^M = prod_j Gamma_j^(a_j) pi^b prod n^(e_n) prod sin^(f_k) */
         slong cpi = GR_TOWER_GAMMA_CPI(N), cint = GR_TOWER_GAMMA_CINT(N), csin = GR_TOWER_GAMMA_CSIN(N), nsin = (N - 1) / 2;
-        slong M, b, fsum = 0, dtop = sd[top];
+        slong M, b, dtop = sd[top];
         slong * a = flint_calloc(ns, sizeof(slong));
         slong * e = flint_calloc(N + 1, sizeof(slong));
         slong * f = flint_calloc(nsin + 1, sizeof(slong));
@@ -1179,7 +1179,6 @@ _gamma_round_level(gr_tower_flat_t F, slong N, const slong * sel_d, const slong 
         {
             fmpq_mul_si(t, fmpq_mat_entry(B, row, csin + j - 1), -M);
             f[j] = fmpz_get_si(fmpq_numref(t));
-            fsum += f[j];
         }
 
         /* safeguard: the relation holds numerically (logarithms of

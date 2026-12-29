@@ -310,6 +310,7 @@ ulong nmod_discrete_log_pohlig_hellman_run(const nmod_discrete_log_pohlig_hellma
 
     udiv_qrnnd(q, r, x2, x1, L->mod.n - 1);
     udiv_qrnnd(q, x, r, x0, L->mod.n - 1);
+    (void) q;   /* only the remainder is needed */
     return x;
 
 cleanup_and_throw:

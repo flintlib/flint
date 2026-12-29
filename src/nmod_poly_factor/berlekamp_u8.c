@@ -1737,7 +1737,7 @@ _u8d_edf_rec(nmod_poly_factor_t res, const nmod_poly_t g, slong d,
 {
     const slong m = g->length - 1;
     const uint8_t p = dc->p;
-    slong s, cap, i, j, attempt;
+    slong s, cap, i, j;
     uint8_t * Q, * buf, * cur, * nxt, * T, * G, * u, * v, * h;
     nmod_poly_t t;
     nmod_poly_struct * groups;
@@ -1761,7 +1761,7 @@ _u8d_edf_rec(nmod_poly_factor_t res, const nmod_poly_t g, slong d,
 
     _u8d_frob_rows(Q, s, g, dc);
 
-    for (attempt = 0; ngroups < 2; attempt++)
+    while (ngroups < 2)
     {
         slong lG, c;
 

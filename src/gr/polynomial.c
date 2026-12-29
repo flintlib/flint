@@ -118,7 +118,7 @@ polynomial_ctx_is_finite_characteristic(gr_ctx_t ctx)
     return gr_ctx_is_finite_characteristic(POLYNOMIAL_ELEM_CTX(ctx));
 }
 
-truth_t
+static truth_t
 polynomial_ctx_is_rational_vector_space(gr_ctx_t ctx)
 {
     return gr_ctx_is_rational_vector_space(POLYNOMIAL_ELEM_CTX(ctx));

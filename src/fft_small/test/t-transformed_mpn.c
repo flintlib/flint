@@ -673,8 +673,8 @@ cleanup:
                         gr_transformed_mpn_set(v, &lv, 1, sgn, ctx)
                             == GR_SUCCESS)
                     {
-                        (void) gr_addmul(u, u, v, ctx);
-                        (void) gr_submul(u, v, u, ctx);
+                        GR_IGNORE(gr_addmul(u, u, v, ctx));
+                        GR_IGNORE(gr_submul(u, v, u, ctx));
                     }
                     gr_heap_clear(u, ctx); gr_heap_clear(v, ctx);
                 }
