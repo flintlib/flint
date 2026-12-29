@@ -309,7 +309,7 @@ slong
 _acb_hypgeom_inexact_terms_bound(mag_t M, acb_srcptr a, slong p, acb_srcptr b, slong q,
     const acb_t z, slong max_terms, const mag_t limit)
 {
-    double ar[2], ai[2], arad[2], br[2], bi[2], brad[2], zd, ratio, qk, qp;
+    double ar[2], ai[2], arad[2], br[2] = {0, 0}, bi[2] = {0, 0}, brad[2] = {0, 0}, zd, ratio, qk, qp;
     mag_t t, r, u, S;
     slong i, k;
     int ok, perm;
@@ -614,7 +614,7 @@ _acb_hypgeom_inexact(acb_t res, acb_srcptr args, slong n, const double * R0,
     acb_ptr balls, mids;
     acb_t v, res2;
     mag_t M, M2, vlo, s, t;
-    double R[ACB_HYPGEOM_INEXACT_MAX_ARGS], fd_cost, limit, c;
+    double R[ACB_HYPGEOM_INEXACT_MAX_ARGS] = {0}, fd_cost, limit, c;
     slong i, wp, need, max_prec, shrink = 0, K, p2, nin, logn;
     int status, k, feasible;
 

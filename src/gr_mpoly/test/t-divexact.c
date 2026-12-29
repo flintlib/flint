@@ -24,7 +24,7 @@ TEST_FUNCTION_START(gr_mpoly_divexact, state)
         gr_mpoly_t f, g, h, q, r;
         slong lenf, leng;
         flint_bitcnt_t exp_bits;
-        int status, s1;
+        int status, s1 = GR_SUCCESS;
         int monomial_case = (n_randint(state, 4) == 0);
         int big = (!monomial_case && n_randint(state, 8) == 0);
 

@@ -645,7 +645,7 @@ coset_worker(slong k, void * vw)
     ulong * dense[ACB_MZETA_SHELLS_MAX_DIM], * te = NULL, * tr = NULL;
     ulong qb[ACB_MZETA_SHELLS_MAX_DIM], rho[ACB_MZETA_SHELLS_MAX_DIM];
     slong K0[ACB_MZETA_SHELLS_MAX_DIM];
-    double sum[ACB_MZETA_SHELLS_MAX_DIM], mx[ACB_MZETA_SHELLS_MAX_DIM], fs, fm, pm;
+    double sum[ACB_MZETA_SHELLS_MAX_DIM] = {0}, mx[ACB_MZETA_SHELLS_MAX_DIM] = {0}, fs, fm, pm;
     fmpz * c = _fmpz_vec_init(d);
     nmod_poly_t f, g, h;
     int ok = 1;

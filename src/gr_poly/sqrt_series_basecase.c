@@ -39,7 +39,7 @@ _gr_poly_sqrt_series_basecase(gr_ptr res, gr_srcptr f, slong flen, slong len, gr
     }
     else
     {
-        int is_one, have_inv;
+        int is_one, have_inv = 0;
         gr_ptr rinv = NULL;
         slong i, l;
 

@@ -29,7 +29,7 @@ _nmod_poly_divrem_try_sparse(nn_ptr Q, nn_ptr R, nn_srcptr A,
 {
     slong nz, i, j, k;
     slong exps[MAX_NZ];
-    ulong coeffs[MAX_NZ];
+    ulong coeffs[MAX_NZ] = {0};
     slong n = lenB - 1;
     ulong c, leadB;
     ulong negcbound;

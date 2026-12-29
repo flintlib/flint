@@ -1366,6 +1366,10 @@ radix_integer_sqrtmod_limbs(radix_integer_t res, const radix_integer_t x, slong 
     return 1;
 }
 
+/* gcc does not see that the copy initialises tmp */
+DIAGNOSTIC_PUSH
+DIAGNOSTIC_IGNORE_MAYBE_UNINITIALIZED
+
 static ulong
 radix_cdivrem(nn_ptr q, nn_ptr r, nn_srcptr a, slong an, nn_srcptr b, slong bn, const radix_t radix)
 {
@@ -1395,6 +1399,8 @@ radix_cdivrem(nn_ptr q, nn_ptr r, nn_srcptr a, slong an, nn_srcptr b, slong bn, 
 
     return cy;
 }
+
+DIAGNOSTIC_POP
 
 int radix_integer_div(radix_integer_t q,
     const radix_integer_t a, const radix_integer_t b, const radix_t radix)

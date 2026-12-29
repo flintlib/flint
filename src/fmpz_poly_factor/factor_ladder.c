@@ -538,7 +538,7 @@ _try_block(fmpz_poly_factor_t final_fac, ladder_struct * L,
            const fmpz_poly_factor_t lifted, const fmpz_t P, const fmpz_t N,
            const fmpz_t D, slong exp, const _trace_entry * a, const _trace_entry * b)
 {
-    slong idx[6], k = 0, t, u;
+    slong idx[6] = {0}, k = 0, t, u;
     fmpz_poly_t h, G;
     nmod_poly_t loc, tmp;
     int ok = 0;
