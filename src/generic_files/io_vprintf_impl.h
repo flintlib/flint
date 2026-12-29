@@ -414,11 +414,12 @@ continue_while:
             va_arg(vlist, wchar_t *);
         else if (IS_PRINTF_WINTFMT(ipcur))
         {
-            /* NOTE: MinGW defines wint_t as unsigned short int */
-            if (sizeof(wint_t) >= sizeof(int))
-                va_arg(vlist, wint_t);
-            else
-                va_arg(vlist, int);
+#if defined(WINT_MAX) && WINT_MAX < INT_MAX
+            /* wint_t is promoted to int (MinGW: unsigned short int) */
+            va_arg(vlist, int);
+#else
+            va_arg(vlist, wint_t);
+#endif
         }
 
         goto continue_while;

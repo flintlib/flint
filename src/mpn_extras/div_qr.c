@@ -403,8 +403,6 @@ _div_small_2_hw(mp_ptr qp, mp_ptr rp, mp_srcptr ap, mp_size_t an, mp_srcptr bp)
 #endif
 
 #if FLINT_HAVE_NATIVE_mpn_divrem_2
-mp_limb_t __gmpn_divrem_2(mp_ptr, mp_size_t, mp_ptr, mp_size_t, mp_srcptr);
-
 /* two-limb divisor by GMP's assembly mpn_divrem_2, which needs a
    normalized divisor and overwrites the dividend: the dividend is shifted
    into a temporary */
@@ -426,7 +424,7 @@ _div_2_gmp(mp_ptr qp, mp_ptr rp, mp_srcptr ap, mp_size_t an, mp_srcptr bp)
         d[0] = bp[0] << s;
         /* t[an] < 2^s <= d[1], so the quotient has an - 1 limbs */
         t[an] = mpn_lshift(t, ap, an, s);
-        __gmpn_divrem_2(qp, 0, t, an + 1, d);
+        mpn_divrem_2(qp, 0, t, an + 1, d);
         if (rp != NULL)
         {
             rp[0] = (t[0] >> s) | (t[1] << (FLINT_BITS - s));
@@ -436,7 +434,7 @@ _div_2_gmp(mp_ptr qp, mp_ptr rp, mp_srcptr ap, mp_size_t an, mp_srcptr bp)
     else
     {
         flint_mpn_copyi(t, ap, an);
-        qp[an - 2] = __gmpn_divrem_2(qp, 0, t, an, bp);
+        qp[an - 2] = mpn_divrem_2(qp, 0, t, an, bp);
         if (rp != NULL)
         {
             rp[0] = t[0];
@@ -1023,8 +1021,8 @@ divrem_2_preinv1(mp_ptr qp, mp_ptr np, mp_size_t nn, mp_limb_t d1, mp_limb_t d0,
    divrem_2_preinv1 but computing the inverse itself. Without fast
    limb inversion, GMP's assembly mpn_divrem_2 is used when available. */
 #if FLINT_HAVE_NATIVE_mpn_divrem_2 && !FLINT_PREINVERT_LIMB_USE_NATIVE
-mp_limb_t __gmpn_divrem_2(mp_ptr, mp_size_t, mp_ptr, mp_size_t, mp_srcptr);
-# define DIV_QR_2_NORM(qp, np, nn, dp) __gmpn_divrem_2((qp), 0, (np), (nn), (dp))
+mp_limb_t mpn_divrem_2(mp_ptr, mp_size_t, mp_ptr, mp_size_t, mp_srcptr);
+# define DIV_QR_2_NORM(qp, np, nn, dp) mpn_divrem_2((qp), 0, (np), (nn), (dp))
 #else
 # define DIV_QR_2_NORM(qp, np, nn, dp) \
     divrem_2_preinv1((qp), (np), (nn), (dp)[1], (dp)[0], \

@@ -15,10 +15,10 @@
 
 TEST_FUNCTION_START(arf_dump_file, state)
 {
-    slong iter;
-
 /* assume tmpfile() is broken on windows */
 #if !defined(_MSC_VER) && !defined(__MINGW32__)
+    slong iter;
+
 
     /* just test no crashing... */
     for (iter = 0; iter < 1000 * 0.1 * flint_test_multiplier(); iter++)

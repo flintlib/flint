@@ -10,7 +10,8 @@
 */
 
 #include <ctype.h> /* isdigit */
-#include <stdint.h> /* intmax_t */
+#include <limits.h> /* INT_MAX */
+#include <stdint.h> /* intmax_t, WINT_MAX */
 #include <stdio.h>
 #include <string.h> /* memcpy, strncmp and strchr */
 #include <stdarg.h>

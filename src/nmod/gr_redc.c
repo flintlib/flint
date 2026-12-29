@@ -1880,7 +1880,9 @@ int __gr_nmod_redc_fast_methods_initialized = 0;
 gr_static_method_table __gr_nmod_redc_methods;
 gr_static_method_table __gr_nmod_redc_fast_methods;
 
-#pragma GCC diagnostic ignored "-Wcast-function-type"
+DIAGNOSTIC_PUSH
+DIAGNOSTIC_IGNORE_CAST_FUNCTION_TYPE
+
 #define GR_FUNCPTR_CAST (gr_funcptr)
 
 gr_method_tab_input __gr_nmod_redc_methods_input[] =
@@ -2054,6 +2056,8 @@ gr_method_tab_input __gr_nmod_redc_fast_methods_input[] =
     {GR_METHOD_POLY_DIVREM,     GR_FUNCPTR_CAST _gr_nmod_redc_fast_poly_divrem},
     {0,                         GR_FUNCPTR_CAST NULL},
 };
+
+DIAGNOSTIC_POP
 
 int
 gr_ctx_init_nmod_redc(gr_ctx_t ctx, ulong n)
