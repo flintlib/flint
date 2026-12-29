@@ -76,6 +76,11 @@ _arf_hyp(arf_t rs, arf_t rc, arf_t rt, const arf_t x, int which, slong prec, arf
 
     if (e > MP_REAL_EXP_FP_MAX_EXP)
     {
+        /* tanh and coth are +-(1 -+ tiny) for any huge argument (also
+           beyond the limit of exp, and for bignum exponents) */
+        if (which == HYP_TANH || which == HYP_COTH)
+            return _arf_one_plus_tiny(rt, xsgn, which == HYP_TANH, prec, rnd);
+
         if (e > ARF_EXP_MAGLIM(prec))
         {
             if (rs != NULL) arf_nan(rs);
@@ -86,9 +91,6 @@ _arf_hyp(arf_t rs, arf_t rc, arf_t rt, const arf_t x, int which, slong prec, arf
 
         switch (which)
         {
-            case HYP_TANH:
-            case HYP_COTH:
-                return _arf_one_plus_tiny(rt, xsgn, which == HYP_TANH, prec, rnd);
             case HYP_SECH:
             case HYP_CSCH:
                 /* 2 exp(-|x|) (1 -+ delta) */
