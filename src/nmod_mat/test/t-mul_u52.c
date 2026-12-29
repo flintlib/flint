@@ -172,6 +172,22 @@ TEST_FUNCTION_START(nmod_mat_mul_u52, state)
                 break;
         }
 
+        /* sometimes one large dimension, with enough products (10^6) for a
+           split over two threads: many blocks of rows (MC = 96); or more
+           columns than a block has (NC = 2048), with one thread, or split
+           over several (each of them then has fewer columns than NC) */
+        if (i % 30 == 0)
+        {
+            m = 10 + n_randint(state, 11);
+            k = 50 + n_randint(state, 21);
+            n = 2049 + n_randint(state, 200);
+
+            if (i % 60 == 0)
+                FLINT_SWAP(slong, m, n);
+            else
+                flint_set_num_threads(i % 120 == 30 ? 1 : max_threads);
+        }
+
         if (n_randint(state, 50) == 0)
         {
             switch (n_randint(state, 3))
