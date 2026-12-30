@@ -30,7 +30,7 @@ _nf_elem_equal(const nf_elem_t a, const nf_elem_t b, const nf_t nf)
         if (fmpz_equal(aden, bden))
             return fmpz_equal(anum, bnum);
 
-        d = fmpz_bits(aden) - fmpz_bits(bden) + 1;
+        d = fmpz_bits(bden) - fmpz_bits(aden) + 1;
 
         bits1 = fmpz_bits(anum);
         bits2 = fmpz_bits(bnum);
@@ -66,7 +66,7 @@ _nf_elem_equal(const nf_elem_t a, const nf_elem_t b, const nf_t nf)
         if (fmpz_equal(aden, bden))
             return fmpz_equal(anum, bnum) && fmpz_equal(anum + 1, bnum + 1);
 
-        d = fmpz_bits(aden) - fmpz_bits(bden) + 1;
+        d = fmpz_bits(bden) - fmpz_bits(aden) + 1;
 
         bits1 = fmpz_bits(anum + 1);
         bits2 = fmpz_bits(bnum + 1);
