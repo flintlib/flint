@@ -120,6 +120,19 @@ TEST_FUNCTION_START(fq_zech_ctx_init_ui, state)
         fq_zech_ctx_clear(ctx);
 
         nmod_poly_clear(m);
+
+        /* c*x is irreducible but not primitive; over GF(2) and GF(3)
+           its powers 1, 0 used to pass the check */
+        for (i = 0; i < 3; i++)
+        {
+            nmod_poly_init(m, primes[i]);
+            nmod_poly_set_coeff_ui(m, 1, primes[i] - 1);
+            ok = fq_zech_ctx_init_modulus_check(ctx, m, "a");
+            if (ok)
+                TEST_FUNCTION_FAIL("%wu*x mod %wu accepted\n", primes[i] - 1, primes[i]);
+            fq_zech_ctx_clear(ctx);
+            nmod_poly_clear(m);
+        }
     }
 
     /* zero is printed as 0 (assume tmpfile() is broken on windows) */

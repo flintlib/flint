@@ -219,7 +219,9 @@ fq_zech_ctx_init_fq_nmod_ctx_check(fq_zech_ctx_t ctx, fq_nmod_ctx_t ctx2)
     {
         result = _nmod_poly_evaluate_ui(r->coeffs, r->length, up);
 
-        if (n_reverse_table[result] != ctx->qm1)
+        /* the generator must be nonzero (a modulus c*x is not primitive,
+           and its powers 1, 0 are distinct for q = 3) */
+        if (fq_nmod_is_zero(gen, ctx2) || n_reverse_table[result] != ctx->qm1)
         {
             fq_nmod_clear(r, ctx2);
             fq_nmod_clear(gen, ctx2);
