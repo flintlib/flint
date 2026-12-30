@@ -54,6 +54,7 @@
 #include "t-thetanull.c"
 #include "t-turing_method_bound.c"
 #include "t-xi.c"
+#include "t-zeta.c"
 #include "t-zeta_bound.c"
 #include "t-zeta_jet.c"
 #include "t-zeta_jet_rs.c"
@@ -111,6 +112,7 @@ test_struct tests[] =
     TEST_FUNCTION(acb_dirichlet_thetanull),
     TEST_FUNCTION(acb_dirichlet_turing_method_bound),
     TEST_FUNCTION(acb_dirichlet_xi),
+    TEST_FUNCTION(acb_dirichlet_zeta),
     TEST_FUNCTION(acb_dirichlet_zeta_bound),
     TEST_FUNCTION(acb_dirichlet_zeta_jet),
     TEST_FUNCTION(acb_dirichlet_zeta_jet_rs),

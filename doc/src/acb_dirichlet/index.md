@@ -287,7 +287,8 @@ $|\operatorname{Re}(s)| \le 10 + p/10$ at precision $p$, the approximate
 functional equation (`acb_dirichlet_l_fmpq_afe_jet`) when $s$ is an exact
 real number which is a rational number of small height (in practice a
 dyadic number such as $1/2$ or $-3/4$) and the precision is high enough
-for this to be faster, and
+for this to be faster, the Euler product
+(`acb_dirichlet_l_euler_product`) for larger $\operatorname{Re}(s)$, and
 Euler–Maclaurin summation otherwise, after the reflection formula for
 $\operatorname{Re}(s) < 0$. The result is indeterminate if $s$ contains
 the pole $s = 1$.
