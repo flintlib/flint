@@ -41,6 +41,10 @@ int fmpz_pow_cache_mulpow_ui(
 
     if (k > 100)
     {
+        /* fail rather than throw if the power is too large */
+        if (_fmpz_pow_ui_is_not_feasible(fmpz_bits(T->powers + 1), k))
+            return 0;
+
         fmpz_pow_ui(T->tmp, T->powers + 1, k);
         fmpz_mul(a, b, T->tmp);
         return 1;
