@@ -356,7 +356,9 @@ class HtmlRenderer:
         if p.params is not None:
             params = []
             for prm in p.params:
-                params.append('<span class="p-arg">%s</span>' % self.param_html(prm))
+                # a function pointer is long: let it wrap
+                cls = "p-arg p-fun" if "(" in prm else "p-arg"
+                params.append('<span class="%s">%s</span>' % (cls, self.param_html(prm)))
             out.append('(<span class="p-args">%s</span>)' % ", ".join(params))
         idattr = ' id="%s"' % esc(p.name) if anchor else ""
         srcurl = self.site.source_url(p.name) if src else None
