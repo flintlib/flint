@@ -127,5 +127,52 @@ TEST_FUNCTION_START(fmpz_poly_xgcd_modular, state)
         fmpz_poly_clear(t);
     }
 
+    /* Two constants (this used to loop forever) */
+    for (i = 0; i < 100 * flint_test_multiplier(); i++)
+    {
+        fmpz_poly_t f, g, s, t;
+        fmpz_t r, a, b, c;
+
+        fmpz_poly_init(f);
+        fmpz_poly_init(g);
+        fmpz_poly_init(s);
+        fmpz_poly_init(t);
+        fmpz_init(r);
+        fmpz_init(a);
+        fmpz_init(b);
+        fmpz_init(c);
+
+        fmpz_randtest_not_zero(a, state, 1 + n_randint(state, 100));
+        fmpz_randtest_not_zero(b, state, 1 + n_randint(state, 100));
+        fmpz_poly_set_fmpz(f, a);
+        fmpz_poly_set_fmpz(g, b);
+
+        fmpz_poly_xgcd_modular(r, s, t, f, g);
+
+        if (!fmpz_is_one(r))
+            TEST_FUNCTION_FAIL("constants: r = %{fmpz}\n", r);
+
+        fmpz_gcd(c, a, b);
+        if (fmpz_is_one(c))
+        {
+            fmpz_poly_mul(s, s, f);
+            fmpz_poly_mul(t, t, g);
+            fmpz_poly_add(s, s, t);
+
+            if (!fmpz_poly_is_one(s))
+                TEST_FUNCTION_FAIL("constants: s * f + t * g != 1\n"
+                    "f = %{fmpz_poly}\ng = %{fmpz_poly}\n", f, g);
+        }
+
+        fmpz_poly_clear(f);
+        fmpz_poly_clear(g);
+        fmpz_poly_clear(s);
+        fmpz_poly_clear(t);
+        fmpz_clear(r);
+        fmpz_clear(a);
+        fmpz_clear(b);
+        fmpz_clear(c);
+    }
+
     TEST_FUNCTION_END(state);
 }

@@ -33,6 +33,23 @@ void _fmpz_poly_xgcd_modular(fmpz_t r, fmpz * s, fmpz * t,
     if (fmpz_is_zero(r))
         return;
 
+    /* Two constants: r = 1 and no s, t satisfy the degree bounds, so the
+       modular algorithm would not terminate. Return constants with
+       s f + t g = 1 if they exist. */
+    if (len1 == 1)
+    {
+        fmpz_t d;
+        fmpz_init(d);
+        fmpz_xgcd(d, s, t, poly1, poly2);
+        if (!fmpz_is_one(d))
+        {
+            fmpz_zero(s);
+            fmpz_zero(t);
+        }
+        fmpz_clear(d);
+        return;
+    }
+
     fmpz_init(prod);
     fmpz_one(prod);
 

@@ -1610,9 +1610,12 @@ cofactors by the Chinese remainder theorem until the identity is
 proved by a size bound.
 
 ::: details
-If both $f$ and $g$ are nonzero, $s$ and $t$ are unique and their
-coefficients are minors of the Sylvester matrix, so they are integers.
-$f$ and $g$ need not be primitive.
+If both $f$ and $g$ are nonzero and not both constant, $s$ and $t$ are
+unique and their coefficients are minors of the Sylvester matrix, so
+they are integers. $f$ and $g$ need not be primitive. If $f$ and $g$
+are both nonzero constants, $r = 1$ and no $s$, $t$ satisfy the degree
+bounds; $s$ and $t$ are then set to constants with $sf + tg = 1$ if
+$\gcd(f, g) = 1$, and to zero otherwise.
 
 The underscore versions require $\mathit{len1} \ge \mathit{len2} > 0$,
 write $\mathit{len2}$ coefficients to $s$ and $\mathit{len1}$ to $t$
