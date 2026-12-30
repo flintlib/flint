@@ -208,7 +208,8 @@ class HtmlRenderer:
         if kind == "unresolved":
             self.site.warn("unresolved link target %r" % target, self.where())
             return '<span class="broken">%s</span>' % (self.inline(nd.children) or esc(target))
-        text = self.inline(nd.children) if nd.children else (self.inline(default) if default else esc(target))
+        # code in the text is not auto-linked: HTML has no nested links
+        text = self.plain_inline(nd.children or default) if nd.children or default else esc(target)
         if kind == "external":
             cls = ' class="ext"' if not nd.get("bare") else ' class="ext url"'
             return '<a%s href="%s">%s</a>' % (cls, esc(url), text)

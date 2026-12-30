@@ -159,6 +159,8 @@ summary: One sentence.                 (shown only on the cards linking to the p
 `n_mulmod2_preinv`        code; auto-linked when it names a documented symbol
 $ab \bmod n$              inline math;   $$ ... $$ display math
 [](algorithms/shoup)      link with automatic text (page title / "Theorem 2" / symbol)
+[](fmpz_factor)           link to a module, even if there is a symbol of this name
+                          (for the symbol: `fmpz_factor`)
 [text](#thm-correct)      link to a numbered block on this page
 [@GraMol2010]             citation;  [@GraMon1994, §9]  with a locator
 

@@ -97,7 +97,7 @@ Polynomials with integer coefficients have the type `fmpz_poly_t`
 ([](fmpz_poly)). This program builds $f = x^{12} - 1$ and
 $g = (x + 1)^3$, divides one by the other, computes their GCD, evaluates
 $f$ at 10 and factors $f$ into irreducible polynomials with
-[](fmpz_poly_factor).
+`fmpz_poly_factor`.
 
 ```c example name=tutorial_first_fmpz_poly
 #include <flint/flint.h>
