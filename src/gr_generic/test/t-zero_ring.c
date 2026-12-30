@@ -11,6 +11,7 @@
 
 #include "test_helpers.h"
 #include "fmpz.h"
+#include "arb.h"
 #include "gr.h"
 #include "gr_poly.h"
 #include "gr_mpoly.h"
@@ -149,6 +150,61 @@ TEST_FUNCTION_START(gr_generic_zero_ring, state)
             fail |= zr_check_wrappers(R, T_UNKNOWN, T_TRUE);
             gr_ctx_clear(R);
         }
+    }
+
+    /* quotient rings over RR with an inexact modulus */
+    {
+        gr_ctx_t RR, Q1, Q2;
+        gr_poly_t f, g;
+        arb_t c;
+        gr_ptr x, y;
+        int status;
+
+        gr_ctx_init_real_arb(RR, 64);
+        gr_poly_init(f, RR);
+        gr_poly_init(g, RR);
+        arb_init(c);
+
+        arb_set_d(c, 1.0);
+        mag_set_d(arb_radref(c), 0.25);
+
+        /* x^2 + [1 +/- 0.25] */
+        GR_MUST_SUCCEED(gr_poly_set_coeff_si(f, 2, 1, RR));
+        GR_MUST_SUCCEED(gr_poly_set_coeff_scalar(f, 0, c, RR));
+        gr_ctx_init_gr_poly_quotient(Q1, RR, f);
+        gr_ctx_init_gr_poly_quotient(Q2, RR, f);
+
+        x = gr_heap_init(Q1);
+        y = gr_heap_init(Q2);
+        GR_MUST_SUCCEED(gr_one(x, Q1));
+
+        /* the moduli cannot be compared, so the conversion is not
+           known to be invalid */
+        status = gr_set_other(y, x, Q1, Q2);
+        if (status == GR_DOMAIN)
+        {
+            flint_printf("FAIL: set_other between quotient rings with incomparable moduli\n");
+            fail = 1;
+        }
+
+        /* [1 +/- 0.25] x + 3 is not known to be non-monic */
+        GR_MUST_SUCCEED(gr_poly_set_coeff_scalar(g, 1, c, RR));
+        GR_MUST_SUCCEED(gr_poly_set_coeff_si(g, 0, 3, RR));
+        status = gr_poly_quotient_ctx_refine(Q1, g);
+        if (status == GR_DOMAIN)
+        {
+            flint_printf("FAIL: gr_poly_quotient_ctx_refine with possibly monic modulus\n");
+            fail = 1;
+        }
+
+        gr_heap_clear(x, Q1);
+        gr_heap_clear(y, Q2);
+        gr_ctx_clear(Q1);
+        gr_ctx_clear(Q2);
+        gr_poly_clear(f, RR);
+        gr_poly_clear(g, RR);
+        arb_clear(c);
+        gr_ctx_clear(RR);
     }
 
     fmpz_clear(n);

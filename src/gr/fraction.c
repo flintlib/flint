@@ -434,7 +434,7 @@ _gr_fraction_equal(gr_srcptr x, gr_srcptr y, gr_fraction_ctx_t ctx)
         status = gr_mul(t, a, d, domain_ctx);
         status |= gr_mul(u, b, c, domain_ctx);
 
-        eq = (status == GR_UNABLE) ? T_UNKNOWN : gr_equal(t, u, domain_ctx);
+        eq = (status != GR_SUCCESS) ? T_UNKNOWN : gr_equal(t, u, domain_ctx);
 
         GR_TMP_CLEAR2(t, u, domain_ctx);
 
@@ -500,7 +500,7 @@ _gr_fraction_is_neg_one(gr_srcptr x, gr_fraction_ctx_t ctx)
 
         GR_TMP_INIT(t, domain_ctx);
         status = gr_neg(t, b, domain_ctx);
-        eq = (status == GR_UNABLE) ? T_UNKNOWN : gr_equal(a, t, domain_ctx);
+        eq = (status != GR_SUCCESS) ? T_UNKNOWN : gr_equal(a, t, domain_ctx);
         GR_TMP_CLEAR(t, domain_ctx);
 
         return eq;

@@ -533,12 +533,14 @@ _gr_poly_quotient_set_other(gr_poly_t res, gr_srcptr x, gr_ctx_t x_ctx, gr_ctx_t
         /* Same base ring: allowed only if the moduli agree
            (e.g. two contexts representing the same ring), since
            a general map between quotient rings is not canonical. */
-        if (gr_poly_equal(MODULUS(x_ctx), MODULUS(ctx), BASE(ctx)) == T_TRUE)
+        truth_t equal = gr_poly_equal(MODULUS(x_ctx), MODULUS(ctx), BASE(ctx));
+
+        if (equal == T_TRUE)
         {
             int status = gr_poly_set(res, x, BASE(ctx));
             return status | _reduce(res, ctx);
         }
-        return GR_DOMAIN;
+        return (equal == T_FALSE) ? GR_DOMAIN : GR_UNABLE;
     }
     else
     {
@@ -1262,8 +1264,12 @@ gr_poly_quotient_ctx_refine(gr_ctx_t ctx, const gr_poly_t new_modulus)
     if (new_modulus->length < 2)
         return GR_DOMAIN;
 
-    if (gr_is_one(GR_ENTRY(new_modulus->coeffs, new_modulus->length - 1, q->base->sizeof_elem), q->base) != T_TRUE)
-        return GR_DOMAIN;
+    {
+        truth_t monic = gr_is_one(GR_ENTRY(new_modulus->coeffs, new_modulus->length - 1, q->base->sizeof_elem), q->base);
+
+        if (monic != T_TRUE)
+            return (monic == T_FALSE) ? GR_DOMAIN : GR_UNABLE;
+    }
 
     m = _mod_new(new_modulus, q->base);
 
