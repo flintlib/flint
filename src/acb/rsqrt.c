@@ -286,7 +286,7 @@ acb_rsqrt_wide(acb_t res, const acb_t z, slong prec)
         arb_get_mag_reverse(cy, acb_imagref(z));
 
         if (!symmetric)
-            mag_rsqrt_re_quadrant2_lower(cx, ax, cy);
+            mag_rsqrt_re_quadrant2_upper(cx, ax, cy);
         mag_rsqrt_re_quadrant2_upper(dx, ax, dy);
 
         mag_one(bx);
