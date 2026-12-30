@@ -74,5 +74,26 @@ TEST_FUNCTION_START(gr_series_mod, state)
         gr_ctx_clear(R);
     }
 
+    /* 0 / 0 = 0 in the zero ring */
+    for (iter = 0; iter < 5; iter++)
+    {
+        gr_ptr x, q;
+
+        gr_ctx_init_nmod(R, 1);
+        gr_series_mod_ctx_init(Rx, R, iter);
+        GR_TMP_INIT2(x, q, Rx);
+
+        if (gr_div(q, x, x, Rx) != GR_SUCCESS || gr_inv(q, x, Rx) != GR_SUCCESS)
+        {
+            flint_printf("FAIL: zero ring\n");
+            gr_ctx_println(Rx);
+            flint_abort();
+        }
+
+        GR_TMP_CLEAR2(x, q, Rx);
+        gr_ctx_clear(Rx);
+        gr_ctx_clear(R);
+    }
+
     TEST_FUNCTION_END(state);
 }

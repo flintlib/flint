@@ -311,6 +311,10 @@ int gr_series_mod_div(gr_poly_t res, const gr_poly_t x, const gr_poly_t y, gr_ct
     if (gr_ctx_is_approx_commutative_ring(ctx) != T_TRUE)
         return GR_UNABLE;
 
+    /* 0 / 0 = 0 in the zero ring */
+    if (y->length == 0 && gr_ctx_is_zero_ring(GR_SERIES_MOD_ELEM_CTX(ctx)) == T_TRUE)
+        return gr_poly_zero(res, GR_SERIES_MOD_ELEM_CTX(ctx));
+
     /* The quotient 0 / y is only unique if y(0) is not a zero divisor. */
     if (x->length == 0 && y->length != 0 && GR_SERIES_MOD_N(ctx) != 0)
     {
