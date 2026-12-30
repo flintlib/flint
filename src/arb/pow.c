@@ -382,6 +382,13 @@ generic:
         arb_t t;
         arf_t R;
 
+        /* with an infinite endpoint, t below would contain 0 again */
+        if (!arb_is_finite(x))
+        {
+            arb_indeterminate(z);
+            return;
+        }
+
         prec = FLINT_MIN(prec, MAG_BITS);
 
         arf_init(R);
