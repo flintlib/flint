@@ -226,10 +226,27 @@ slong _fmpz_mat_minpoly_modular(fmpz * rop, const fmpz_mat_t op)
         oldlen = 0;
         len = 0;
 
-        for ( ; fmpz_bits(m) <= bound; )
+        /*
+           The degree of the minimal polynomial modulo p is at most its
+           degree over Z, and smaller for finitely many bad primes. A
+           prime giving a larger degree than the previous ones shows that
+           all of these were bad, and one giving a smaller degree is bad.
+
+           The result is accepted once it is unchanged by a new prime, or
+           once the product of the primes exceeds the bound, and if f(A) v
+           = 0 for the generators v found modulo the primes. The Krylov
+           spaces of these generators span the whole space modulo p, and
+           hence over Q, so this shows that f(A) = 0, and since f is monic
+           and its degree is at most that of the minimal polynomial, that
+           f is the minimal polynomial. The bound alone does not suffice,
+           since the primes used so far may all be bad.
+        */
+        for (;;)
         {
             nmod_mat_t mat;
             nmod_poly_t poly;
+            slong plen;
+            int done;
 
             p = n_nextprime(p, 0);
 
@@ -242,29 +259,33 @@ slong _fmpz_mat_minpoly_modular(fmpz * rop, const fmpz_mat_t op)
             fmpz_mat_get_nmod_mat(mat, op);
             nmod_mat_minpoly_with_gens(poly, mat, P);
 
-            len = poly->length;
+            plen = poly->length;
 
-            if (oldlen != 0 && len > oldlen)
+            if (plen < oldlen)
             {
-               /* all previous primes were bad, discard */
-
-               fmpz_one(m);
-               oldlen = len;
-
-               for (i = 0; i < n + 1; i++)
-                  fmpz_zero(rop + i);
-
-               for (i = 0; i < n; i++)
-                  Q[i] = 0;
-            } else if (len < oldlen)
-            {
-               /* this prime was bad, skip */
+               /* this prime is bad, skip it */
 
                nmod_mat_clear(mat);
                nmod_poly_clear(poly);
 
                continue;
             }
+
+            if (plen > oldlen)
+            {
+               /* all previous primes were bad, discard them */
+
+               fmpz_one(m);
+               oldlen = plen;
+
+               _fmpz_vec_zero(rop, n + 1);
+               _fmpz_vec_zero(rold, n + 1);
+
+               for (i = 0; i < n; i++)
+                  Q[i] = 0;
+            }
+
+            len = plen;
 
             for (i = 0; i < n; i++)
                Q[i] |= P[i];
@@ -273,6 +294,9 @@ slong _fmpz_mat_minpoly_modular(fmpz * rop, const fmpz_mat_t op)
                               poly->length, poly->mod.n, poly->mod.ninv, 1);
 
             fmpz_mul_ui(m, m, p);
+
+            nmod_mat_clear(mat);
+            nmod_poly_clear(poly);
 
             /* check if stabilised */
             for (i = 0; i < len; i++)
@@ -284,52 +308,39 @@ slong _fmpz_mat_minpoly_modular(fmpz * rop, const fmpz_mat_t op)
             for (j = 0; j < len; j++)
                fmpz_set(rold + j, rop + j);
 
-            if (i == len) /* stabilised */
+            if (i != len && fmpz_bits(m) <= bound)
+               continue;
+
+            /* check that f(A) v = 0 for all generators v */
+            done = 1;
+
+            for (i = 0; i < n && done; i++)
             {
-               for (i = 0; i < n; i++)
+               if (Q[i] == 1)
                {
-                  if (Q[i] == 1)
+                  fmpz_mat_zero(v1);
+                  fmpz_mat_zero(v3);
+
+                  fmpz_set_ui(fmpz_mat_entry(v1, i, 0), 1);
+
+                  for (j = 0; j < len; j++)
                   {
-                     fmpz_mat_zero(v1);
-                     fmpz_mat_zero(v3);
+                     fmpz_mat_scalar_mul_fmpz(v2, v1, rop + j);
+                     fmpz_mat_add(v3, v3, v2);
 
-                     fmpz_set_ui(fmpz_mat_entry(v1, i, 0), 1);
-
-                     for (j = 0; j < len; j++)
+                     if (j != len - 1)
                      {
-                        fmpz_mat_scalar_mul_fmpz(v2, v1, rop + j);
-                        fmpz_mat_add(v3, v3, v2);
-
-                        if (j != len - 1)
-                        {
-                           fmpz_mat_mul(v2, op, v1);
-                           fmpz_mat_swap(v1, v2);
-                        }
+                        fmpz_mat_mul(v2, op, v1);
+                        fmpz_mat_swap(v1, v2);
                      }
-
-                     /* check f(A)v = 0 */
-                     for (j = 0; j < n; j++)
-                     {
-                        if (!fmpz_is_zero(fmpz_mat_entry(v3, j, 0)))
-                            break;
-                     }
-
-                     if (j != n)
-                        break;
                   }
-               }
 
-               /* if f(A)v = 0 for all generators v, we are done */
-               if (i == n)
-               {
-                  nmod_mat_clear(mat);
-                  nmod_poly_clear(poly);
-                  break;
+                  done = fmpz_mat_is_zero(v3);
                }
             }
 
-            nmod_mat_clear(mat);
-            nmod_poly_clear(poly);
+            if (done)
+               break;
         }
 
         flint_free(P);
