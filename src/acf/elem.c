@@ -244,7 +244,8 @@ _acf_elem_inner(arf_t R1, arf_t R2, arf_t R3, arf_t R4, int f, const arf_t a, co
                     arf_mul_2exp_si(T, T, -1);
                     _acf_pi_mul(T, T, p + _acf_exp_clamped(T) + 4, p);
                     arf_exp(E, T, p, ARF_RND_FAST);
-                    einex = 1;
+                    /* (exp(0) = 1 exactly, for x = 1) */
+                    einex = !arf_is_zero(T);
                 }
                 cinex |= arf_mul(R1, E, C, p, ARF_RND_DOWN);
                 sinex |= arf_mul(R2, E, S, p, ARF_RND_DOWN);

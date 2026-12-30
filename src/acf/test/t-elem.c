@@ -983,5 +983,51 @@ TEST_FUNCTION_START(acf_elem, state)
         acb_clear(w);
     }
 
+    /* 1^y = 1 exactly for nonreal y: the inexact flags must be zero in
+       every strict mode */
+    for (iter = 0; iter < 100 * flint_test_multiplier(); iter++)
+    {
+        acf_t x, y, r;
+        slong prec = 2 + n_randint(state, 300);
+        int k, st;
+
+        acf_init(x);
+        acf_init(y);
+        acf_init(r);
+
+        arf_one(acf_realref(x));
+        arf_randtest(acf_realref(y), state, 1 + n_randint(state, 100), 4);
+        do {
+            arf_randtest(acf_imagref(y), state, 1 + n_randint(state, 100), 4);
+        } while (arf_is_zero(acf_imagref(y)));
+
+        for (k = 0; k < ARF_RND_FAST; k++)
+        {
+            if (n_randint(state, 2))
+            {
+                st = acf_pow(r, x, y, prec, k);
+            }
+            else
+            {
+                acf_set(r, x);
+                st = acf_pow(r, r, y, prec, k);
+            }
+
+            if (!arf_is_one(acf_realref(r)) || !arf_is_zero(acf_imagref(r)) || st != 0)
+            {
+                flint_printf("FAIL: 1^y, rnd = %d, status %d\n", k, st);
+                flint_printf("y = "); arf_printd(acf_realref(y), 20); flint_printf(" + i*");
+                arf_printd(acf_imagref(y), 20); flint_printf("\n");
+                flint_printf("r = "); arf_printd(acf_realref(r), 20); flint_printf(" + i*");
+                arf_printd(acf_imagref(r), 20); flint_printf("\n");
+                flint_abort();
+            }
+        }
+
+        acf_clear(x);
+        acf_clear(y);
+        acf_clear(r);
+    }
+
     TEST_FUNCTION_END(state);
 }
