@@ -69,6 +69,8 @@ void _qadic_exp_rectangular(fmpz *rop, const fmpz *op, slong v, slong len,
 
             fmpz_pow_ui(x + len, p, v);
             _fmpz_vec_scalar_mul_fmpz(x, op, len, x + len);
+            /* op need not be reduced modulo p^(N - v) */
+            _fmpz_vec_scalar_mod_fmpz(x, x, len, pN);
 
             _fmpz_poly_mul(rop, x, len, x, len);
             if (*p != WORD(2))
