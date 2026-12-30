@@ -21,22 +21,33 @@ TEST_FUNCTION_START(fmpz_combit, state)
     for (i = 0; i < 10000 * flint_test_multiplier(); i++)
     {
         ulong j;
-        fmpz_t a;
+        fmpz_t a, d;
         mpz_t b, c;
 
         fmpz_init(a);
+        fmpz_init(d);
         mpz_init(b);
         mpz_init(c);
 
         fmpz_randtest(a, state, 2 * FLINT_BITS);
-        fmpz_get_mpz(b, a);
         j = n_randint(state, 3 * FLINT_BITS);
+
+        /* here changing bit 0 gives a number that is not small */
+        if (i == 0)
+        {
+            fmpz_set_si(a, COEFF_MIN);
+            j = 0;
+        }
+
+        fmpz_get_mpz(b, a);
 
         fmpz_combit(a, j);
         mpz_combit(b, j);
         fmpz_get_mpz(c, a);
+        fmpz_set_mpz(d, b);
 
-        result = (mpz_cmp(b, c) == 0) && _fmpz_is_canonical(a);
+        result = (mpz_cmp(b, c) == 0) && _fmpz_is_canonical(a)
+                                      && fmpz_equal(a, d);
 
         if (!result)
         {
@@ -49,6 +60,7 @@ TEST_FUNCTION_START(fmpz_combit, state)
         }
 
         fmpz_clear(a);
+        fmpz_clear(d);
         mpz_clear(c);
         mpz_clear(b);
     }
