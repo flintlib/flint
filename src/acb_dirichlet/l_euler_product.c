@@ -20,7 +20,7 @@ acb_dirichlet_l_euler_product(acb_t res, const acb_t s,
     const dirichlet_group_t G, const dirichlet_char_t chi, slong prec)
 {
     arf_t left;
-    slong wp, powprec, left_s, acc;
+    slong extra, wp, powprec, left_s, acc;
     ulong val, p, p_limit;
     double p_needed_approx, powmag, logp, errmag;
     int is_real, is_int;
@@ -72,6 +72,13 @@ acb_dirichlet_l_euler_product(acb_t res, const acb_t s,
     /* Heuristic. */
     wp = prec + FLINT_BIT_COUNT(prec) + (prec / left_s) + 4;
 
+    /* Extra precision for the powers, since log(p) is multiplied by im(s). */
+    extra = 0;
+    if (arf_cmpabs_2exp_si(arb_midref(acb_imagref(s)), wp) > 0)
+        extra = wp;
+    else if (arf_cmpabs_2exp_si(arb_midref(acb_imagref(s)), 0) > 0)
+        extra = arf_abs_bound_lt_2exp_si(arb_midref(acb_imagref(s)));
+
     /* Don't work too hard if a small s was passed as input. */
     p_limit = 100 + prec * sqrt(prec);
 
@@ -122,13 +129,13 @@ acb_dirichlet_l_euler_product(acb_t res, const acb_t s,
 
             if (is_int)
             {
-                acb_pow(t, t, s, powprec);
+                acb_pow(t, t, s, powprec + extra);
                 acb_set_round(u, v, powprec);
                 acb_div(t, u, t, powprec);
             }
             else
             {
-                acb_pow(t, t, negs, powprec);
+                acb_pow(t, t, negs, powprec + extra);
                 acb_set_round(u, v, powprec);
                 acb_mul(t, u, t, powprec);
             }

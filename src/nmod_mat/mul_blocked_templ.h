@@ -65,8 +65,9 @@
       BT_FOLD(acc, C, ctx)     in-loop reduction keeping acc congruent
       BT_FINISH(acc, C, ctx)   accumulator -> canonical residues
       BT_FINISH_TILE(c, ldc, raw, C, ctx)   optional: instead of BT_FINISH
-                               and BT_STORE_C per accumulator, one call
-                               storing the whole tile raw[MR][NACC] to c
+                               and BT_STORE_C per accumulator (which are then
+                               not used), one call storing the whole tile
+                               raw[MR][NACC] to c
 
     The microkernel computes, for an MR x NR tile c of C with row stride
     ldc, c = Ap*Bp over kc if first is set and c += Ap*Bp otherwise, where

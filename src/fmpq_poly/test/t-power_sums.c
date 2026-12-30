@@ -137,6 +137,51 @@ TEST_FUNCTION_START(fmpq_poly_power_sums, state)
         fmpz_poly_clear(bz);
     }
 
+    /* Check short series, and aliasing in power_sums_to_poly */
+    for (i = 0; i < 100 * flint_test_multiplier(); i++)
+    {
+        slong n = n_randint(state, 20);
+
+        fmpq_poly_init(a);
+        fmpq_poly_init(b);
+        fmpq_poly_init(c);
+
+        fmpq_poly_randtest_not_zero(a, state, 1 + n_randint(state, 15), 30);
+
+        fmpq_poly_power_sums(b, a, n);
+        fmpq_poly_power_sums(c, a, 20);
+        fmpq_poly_truncate(c, n);
+
+        if (!fmpq_poly_equal(b, c))
+        {
+            flint_printf("FAIL: short power sums\n");
+            flint_printf("n = %wd\n\n", n);
+            fmpq_poly_print(a), flint_printf("\n\n");
+            fmpq_poly_print(b), flint_printf("\n\n");
+            fmpq_poly_print(c), flint_printf("\n\n");
+            fflush(stdout);
+            flint_abort();
+        }
+
+        fmpq_poly_power_sums(b, a, 20);
+        fmpq_poly_power_sums_to_poly(c, b);
+        fmpq_poly_power_sums_to_poly(b, b);
+
+        if (!fmpq_poly_equal(b, c))
+        {
+            flint_printf("FAIL: aliasing in power sums to poly\n");
+            fmpq_poly_print(a), flint_printf("\n\n");
+            fmpq_poly_print(b), flint_printf("\n\n");
+            fmpq_poly_print(c), flint_printf("\n\n");
+            fflush(stdout);
+            flint_abort();
+        }
+
+        fmpq_poly_clear(a);
+        fmpq_poly_clear(b);
+        fmpq_poly_clear(c);
+    }
+
     /* Check that the product of polynomials correspond to the sum of Power sums series */
     /* (and aliasing of fmpq_poly_power_sums)                                           */
     for (i = 0; i < 20 * flint_test_multiplier(); i++)

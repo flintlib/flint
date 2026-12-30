@@ -773,7 +773,9 @@ I(a,b;z) = \frac{\Gamma(a+b)}{\Gamma(b)} z^a\,
 {}_2\mathbf{F}_1(a, 1-b, a+1, z).
 $$
 With these definitions both functions are undefined for nonpositive
-integer $a$, and $I$ is undefined for nonpositive integer $a + b$.
+integer $a$, and $I$ is undefined for nonpositive integer $a + b$,
+except that $B(a,b;z)$ is defined if $b$ is an integer with $0 < b <
+-a$, as the series then terminates before the pole.
 :::
 :::
 

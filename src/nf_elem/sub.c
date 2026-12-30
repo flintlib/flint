@@ -267,9 +267,13 @@ nf_elem_fmpq_sub(nf_elem_t a, const fmpq_t c, const nf_elem_t b, const nf_t nf)
         {
             fmpz_set(num, fmpq_numref(c));
             fmpz_set(den, fmpq_denref(c));
+            fmpz_zero(num + 1);
         }
         else if (len == 1)
+        {
             _fmpq_sub(num, den, fmpq_numref(c), fmpq_denref(c), num2, den2);
+            fmpz_zero(num + 1);
+        }
         else
         {
             /* fast path */

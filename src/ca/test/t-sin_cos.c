@@ -67,6 +67,28 @@ TEST_FUNCTION_START(ca_sin_cos, state)
                 flint_abort();
             }
 
+            /* aliasing */
+            ca_set(s2, x, ctx);
+            ca_sin_cos_direct(s2, c2, s2, ctx);
+            ca_set(c3, x, ctx);
+            ca_sin_cos_direct(s3, c3, c3, ctx);
+
+            if (ca_check_equal(s1, s2, ctx) == T_FALSE ||
+                ca_check_equal(c1, c2, ctx) == T_FALSE ||
+                ca_check_equal(s1, s3, ctx) == T_FALSE ||
+                ca_check_equal(c1, c3, ctx) == T_FALSE)
+            {
+                flint_printf("FAIL (aliasing)\n\n");
+                flint_printf("x = "); ca_print(x, ctx); flint_printf("\n\n");
+                flint_printf("s1 = "); ca_print(s1, ctx); flint_printf("\n\n");
+                flint_printf("c1 = "); ca_print(c1, ctx); flint_printf("\n\n");
+                flint_printf("s2 = "); ca_print(s2, ctx); flint_printf("\n\n");
+                flint_printf("c2 = "); ca_print(c2, ctx); flint_printf("\n\n");
+                flint_printf("s3 = "); ca_print(s3, ctx); flint_printf("\n\n");
+                flint_printf("c3 = "); ca_print(c3, ctx); flint_printf("\n\n");
+                flint_abort();
+            }
+
             ca_clear(x, ctx);
             ca_clear(s1, ctx);
             ca_clear(c1, ctx);

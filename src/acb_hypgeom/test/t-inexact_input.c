@@ -229,6 +229,43 @@ TEST_FUNCTION_START(acb_hypgeom_inexact_input, state)
         mag_clear(m); mag_clear(w);
     }
 
+    /* Monotone cases where a few bits are attainable: the first
+       result was accepted, however wide. */
+    for (iter = 5; iter <= 8; iter++)
+    {
+        acb_t a, z, r;
+        mag_t m;
+        int kind;
+
+        acb_init(a); acb_init(z); acb_init(r);
+        mag_init(m);
+
+        mag_set_ui_2exp_si(m, 1, -iter);
+
+        for (kind = 3; kind <= 6; kind += 3)
+        {
+            arb_set_d(acb_realref(a), (kind == 3) ? 20.5 : 10.5);
+            arb_set_d(acb_realref(z), (kind == 3) ? 16.75 : 16.5);
+            arb_add_error_mag(acb_realref(a), m);
+            arb_add_error_mag(acb_realref(z), m);
+
+            _inexact_func(r, kind, a, z, 64);
+
+            if (acb_rel_accuracy_bits(r) < 1)
+            {
+                flint_printf("FAIL: wide enclosure\n\n");
+                flint_printf("kind = %d\n\n", kind);
+                flint_printf("a = "); acb_printd(a, 30); flint_printf("\n\n");
+                flint_printf("z = "); acb_printd(z, 30); flint_printf("\n\n");
+                flint_printf("r = "); acb_printd(r, 30); flint_printf("\n\n");
+                flint_abort();
+            }
+        }
+
+        acb_clear(a); acb_clear(z); acb_clear(r);
+        mag_clear(m);
+    }
+
     /* K_nu(z) with an exact order on a ball z: the value at the lower
        end point (a regression test for the bound through the
        differential equation) */
