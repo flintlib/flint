@@ -60,29 +60,20 @@ _nf_elem_mod_fmpz_den(nf_elem_t res, const nf_elem_t a, const fmpz_t mod, const 
     }
     else
     {
-        fmpz_t t;
+        fmpz_t t, q;
 
         fmpz_init(t);
+        fmpz_init(q);
 
-        nf_elem_get_den(t, a, nf);
-        fmpz_mul(t, t, mod);
+        /* res may be aliased with a */
+        nf_elem_get_den(q, a, nf);
+        fmpz_mul(t, q, mod);
 
         _nf_elem_mod_fmpz(res, a, t, nf, sign);
-
-        if (nf->flag & NF_LINEAR)
-        {
-            nf_elem_scalar_div_fmpz(res, res, LNF_ELEM_DENREF(a), nf);
-        }
-        else if (nf->flag & NF_QUADRATIC)
-        {
-            nf_elem_scalar_div_fmpz(res, res, QNF_ELEM_DENREF(a), nf);
-        }
-        else
-        {
-            nf_elem_scalar_div_fmpz(res, res, NF_ELEM_DENREF(a), nf);
-        }
+        nf_elem_scalar_div_fmpz(res, res, q, nf);
 
         fmpz_clear(t);
+        fmpz_clear(q);
     }
 }
 
