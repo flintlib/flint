@@ -2417,8 +2417,7 @@ _gr_acb_poly_roots(gr_vec_t roots, fmpz_vec_t mult, const gr_poly_t poly, int fl
     for (prec = initial_prec; prec <= maxprec; prec *= 2)
     {
         maxiter = FLINT_MIN(2 * deg + 32, prec);
-        for (i = 0; i <= deg; i++)
-            _acb_vec_set_round(tmp->coeffs, poly->coeffs, deg + 1, prec);
+        _acb_vec_set_round(tmp->coeffs, poly->coeffs, deg + 1, prec);
 
         if (prec == initial_prec)
             isolated = acb_poly_find_roots(croots, tmp, NULL, maxiter, prec);
