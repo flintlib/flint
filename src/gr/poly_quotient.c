@@ -1144,8 +1144,8 @@ _gr_poly_quotient_inv(gr_poly_t res, const gr_poly_t x, gr_ctx_t ctx)
 {
     int status, invertible;
 
-    if (DEG(ctx) == 0)   /* zero ring */
-        return GR_DOMAIN;
+    if (DEG(ctx) == 0)   /* zero ring, where 0 = 1 is invertible */
+        return gr_poly_zero(res, BASE(ctx));
 
     status = _gr_poly_quotient_try_inv(res, &invertible, x, ctx);
 
@@ -1163,7 +1163,7 @@ _gr_poly_quotient_is_invertible(const gr_poly_t x, gr_ctx_t ctx)
     truth_t res;
 
     if (DEG(ctx) == 0)
-        return T_FALSE;
+        return T_TRUE;
 
     gr_poly_init(t, BASE(ctx));
     status = _gr_poly_quotient_try_inv(t, &invertible, x, ctx);
