@@ -17,7 +17,6 @@ TEST_FUNCTION_START(ca_mat_diagonalization, state)
     slong iter;
 
     /* todo: test non-diagonalizable matrices */
-    /* todo: test aliasing */
     for (iter = 0; iter < 1000 * 0.1 * flint_test_multiplier(); iter++)
     {
         ca_ctx_t ctx;
@@ -59,6 +58,40 @@ TEST_FUNCTION_START(ca_mat_diagonalization, state)
 
             if (result == T_TRUE)
             {
+                ca_mat_t D2, P2;
+                truth_t result2;
+
+                ca_mat_init(D2, n, n, ctx);
+                ca_mat_init(P2, n, n, ctx);
+
+                /* test aliasing */
+                ca_mat_set(D2, A, ctx);
+                result2 = ca_mat_diagonalization(D2, P2, D2, ctx);
+                if (result2 != T_TRUE || ca_mat_check_equal(D, D2, ctx) == T_FALSE
+                                      || ca_mat_check_equal(P, P2, ctx) == T_FALSE)
+                {
+                    flint_printf("FAIL (aliasing D, A)\n");
+                    flint_printf("A: "); ca_mat_print(A, ctx); flint_printf("\n");
+                    flint_printf("D: "); ca_mat_print(D, ctx); flint_printf("\n");
+                    flint_printf("D2: "); ca_mat_print(D2, ctx); flint_printf("\n");
+                    flint_abort();
+                }
+
+                ca_mat_set(P2, A, ctx);
+                result2 = ca_mat_diagonalization(D2, P2, P2, ctx);
+                if (result2 != T_TRUE || ca_mat_check_equal(D, D2, ctx) == T_FALSE
+                                      || ca_mat_check_equal(P, P2, ctx) == T_FALSE)
+                {
+                    flint_printf("FAIL (aliasing P, A)\n");
+                    flint_printf("A: "); ca_mat_print(A, ctx); flint_printf("\n");
+                    flint_printf("P: "); ca_mat_print(P, ctx); flint_printf("\n");
+                    flint_printf("P2: "); ca_mat_print(P2, ctx); flint_printf("\n");
+                    flint_abort();
+                }
+
+                ca_mat_clear(D2, ctx);
+                ca_mat_clear(P2, ctx);
+
                 ca_mat_mul(B, P, D, ctx);
                 ca_mat_mul(B, B, Pinv, ctx);
 
