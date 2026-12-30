@@ -597,7 +597,8 @@ class HtmlBuilder:
         os.makedirs(os.path.join(st, "katex", "fonts"), exist_ok=True)
         for fn in ("fdoc.css", "fdoc.js", "bundle.js"):
             shutil.copy(os.path.join(HERE, "static", fn), os.path.join(st, fn))
-        shutil.copy(os.path.join(KATEX_DIR, "katex.min.css"), os.path.join(st, "katex", "katex.min.css"))
+        for fn in ("LICENSE", "katex.min.css"):
+            shutil.copy(os.path.join(KATEX_DIR, fn), os.path.join(st, "katex", fn))
         if not self.katex.prerendered:
             shutil.copy(os.path.join(KATEX_DIR, "katex.min.js"), os.path.join(st, "katex", "katex.min.js"))
         for fn in os.listdir(os.path.join(KATEX_DIR, "fonts")):

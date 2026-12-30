@@ -48,6 +48,7 @@
 #include "t-clear_mpz_reentrant.c"
 #include "t-clog.c"
 #include "t-clog_ui.c"
+#include "t-clrbit.c"
 #include "t-cmp2abs.c"
 #include "t-cmpabs.c"
 #include "t-cmp.c"
@@ -225,6 +226,7 @@ test_struct tests[] =
     TEST_FUNCTION(fmpz_clear_mpz_reentrant),
     TEST_FUNCTION(fmpz_clog),
     TEST_FUNCTION(fmpz_clog_ui),
+    TEST_FUNCTION(fmpz_clrbit),
     TEST_FUNCTION(fmpz_cmp2abs),
     TEST_FUNCTION(fmpz_cmpabs),
     TEST_FUNCTION(fmpz_cmp),

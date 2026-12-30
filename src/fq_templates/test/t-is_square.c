@@ -75,8 +75,10 @@ TEST_TEMPLATE_FUNCTION_START(T, is_square, state)
         {
             /* Check non-squares */
             TEMPLATE(T, t) z;
+            fmpz_t e;
 
             TEMPLATE(T, init)(z, ctx);
+            fmpz_init(e);
 
             while (TEMPLATE(T, is_square)(z, ctx))
                 TEMPLATE(T, randtest)(z, state, ctx);
@@ -96,6 +98,22 @@ TEST_TEMPLATE_FUNCTION_START(T, is_square, state)
                 flint_abort();
             }
 
+            /* Compare with Euler's criterion */
+            TEMPLATE(T, randtest_not_zero)(a, state, ctx);
+            TEMPLATE(T, ctx_order)(e, ctx);
+            fmpz_fdiv_q_2exp(e, e, 1);
+            TEMPLATE(T, pow)(b, a, e, ctx);
+
+            result = (TEMPLATE(T, is_square)(a, ctx) == TEMPLATE(T, is_one)(b, ctx));
+            if (!result)
+            {
+                flint_printf("FAIL (Euler's criterion):\n\n");
+                flint_printf("a = "), TEMPLATE(T, print_pretty)(a, ctx), flint_printf("\n");
+                flint_printf("b = "), TEMPLATE(T, print_pretty)(b, ctx), flint_printf("\n");
+                flint_abort();
+            }
+
+            fmpz_clear(e);
             TEMPLATE(T, clear)(z, ctx);
         }
 
