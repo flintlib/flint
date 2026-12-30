@@ -120,7 +120,7 @@ frees with `flint_free`, in the form `(N)/(D)` (or just `N` if $D = 1$).
 :::
 
 ::: function
-int fmpz_mod_mpoly_q_set_str_pretty(fmpz_mod_mpoly_q_t res, const char * s, const char ** vars, fmpz_mod_mpoly_ctx_t ctx)
+int fmpz_mod_mpoly_q_set_str_pretty(fmpz_mod_mpoly_q_t res, const char * s, const char ** vars, const fmpz_mod_mpoly_ctx_t ctx)
 
 Sets `res` to the rational function in the null-terminated string `s`,
 written with integers, the variable names, parentheses, `+`, `-`, `*`, `/`

@@ -45,7 +45,7 @@ char * fmpz_mod_mpoly_q_get_str_pretty(const fmpz_mod_mpoly_q_t f, const char **
 }
 
 int
-fmpz_mod_mpoly_q_set_str_pretty(fmpz_mod_mpoly_q_t res, const char * s, const char ** vars, fmpz_mod_mpoly_ctx_t ctx)
+fmpz_mod_mpoly_q_set_str_pretty(fmpz_mod_mpoly_q_t res, const char * s, const char ** vars, const fmpz_mod_mpoly_ctx_t ctx)
 {
     gr_ctx_t grctx;
     int ret;
