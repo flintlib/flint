@@ -142,6 +142,69 @@ TEST_FUNCTION_START(fmpz_mod_poly_xgcd, state)
         fmpz_clear(p);
     }
 
+    /* An output aliased with an input ***************************************/
+
+    for (i = 0; i < 400 * flint_test_multiplier(); i++)
+    {
+        fmpz_t p, f;
+        fmpz_mod_poly_t in[2], out[3], res[3];
+        fmpz_mod_poly_struct * r[3];
+        slong j, k;
+
+        fmpz_init(p);
+        fmpz_init(f);
+        fmpz_randprime(p, state, 2 + n_randint(state, 150), 0);
+        fmpz_mod_ctx_set_modulus(ctx, p);
+
+        for (j = 0; j < 2; j++)
+        {
+            fmpz_mod_poly_init(in[j], ctx);
+            fmpz_mod_poly_randtest(in[j], state, n_randint(state, 30), ctx);
+        }
+
+        for (j = 0; j < 3; j++)
+        {
+            fmpz_mod_poly_init(out[j], ctx);
+            fmpz_mod_poly_init(res[j], ctx);
+            r[j] = res[j];
+        }
+
+        fmpz_mod_poly_xgcd(out[0], out[1], out[2], in[0], in[1], ctx);
+
+        j = n_randint(state, 3);
+        k = n_randint(state, 2);
+        r[j] = in[k];
+
+        if (n_randint(state, 2))
+            fmpz_mod_poly_xgcd(r[0], r[1], r[2], in[0], in[1], ctx);
+        else
+            fmpz_mod_poly_xgcd_euclidean_f(f, r[0], r[1], r[2], in[0], in[1], ctx);
+
+        for (k = 0; k < 3; k++)
+        {
+            if (!fmpz_mod_poly_equal(r[k], out[k], ctx))
+            {
+                flint_printf("FAIL (aliasing):\n");
+                fmpz_mod_poly_print(r[k], ctx), flint_printf("\n\n");
+                fmpz_mod_poly_print(out[k], ctx), flint_printf("\n\n");
+                fflush(stdout);
+                flint_abort();
+            }
+        }
+
+        for (j = 0; j < 2; j++)
+            fmpz_mod_poly_clear(in[j], ctx);
+
+        for (j = 0; j < 3; j++)
+        {
+            fmpz_mod_poly_clear(out[j], ctx);
+            fmpz_mod_poly_clear(res[j], ctx);
+        }
+
+        fmpz_clear(p);
+        fmpz_clear(f);
+    }
+
     fmpz_mod_ctx_clear(ctx);
 
     TEST_FUNCTION_END(state);
