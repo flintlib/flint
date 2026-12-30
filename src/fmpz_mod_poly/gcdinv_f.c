@@ -110,12 +110,14 @@ void fmpz_mod_poly_gcdinv_f(fmpz_t f, fmpz_mod_poly_t G, fmpz_mod_poly_t S,
             _fmpz_vec_clear(G->coeffs, G->alloc);
             G->coeffs = g;
             G->alloc  = lenA;
+            G->length = lenA;
         }
         if (S == A || S == B)
         {
             _fmpz_vec_clear(S->coeffs, S->alloc);
             S->coeffs = s;
             S->alloc  = lenB - 1;
+            S->length = lenB - 1;
         }
 
         if (fmpz_is_one(f))

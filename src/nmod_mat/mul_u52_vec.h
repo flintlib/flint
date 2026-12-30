@@ -18,8 +18,8 @@
     constants and the reduction of a pair of accumulators (lo, hi), which
     hold sums of low and high 52-bit halves of products, to the canonical
     residue of hi*2^52 + lo. See mul_u52.c for the error analysis, which
-    holds for lo, hi <= 3n + KC n^2 with KC <= 511 (in particular for the
-    sums of the halves of up to KC products of residues, plus a residue).
+    holds for lo, hi <= n + KC min(n^2, 2^52) with KC <= 511, that is for
+    the sums of the halves of up to KC products of residues, plus a residue.
 */
 
 #include "longlong.h"
@@ -82,7 +82,8 @@ u52_consts_init(const u52_ctx_struct * ctx)
 #define u52_madd52lo(acc, a, b) _mm512_madd52lo_epu64(acc, a, b)
 #define u52_madd52hi(acc, a, b) _mm512_madd52hi_epu64(acc, a, b)
 
-/* canonical residue of x for 0 <= x <= 3n + KC n^2, KC <= 511 (x < 2^61) */
+/* canonical residue of x for 0 <= x <= 3n + KC min(n^2, 2^52), KC <= 511
+   (hence x <= 2^61 + 2^53) */
 FLINT_FORCE_INLINE __m512i
 u52_red(__m512i x, const u52_consts * C)
 {
@@ -102,7 +103,8 @@ u52_red(__m512i x, const u52_consts * C)
     return r;
 }
 
-/* canonical residue of hi*2^52 + lo for lo, hi < 2^61 */
+/* canonical residue of hi*2^52 + lo for lo, hi <= n + KC min(n^2, 2^52),
+   KC <= 511 (hence lo, hi <= 2^61) */
 FLINT_FORCE_INLINE __m512i
 u52_red2(__m512i lo, __m512i hi, const u52_consts * C)
 {

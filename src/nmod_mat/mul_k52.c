@@ -57,7 +57,7 @@
 
     On machines without AVX512-IFMA (where nmod_mat_mul_u52 should be used),
     this is a good candidate for 33 to 52 bit moduli. It does 3 multiply-adds
-    plus overhead per product, against 4-5 dgemm passes and a CRT for
+    plus overhead per product, against 4-6 dgemm passes and a CRT for
     nmod_mat_mul_blas, and 6-7 floating point operations for the
     all-floating-point kernel of mul_fp50.c. The profile
     p-mul_tune.c can be used to compare complete multiplications).

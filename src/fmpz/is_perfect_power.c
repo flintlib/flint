@@ -60,6 +60,33 @@ static const unsigned short primes[] =
 };
 #define SMALLEST_OMITTED_PRIME 1009
 
+/*
+   Quick necessary condition for u or -u to be an n-th power, n prime, which
+   avoids most of the root extractions. Modulo a prime p = 1 mod n, a nonzero
+   r is an n-th power if and only if r^((p - 1)/n) = 1, so that each of the
+   three primes rejects all but about 1/n of the candidates. For n = 2 we
+   use p = 1 mod 4, where the sign does not matter either.
+*/
+static int _maybe_nth_power(mpz_srcptr u, ulong n)
+{
+   ulong p = 1, r;
+   int i;
+
+   for (i = 0; i < 3; i++)
+   {
+      do
+         p += 2 * n;
+      while (!n_is_prime(p));
+
+      r = mpn_mod_1(u->_mp_d, FLINT_ABS(u->_mp_size), p);
+
+      if (r != 0 && n_powmod2(r, (p - 1) / n, p) != 1)
+         return 0;
+   }
+
+   return 1;
+}
+
 int fmpz_is_perfect_power(fmpz_t root, const fmpz_t f)
 {
    ulong prime, n, n2, rem;
@@ -206,32 +233,30 @@ int fmpz_is_perfect_power(fmpz_t root, const fmpz_t f)
    if (n2 == 0)
    {
       /* we found no factors above; have to check all values of n */
-      ulong nth;
+      ulong nth, bits = mpz_sizeinbase(u2, 2);
 
-      for (nth = usize < 0 ? 3 : 2; ; nth++)
+      /* a root is at least SMALLEST_OMITTED_PRIME > 2^9 */
+      for (nth = usize < 0 ? 3 : 2; 9 * nth < bits; nth++)
       {
-         if (!n_is_prime(nth))
-	    continue;
+         if (!n_is_prime(nth) || !_maybe_nth_power(u2, nth))
+            continue;
 
-	  exact = mpz_root(q, u2, nth);
+         exact = mpz_root(q, u2, nth);
 
-	  if (exact)
-	  {
-             r = _fmpz_promote(root);
-             mpz_set(r, q);
-             _fmpz_demote_val(root);
-	     mpz_clear(q);
-             mpz_clear(u2);
-             return nth;
-	  }
+         if (exact)
+         {
+            r = _fmpz_promote(root);
+            mpz_set(r, q);
+            _fmpz_demote_val(root);
+            mpz_clear(q);
+            mpz_clear(u2);
+            return nth;
+         }
+      }
 
-	  if (mpz_cmpabs_ui(q, SMALLEST_OMITTED_PRIME) < 0)
-	  {
-	     mpz_clear(q);
-             mpz_clear(u2);
-	     return 0;
-          }
-       }
+      mpz_clear(q);
+      mpz_clear(u2);
+      return 0;
     } else
     {
        ulong nth;

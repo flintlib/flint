@@ -179,8 +179,8 @@
 
 /*
     nmod_mat_mul: inner dimension from which u52 is preferred to fp50
-    (33-50 bits) and, in its single-IFMA mode, to u32 (up to
-    U52_LO_MAX_BITS); default 12, see src/nmod_mat/mul.c.
+    (33-50 bits) and to u32 (up to U52_LO_MAX_BITS, and from U52_MIN_BITS
+    to 32 bits); default 12, see src/nmod_mat/mul.c.
     Here u52 / fp50 at 40 bits, 1000 x k x 1000: 1.17 at k = 3, 0.97 at 4, 0.66
     at 8
 */

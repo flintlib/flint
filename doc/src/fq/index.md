@@ -408,7 +408,10 @@ otherwise returns 0, and `rop` is unspecified.
 
 ::: details
 For $p = 2$ the square root is the inverse of the Frobenius map,
-computed by `fq_pth_root`. For odd $p$ the function uses the
+computed by `fq_pth_root`. For odd $p$ and $d = 2$ the root is found
+from two or three square roots in $\mathbb{F}_p$
+([](algorithms/finite-fields/frobenius-norm-trace#alg-sqrt-quadratic)).
+For other $d$ the function uses the
 Tonelli–Shanks algorithm [@Ton1891] [@Sha1973] in the cyclic group
 $\mathbb{F}_q^\times$ of order $q - 1 = 2^s t$, $t$ odd: it needs a
 quadratic non-residue $z$, which is the generator if the context was
@@ -421,8 +424,9 @@ multiplications after three exponentiations.
 ::: function
 int fq_is_square(const fq_t op, const fq_ctx_t ctx)
 
-Returns whether `op` is a square, by Euler's criterion
-$\mathit{op}^{(q-1)/2} = 1$. If $p = 2$, every element is a square.
+Returns whether `op` is a square. If $p = 2$, every element is a square;
+otherwise `op` is a square if and only if its norm is zero or a square in
+$\mathbb{F}_p$, which is decided by a Jacobi symbol.
 :::
 
 ::: function

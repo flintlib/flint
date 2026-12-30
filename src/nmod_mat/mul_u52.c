@@ -18,21 +18,20 @@
     entries a, b < n <= 2^52 the pair (lo, hi) with ab = hi*2^52 + lo is
     therefore exact, and the two accumulators have 12 bits of headroom each:
     up to 4095 products can be summed with no reduction at all, so a k-block
-    of KC <= 2048 needs none. Compared with nmod_mat_mul_u32 this covers
-    moduli up to 2^52 in one pass (where nmod_mat_mul_blas needs 4-5 dgemm
+    of KC = 256 needs none. Compared with nmod_mat_mul_u32 this covers
+    moduli up to 2^52 in one pass (where nmod_mat_mul_blas needs 4-6 dgemm
     passes and a CRT, and nmod_mat_mul_u32 stops at 2^32), at a cost of two
     IFMA per product-vector against one vpmuldq plus one vpaddq, i.e. at the
     same number of vector operations. When (n-1)^2 < 2^52, that is n <= 2^26,
     the high halves are all zero, and a second microkernel keeps only the
     low accumulator: one instruction per product-vector, twice the rows per
     tile. Measured against nmod_mat_mul_u32 (single thread, 32 to 2048):
-    the single-IFMA mode is 1.3-1.35x faster on Ice Lake (two IFMA ports,
-    where u32 is issue bound) and 1.1-1.2x on Zen 4 (one 512-bit multiply
-    per cycle, where u32 still pays for its separate add and shift); the
-    two-IFMA mode is 1.2-1.65x slower than u32 up to 30 bits, on par at 31
-    bits on Ice Lake, and 1.3-2.7x faster from 32 bits on where u32 folds
-    every 1-2 products. Hence the U52_* parameters of flint-mparam.h, see
-    the dispatch in mul.c.
+    the single-IFMA mode is 1.3-1.35x faster on Ice Lake and 1.1-1.2x on
+    Zen 4 (one 512-bit multiply per cycle, where u32 still pays for its
+    separate add and shift); the two-IFMA mode is 1.2-1.65x slower than u32
+    up to 30 bits, on par at 31 bits on Ice Lake, and 1.3-2.7x faster from
+    32 bits on where u32 folds every 1-2 products. Hence the U52_*
+    parameters of flint-mparam.h, see the dispatch in mul.c.
 
     The end-of-block reduction takes the two accumulators lo, hi < 2^61 to
     the canonical residue of hi*2^52 + lo:
@@ -44,11 +43,12 @@
       C  = (r + lo) mod n               (Barrett again).
 
     The Barrett quotients are off by less than one: the argument t is
-    either exact in double precision (t <= 3n + KC n^2, KC = 256, is below
-    2^53 when n < 2^9) or below 2^61 with n >= 2^9, where the absolute error of its
-    double approximation, at most 2^8, is below n/2; with the rounding to
-    the nearest quotient the remainder lies in [-n, n] and one correction on
-    each side suffices. This runs once per output entry per k-block.
+    either exact in double precision (t <= 3n + KC n^2, KC <= 511, is below
+    2^53 when n < 2^9) or below 2^61 + 2^53 with n >= 2^9, where the absolute
+    error of its double approximation, at most 2^8, is at most n/2; with the
+    rounding to the nearest quotient the remainder lies in [-n, n] and one
+    correction on each side suffices. This runs once per output entry per
+    k-block.
 
     The packing, the register-tile microkernel, the blocked core and the
     thread split are those of mul_blocked_templ.h, shared with mul_u32.c.
