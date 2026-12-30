@@ -329,8 +329,13 @@ void _qadic_frobenius(fmpz *rop, const fmpz *op, slong len, slong e,
 
     if (len == 1)  /* op is in Zp, not just Zq */
     {
-        _fmpz_vec_set(rop, op, len);
+        fmpz_t pow;
+
+        fmpz_init(pow);
+        fmpz_pow_ui(pow, p, N);
+        fmpz_mod(rop, op, pow);
         _fmpz_vec_zero(rop + len, (2*d - 1)  - len);
+        fmpz_clear(pow);
     }
     else if (N == 1)
     {

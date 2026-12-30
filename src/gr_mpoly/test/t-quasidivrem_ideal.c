@@ -64,7 +64,7 @@ TEST_FUNCTION_START(gr_mpoly_quasidivrem_ideal, state)
 
         if (status == GR_SUCCESS)
         {
-            switch (n_randint(state, 4))
+            switch (n_randint(state, 5))
             {
                 case 0:
                     status = gr_mpoly_quasidivrem_ideal(scale, Q, R, A, B, ctx);
@@ -76,6 +76,20 @@ TEST_FUNCTION_START(gr_mpoly_quasidivrem_ideal, state)
                 case 2:
                     status = gr_mpoly_set(R, A, ctx);
                     status |= gr_mpoly_quasidivrem_ideal(scale, Q, R, R, B, ctx);
+                    break;
+                case 4:
+                    /* R aliasing a divisor */
+                    {
+                        gr_mpoly_vec_t B2;
+                        gr_mpoly_struct * Rk;
+
+                        gr_mpoly_vec_init(B2, 0, ctx);
+                        status = gr_mpoly_vec_set(B2, B, ctx);
+                        Rk = gr_mpoly_vec_entry_ptr(B2, n_randint(state, len), ctx);
+                        status |= gr_mpoly_quasidivrem_ideal(scale, Q, Rk, A, B2, ctx);
+                        status |= gr_mpoly_set(R, Rk, ctx);
+                        gr_mpoly_vec_clear(B2, ctx);
+                    }
                     break;
                 default:
                     status = gr_mpoly_set(R, A, ctx);

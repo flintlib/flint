@@ -34,6 +34,8 @@ TEST_FUNCTION_START(qqbar_cot_pi, state)
         q = 1 + n_randint(state, 20);
         p = n_randint(state, 1000);
         p -= 500;
+        if (n_randint(state, 4) == 0)
+            p = n_randint(state, 2) ? WORD_MAX - p - 500 : WORD_MIN + p + 500;
         prec = 2 + n_randint(state, 1000);
 
         fmpq_set_si(t, p, q);

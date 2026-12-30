@@ -1471,9 +1471,13 @@ static int _gr_mpoly_divrem_ideal_heap_threaded_pool(
     }
 
     {
-        FLINT_ASSERT(R < B || R >= B + len);
+        /* R may alias A or a divisor */
+        r = (R == A) ? NULL : R;
+        for (w = 0; w < len; w++)
+            if (R == B + w)
+                r = NULL;
 
-        if (R == A)
+        if (r == NULL)
         {
             gr_mpoly_init(TR, ctx);
             r = TR;

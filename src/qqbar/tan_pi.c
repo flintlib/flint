@@ -17,6 +17,11 @@ qqbar_tan_pi(qqbar_t res, slong p, ulong q)
 {
     slong g;
 
+    /* tan(pi x) has period 1: reduce p modulo q, so that 2 p
+       below cannot overflow when |p| is close to WORD_MAX */
+    if (q != 0 && q <= WORD_MAX)
+        p = p % (slong) q;
+
     g = n_gcd(FLINT_ABS(p), q);
 
     if (g != 1)

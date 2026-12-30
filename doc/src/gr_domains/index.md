@@ -496,7 +496,8 @@ modulus.
 int gr_poly_quotient_ctx_refine(gr_ctx_t ctx, const gr_poly_t new_modulus)
 
 Replaces the modulus by `new_modulus`, which must be monic of degree at
-least 1, and returns `GR_DOMAIN` otherwise. If the new modulus divides
+least 1, and returns `GR_DOMAIN` otherwise (`GR_UNABLE` if it cannot be
+decided whether the leading coefficient is one). If the new modulus divides
 the old one (for instance a factor recovered from a zero divisor),
 existing elements remain valid representatives of their images in the
 new ring: they are reduced by subsequent operations, so no conversion is

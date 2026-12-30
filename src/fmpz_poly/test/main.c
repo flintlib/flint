@@ -175,6 +175,7 @@
 #include "t-reverse.c"
 #include "t-revert_series.c"
 #include "t-scalar_abs.c"
+#include "t-scalar_fdiv_tdiv.c"
 #include "t-scalar_addmul_fmpz.c"
 #include "t-scalar_addmul_si.c"
 #include "t-scalar_addmul_ui.c"
@@ -371,6 +372,7 @@ test_struct tests[] =
     TEST_FUNCTION(fmpz_poly_reverse),
     TEST_FUNCTION(fmpz_poly_revert_series),
     TEST_FUNCTION(fmpz_poly_scalar_abs),
+    TEST_FUNCTION(fmpz_poly_scalar_fdiv_tdiv),
     TEST_FUNCTION(fmpz_poly_scalar_addmul_fmpz),
     TEST_FUNCTION(fmpz_poly_scalar_addmul_si),
     TEST_FUNCTION(fmpz_poly_scalar_addmul_ui),

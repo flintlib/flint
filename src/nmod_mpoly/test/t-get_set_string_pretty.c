@@ -60,5 +60,36 @@ TEST_FUNCTION_START(nmod_mpoly_get_set_string_pretty, state)
         }
     }
 
+    /* a division by zero is a parse error */
+    {
+        nmod_mpoly_ctx_t ctx;
+        nmod_mpoly_t f;
+        const char * vars[] = {"x", "y"};
+        const char * strs[] = {"1/0", "x/(y - y)", "0/0", "x/7", "(x + 1)/(7*y)"};
+
+        nmod_mpoly_ctx_init(ctx, 2, ORD_LEX, 7);
+        nmod_mpoly_init(f, ctx);
+
+        for (i = 0; i < 5; i++)
+        {
+            if (nmod_mpoly_set_str_pretty(f, strs[i], vars, ctx) != -1)
+            {
+                flint_printf("FAIL: division by zero\n%s\n", strs[i]);
+                fflush(stdout);
+                flint_abort();
+            }
+        }
+
+        if (nmod_mpoly_set_str_pretty(f, "x/3", vars, ctx) != 0)
+        {
+            flint_printf("FAIL: division by a unit\n");
+            fflush(stdout);
+            flint_abort();
+        }
+
+        nmod_mpoly_clear(f, ctx);
+        nmod_mpoly_ctx_clear(ctx);
+    }
+
     TEST_FUNCTION_END(state);
 }

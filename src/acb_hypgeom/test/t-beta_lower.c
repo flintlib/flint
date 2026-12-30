@@ -224,7 +224,7 @@ TEST_FUNCTION_START(acb_hypgeom_beta_lower, state)
         acb_sub_ui(a, a, 1 + n_randint(state, 40), prec + 64);
         acb_randtest_param(z, state, 1 + n_randint(state, 100), 1 + n_randint(state, 5));
         acb_get_mid(z, z);
-        if (acb_is_zero(z))
+        if (acb_is_zero(z) || n_randint(state, 4) == 0)
             acb_one(z);
 
         acb_hypgeom_beta_lower(w1, a, b, z, 0, prec);
@@ -238,7 +238,8 @@ TEST_FUNCTION_START(acb_hypgeom_beta_lower, state)
         acb_pow(t, z, a, 1000);
         acb_mul(w2, w2, t, 1000);
 
-        if (!acb_overlaps(w1, w2) || !acb_is_finite(w2))
+        if (!acb_overlaps(w1, w2) || !acb_is_finite(w2) ||
+            (prec >= 64 && !acb_is_finite(w1)))
         {
             flint_printf("FAIL: integers 0 < b < -a\n\n");
             flint_printf("prec = %wd\n\n", prec);

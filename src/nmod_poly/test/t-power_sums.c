@@ -82,5 +82,45 @@ TEST_FUNCTION_START(nmod_poly_power_sums, state)
         nmod_poly_clear(e);
     }
 
+    /* monomials c x^d, where p_0 = d may vanish modulo n */
+    for (i = 0; i < 100 * flint_test_multiplier(); i++)
+    {
+        ulong n;
+        slong d, len;
+        nmod_poly_t a, b, c;
+
+        n = n_randtest_prime(state, 0);
+        if (n_randint(state, 2))
+            n = 2 + n_randint(state, 2);
+
+        nmod_poly_init(a, n);
+        nmod_poly_init(b, n);
+        nmod_poly_init(c, n);
+
+        d = n_randint(state, 10);
+        if (n < 10 && n_randint(state, 2))
+            d = n * n_randint(state, 4);
+        nmod_poly_set_coeff_ui(a, d, 1 + n_randint(state, n - 1));
+        len = n_randint(state, 20);
+
+        nmod_poly_randtest(b, state, 10);
+        nmod_poly_power_sums(b, a, len);
+        nmod_poly_power_sums_naive(c, a, len);
+
+        if (!nmod_poly_equal(b, c) || (b->length != 0 && b->coeffs[b->length - 1] == 0))
+        {
+            flint_printf("FAIL (monomial)\n");
+            nmod_poly_print(a), flint_printf("\n\n");
+            nmod_poly_print(b), flint_printf("\n\n");
+            nmod_poly_print(c), flint_printf("\n\n");
+            fflush(stdout);
+            flint_abort();
+        }
+
+        nmod_poly_clear(a);
+        nmod_poly_clear(b);
+        nmod_poly_clear(c);
+    }
+
     TEST_FUNCTION_END(state);
 }

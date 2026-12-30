@@ -170,6 +170,8 @@ void fmpq_poly_add_series_can(fmpq_poly_t res, const fmpq_poly_t poly1,
 
     if (poly1 == poly2)  /* Set res = 2 * poly1 */
     {
+        int trunc = (n < len1);
+
         len1 = FLINT_MIN(len1, n);
 
         fmpq_poly_fit_length(res, len1);
@@ -187,7 +189,7 @@ void fmpq_poly_add_series_can(fmpq_poly_t res, const fmpq_poly_t poly1,
         }
 
         /* may not be canonical if actual truncation happened */
-        if (len1 < poly1->length)
+        if (trunc)
         {
            if (can)
            {

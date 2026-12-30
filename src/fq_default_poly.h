@@ -582,7 +582,11 @@ FQ_DEFAULT_POLY_INLINE void fq_default_poly_make_monic(fq_default_poly_t rop,
     }
     else if (_FQ_DEFAULT_TYPE(ctx) == _FQ_DEFAULT_NMOD)
     {
-        nmod_poly_make_monic(rop->nmod, op->nmod);
+        /* nmod_poly_make_monic throws for the zero polynomial */
+        if (op->nmod->length == 0)
+            nmod_poly_zero(rop->nmod);
+        else
+            nmod_poly_make_monic(rop->nmod, op->nmod);
     }
     else if (_FQ_DEFAULT_TYPE(ctx) == _FQ_DEFAULT_FMPZ_MOD)
     {

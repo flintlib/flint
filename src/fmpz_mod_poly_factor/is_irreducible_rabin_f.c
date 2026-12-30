@@ -46,7 +46,7 @@ fmpz_mod_poly_is_irreducible_rabin_f(fmpz_t fac, const fmpz_mod_poly_t f,
         fmpz_mod_poly_inv_series_f(fac, finv, finv, f->length, ctx);
 
         if (!fmpz_is_one(fac))
-           goto cleanup;
+           goto cleanup_finv;
 
         fmpz_mod_poly_frobenius_powers_2exp_precomp(pow, f, finv, n, ctx);
 
@@ -97,6 +97,9 @@ fmpz_mod_poly_is_irreducible_rabin_f(fmpz_t fac, const fmpz_mod_poly_t f,
 cleanup:
 
         fmpz_mod_poly_frobenius_powers_2exp_clear(pow, ctx);
+
+cleanup_finv:
+
         fmpz_mod_poly_clear(finv, ctx);
         fmpz_mod_poly_clear(a, ctx);
         fmpz_mod_poly_clear(x, ctx);

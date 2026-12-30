@@ -471,7 +471,7 @@ void n_poly_mod_divrem(n_poly_t Q, n_poly_t R,
 
     if (R == A || R == B)
     {
-        n_poly_fit_length(tR, lenB - 1);
+        n_poly_init2(tR, lenB - 1);
         r = tR->coeffs;
     }
     else
@@ -836,7 +836,7 @@ void n_poly_mod_div_series(n_poly_t Q, const n_poly_t A, const n_poly_t B,
     else
     {
         n_poly_t t;
-        n_poly_init(t);
+        n_poly_init2(t, order);
         _nmod_poly_div_series(t->coeffs, A->coeffs, Alen, B->coeffs, Blen, order, ctx);
         n_poly_swap(Q, t);
         n_poly_clear(t);

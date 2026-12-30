@@ -459,6 +459,32 @@ TEST_FUNCTION_START(gr_poly_quotient, state)
         gr_poly_clear(m, QQ);
     }
 
+    /* the zero ring ZZ[x]/(1), where 0 = 1 is invertible */
+    {
+        gr_ptr x, y;
+
+        gr_poly_init(m, ZZ);
+        GR_MUST_SUCCEED(gr_poly_one(m, ZZ));
+        gr_ctx_init_gr_poly_quotient(R, ZZ, m);
+        GR_TMP_INIT2(x, y, R);
+
+        if (gr_ctx_is_zero_ring(R) != T_TRUE ||
+            gr_is_invertible(x, R) != T_TRUE ||
+            gr_inv(y, x, R) != GR_SUCCESS ||
+            gr_div(y, x, x, R) != GR_SUCCESS ||
+            gr_pow_si(y, x, -2, R) != GR_SUCCESS)
+        {
+            flint_printf("FAIL: zero ring\n");
+            flint_abort();
+        }
+
+        gr_test_ring(R, reps, 0);
+
+        GR_TMP_CLEAR2(x, y, R);
+        gr_ctx_clear(R);
+        gr_poly_clear(m, ZZ);
+    }
+
     gr_ctx_clear(QQ);
     gr_ctx_clear(ZZ);
 

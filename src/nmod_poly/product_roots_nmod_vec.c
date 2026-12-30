@@ -62,6 +62,12 @@ _nmod_poly_product_roots_nmod_vec(nn_ptr poly, nn_srcptr xs, slong n, nmod_t mod
 void
 nmod_poly_product_roots_nmod_vec(nmod_poly_t poly, nn_srcptr xs, slong n)
 {
+    if (poly->mod.n == 1)
+    {
+        nmod_poly_zero(poly);
+        return;
+    }
+
     nmod_poly_fit_length(poly, n + 1);
     _nmod_poly_product_roots_nmod_vec(poly->coeffs, xs, n, poly->mod);
     poly->length = n + 1;

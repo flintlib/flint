@@ -26,39 +26,25 @@ void nf_elem_set_fmpz_mat_row(nf_elem_t b, const fmpz_mat_t M,
       _fmpq_canonicalise(LNF_ELEM_NUMREF(b), LNF_ELEM_DENREF(b));
    } else if (nf->flag & NF_QUADRATIC)
    {
-      fmpz_t d;
       fmpz * const bnum = QNF_ELEM_NUMREF(b);
-
-      fmpz_init(d);
 
       fmpz_set(bnum, fmpz_mat_entry(M, i, 0));
       fmpz_set(bnum + 1, fmpz_mat_entry(M, i, 1));
       fmpz_set(QNF_ELEM_DENREF(b), den);
 
-      fmpz_gcd(d, bnum, bnum + 1);
-
-      if (!fmpz_is_one(d))
-      {
-          fmpz_gcd(d, d, QNF_ELEM_DENREF(b));
-
-          if (!fmpz_is_one(d))
-          {
-              fmpz_divexact(bnum, bnum, d);
-              fmpz_divexact(bnum + 1, bnum + 1, d);
-              fmpz_divexact(QNF_ELEM_DENREF(b), QNF_ELEM_DENREF(b), d);
-          }
-       }
-
-       fmpz_clear(d);
+      _fmpq_poly_canonicalise(bnum, QNF_ELEM_DENREF(b), 2);
    } else
    {
       slong j;
       for (j = nf->pol->length - 2; j >= 0; j--)
          if (!fmpz_is_zero(fmpz_mat_entry(M, i, j)))
             break;
+      /* set the numerator coefficients directly: fmpq_poly_set_coeff_fmpz
+         would multiply them by the old denominator of b */
+      fmpq_poly_fit_length(NF_ELEM(b), j + 1);
       _fmpq_poly_set_length(NF_ELEM(b), j + 1);
       for (; j >= 0; j--)
-      fmpq_poly_set_coeff_fmpz(NF_ELEM(b), j, fmpz_mat_entry(M, i, j));
+         fmpz_set(NF_ELEM_NUMREF(b) + j, fmpz_mat_entry(M, i, j));
       fmpz_set(NF_ELEM_DENREF(b), den);
       fmpq_poly_canonicalise(NF_ELEM(b));
    }

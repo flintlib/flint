@@ -36,8 +36,9 @@ TEST_FUNCTION_START(fmpz_xgcd, state)
         fmpz_randm(f, state, g);
         if (n_randint(state, 2)) fmpz_neg(g, g);
         if (n_randint(state, 2)) fmpz_neg(f, f);
+        if (n_randint(state, 2)) fmpz_swap(f, g);
 
-        aliasing = n_randint(state, 5);
+        aliasing = n_randint(state, 7);
 
         if (aliasing == 0)
         {
@@ -64,12 +65,26 @@ TEST_FUNCTION_START(fmpz_xgcd, state)
             fmpz_set(b, g);
             fmpz_xgcd(d, a, b, d, b);
         }
-        else
+        else if (aliasing == 4)
         {
             /* Test aliasing of b and f, d and g */
             fmpz_set(b, f);
             fmpz_set(d, g);
             fmpz_xgcd(d, a, b, b, d);
+        }
+        else if (aliasing == 5)
+        {
+            /* Test aliasing of a and f, b and g */
+            fmpz_set(a, f);
+            fmpz_set(b, g);
+            fmpz_xgcd(d, a, b, a, b);
+        }
+        else
+        {
+            /* Test aliasing of b and f, a and g */
+            fmpz_set(b, f);
+            fmpz_set(a, g);
+            fmpz_xgcd(d, a, b, b, a);
         }
 
         fmpz_mul(t1, a, f);

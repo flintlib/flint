@@ -157,8 +157,9 @@ fmpz_mod_poly_gcdinv_euclidean_f(fmpz_t f, fmpz_mod_poly_t G,
         fmpz_mod_poly_t T;
 
         fmpz_mod_poly_init(T, ctx);
-        fmpz_mod_poly_rem(T, A, B, ctx);
-        fmpz_mod_poly_gcdinv_euclidean_f(f, G, S, T, B, ctx);
+        fmpz_mod_poly_rem_f(f, T, A, B, ctx);
+        if (fmpz_is_one(f))
+            fmpz_mod_poly_gcdinv_euclidean_f(f, G, S, T, B, ctx);
         fmpz_mod_poly_clear(T, ctx);
         return;
     }

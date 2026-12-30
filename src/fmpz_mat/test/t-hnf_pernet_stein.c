@@ -11,6 +11,8 @@
 
 #include "test_helpers.h"
 #include "fmpz.h"
+#include "ulong_extras.h"
+#include "nmod_mat.h"
 #include "fmpz_mat.h"
 
 TEST_FUNCTION_START(fmpz_mat_hnf_pernet_stein, state)
@@ -149,6 +151,91 @@ TEST_FUNCTION_START(fmpz_mat_hnf_pernet_stein, state)
         fmpz_mat_clear(H2);
         fmpz_mat_clear(H);
         fmpz_mat_clear(B);
+        fmpz_mat_clear(A);
+    }
+
+    /*
+        entries 0, 1, -1 and the first prime used for the determinants
+        (above 2^59), so that only one of the two denominators computed
+        alongside them is divisible by it; this used to throw
+        an exception (impossible inverse)
+    */
+    for (iter = 0; iter < 200 * flint_test_multiplier(); iter++)
+    {
+        fmpz_mat_t A, H, H2;
+        slong m, n, i, j;
+        ulong p = n_nextprime(UWORD(1) << NMOD_MAT_OPTIMAL_MODULUS_BITS, 0);
+
+        m = 3 + n_randint(state, 4);
+        n = 3 + n_randint(state, 4);
+
+        fmpz_mat_init(A, m, n);
+        fmpz_mat_init(H, m, n);
+        fmpz_mat_init(H2, m, n);
+
+        for (i = 0; i < m; i++)
+        {
+            for (j = 0; j < n; j++)
+            {
+                if (n_randint(state, 4) == 0)
+                    fmpz_set_ui(fmpz_mat_entry(A, i, j), p);
+                else
+                    fmpz_set_si(fmpz_mat_entry(A, i, j),
+                        (slong) n_randint(state, 4) - 2);
+            }
+        }
+
+        fmpz_mat_hnf_pernet_stein(H, A, state);
+        fmpz_mat_hnf_classical(H2, A);
+
+        if (!fmpz_mat_equal(H, H2))
+        {
+            flint_printf("FAIL (bad primes):\n");
+            fmpz_mat_print_pretty(A); flint_printf("\n\n");
+            fmpz_mat_print_pretty(H); flint_printf("\n\n");
+            fmpz_mat_print_pretty(H2); flint_printf("\n\n");
+            fflush(stdout);
+            flint_abort();
+        }
+
+        fmpz_mat_clear(H2);
+        fmpz_mat_clear(H);
+        fmpz_mat_clear(A);
+    }
+
+    {
+        /* a 5 x 4 matrix of rank 3 for which fmpz_mat_hnf threw */
+        fmpz_mat_t A, H, H2;
+        ulong p = n_nextprime(UWORD(1) << NMOD_MAT_OPTIMAL_MODULUS_BITS, 0);
+
+        fmpz_mat_init(A, 5, 4);
+        fmpz_mat_init(H, 5, 4);
+        fmpz_mat_init(H2, 5, 4);
+
+        fmpz_set_ui(fmpz_mat_entry(A, 0, 1), p);
+        fmpz_set_si(fmpz_mat_entry(A, 0, 2), -1);
+        fmpz_one(fmpz_mat_entry(A, 1, 1));
+        fmpz_one(fmpz_mat_entry(A, 1, 2));
+        fmpz_one(fmpz_mat_entry(A, 1, 3));
+        fmpz_set_si(fmpz_mat_entry(A, 2, 0), -1);
+        fmpz_set_si(fmpz_mat_entry(A, 2, 1), -1);
+        fmpz_set_si(fmpz_mat_entry(A, 2, 2), -1);
+        fmpz_set_ui(fmpz_mat_entry(A, 2, 3), p);
+
+        fmpz_mat_hnf(H, A);
+        fmpz_mat_hnf_classical(H2, A);
+
+        if (!fmpz_mat_equal(H, H2))
+        {
+            flint_printf("FAIL (bad prime, fixed input):\n");
+            fmpz_mat_print_pretty(H); flint_printf("\n\n");
+            fmpz_mat_print_pretty(H2); flint_printf("\n\n");
+            fflush(stdout);
+            flint_abort();
+        }
+
+        fmpz_mat_clear(H2);
+        fmpz_mat_clear(H);
         fmpz_mat_clear(A);
     }
 

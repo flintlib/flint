@@ -247,5 +247,64 @@ TEST_FUNCTION_START(qadic_frobenius, state)
         qadic_ctx_clear(ctx);
     }
 
+    /* Check reduction to a lower output precision */
+    for (i = 0; i < 200 * flint_test_multiplier(); i++)
+    {
+        fmpz_t p;
+        slong d, N, M;
+        qadic_ctx_t ctx;
+
+        qadic_t a, b, c;
+        slong e;
+
+        fmpz_init_set_ui(p, n_randprime(state, 2 + n_randint(state, 3), 1));
+        d = n_randint(state, 4) + 1;
+        N = n_randint(state, 50) + 1;
+        M = n_randint(state, 50) + 1;
+        qadic_ctx_init_conway(ctx, p, d, 0, 60, "a", PADIC_SERIES);
+
+        qadic_init2(a, N);
+        qadic_init2(b, M);
+        qadic_init2(c, M);
+
+        if (n_randint(state, 2))
+        {
+            padic_t x;
+            padic_init2(x, N);
+            padic_randtest(x, state, &ctx->pctx);
+            padic_poly_set_padic(a, x, &ctx->pctx);
+            padic_clear(x);
+        }
+        else
+        {
+            qadic_randtest(a, state, ctx);
+        }
+
+        e = n_randint(state, 10);
+
+        qadic_frobenius(c, a, e, ctx);
+        qadic_set(b, a, ctx);
+        qadic_frobenius(b, b, e, ctx);
+
+        result = (qadic_equal(b, c) && padic_poly_is_reduced(c, &ctx->pctx));
+        if (!result)
+        {
+            flint_printf("FAIL (reduction):\n\n");
+            flint_printf("a = "), qadic_print_pretty(a, ctx), flint_printf("\n");
+            flint_printf("b = "), qadic_print_pretty(b, ctx), flint_printf("\n");
+            flint_printf("c = "), qadic_print_pretty(c, ctx), flint_printf("\n");
+            flint_printf("e = %wd, N = %wd, M = %wd\n", e, N, M);
+            fflush(stdout);
+            flint_abort();
+        }
+
+        qadic_clear(a);
+        qadic_clear(b);
+        qadic_clear(c);
+
+        fmpz_clear(p);
+        qadic_ctx_clear(ctx);
+    }
+
     TEST_FUNCTION_END(state);
 }

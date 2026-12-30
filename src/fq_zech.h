@@ -220,9 +220,10 @@ fq_zech_one(fq_zech_t rop, const fq_zech_ctx_t FLINT_UNUSED(ctx))
 }
 
 FQ_ZECH_INLINE void
-fq_zech_gen(fq_zech_t rop, const fq_zech_ctx_t FLINT_UNUSED(ctx))
+fq_zech_gen(fq_zech_t rop, const fq_zech_ctx_t ctx)
 {
-    rop->value = 1;
+    /* for q = 2, the generator is g^0 = 1 and 1 = q - 1 represents zero */
+    rop->value = (ctx->qm1 == 1) ? 0 : 1;
 }
 
 

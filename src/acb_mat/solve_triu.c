@@ -23,6 +23,17 @@ acb_mat_solve_triu_classical(acb_mat_t X, const acb_mat_t U,
     n = U->r;
     m = B->c;
 
+    if (X == U)
+    {
+        /* X aliases the triangular matrix: solve into a temporary */
+        acb_mat_t Y;
+        acb_mat_init(Y, acb_mat_nrows(X), acb_mat_ncols(X));
+        acb_mat_solve_triu_classical(Y, U, B, unit, prec);
+        acb_mat_set(X, Y);
+        acb_mat_clear(Y);
+        return;
+    }
+
     acb_init(s);
     tmp = flint_malloc(sizeof(acb_struct) * n);
 
@@ -59,6 +70,17 @@ acb_mat_solve_triu_recursive(acb_mat_t X,
     n = U->r;
     m = B->c;
     r = n / 2;
+
+    if (X == U)
+    {
+        /* X aliases the triangular matrix: solve into a temporary */
+        acb_mat_t Y;
+        acb_mat_init(Y, acb_mat_nrows(X), acb_mat_ncols(X));
+        acb_mat_solve_triu_recursive(Y, U, B, unit, prec);
+        acb_mat_set(X, Y);
+        acb_mat_clear(Y);
+        return;
+    }
 
     if (n == 0 || m == 0)
         return;

@@ -185,6 +185,7 @@
 #include "t-tan.c"
 #include "t-tan_pi.c"
 #include "t-trim.c"
+#include "t-trunc.c"
 #include "t-ui_pow_ui.c"
 #include "t-union.c"
 #include "t-urandom.c"
@@ -375,6 +376,7 @@ test_struct tests[] =
     TEST_FUNCTION(arb_tan),
     TEST_FUNCTION(arb_tan_pi),
     TEST_FUNCTION(arb_trim),
+    TEST_FUNCTION(arb_trunc),
     TEST_FUNCTION(arb_ui_pow_ui),
     TEST_FUNCTION(arb_union),
     TEST_FUNCTION(arb_urandom),

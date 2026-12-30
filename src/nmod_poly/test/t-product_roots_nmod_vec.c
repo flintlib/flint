@@ -26,7 +26,7 @@ TEST_FUNCTION_START(nmod_poly_product_roots_nmod_vec, state)
         slong j, n;
 
         n = n_randint(state, 100);
-        mod = n_randtest_prime(state, 0);
+        mod = n_randint(state, 10) ? n_randtest_prime(state, 0) : 1;
 
         nmod_poly_init(P, mod);
         nmod_poly_init(Q, mod);

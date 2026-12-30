@@ -125,6 +125,22 @@ slong nmod_poly_hgcd(
                                               " Input degrees are invalid.\n");
     }
 
+    if (m11 == a || m11 == b || m12 == a || m12 == b ||
+        m21 == a || m21 == b || m22 == a || m22 == b ||
+        A == a || A == b || B == a || B == b)
+    {
+        nmod_poly_t t, u;
+
+        nmod_poly_init_mod(t, a->mod);
+        nmod_poly_init_mod(u, a->mod);
+        nmod_poly_set(t, a);
+        nmod_poly_set(u, b);
+        sgnM = nmod_poly_hgcd(m11, m12, m21, m22, A, B, t, u);
+        nmod_poly_clear(t);
+        nmod_poly_clear(u);
+        return sgnM;
+    }
+
     if (nmod_poly_length(b) == 0)
     {
         nmod_poly_one(m11);

@@ -29,11 +29,12 @@ int fq_nmod_ctx_fprint(FILE * file, const fq_nmod_ctx_t ctx)
     if (r <= 0)
         return r;
 
-    r = flint_fprintf(file, "%wu", ctx->a[0]);
+    /* the constant term is zero for the modulus x */
+    r = flint_fprintf(file, "%wu", (ctx->j[0] == 0) ? ctx->a[0] : UWORD(0));
     if (r <= 0)
         return r;
 
-    for (k = 1; k < ctx->len; k++)
+    for (k = (ctx->j[0] == 0); k < ctx->len; k++)
     {
         i = ctx->j[k];
         r = flint_fprintf(file, " + ");

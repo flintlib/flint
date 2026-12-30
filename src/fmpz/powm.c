@@ -125,7 +125,25 @@ void fmpz_powm(fmpz_t f, const fmpz_t g, const fmpz_t e, const fmpz_t m)
             }
         }
     }
-    else  /* e is large */
+    else if (fmpz_sgn(e) < 0)  /* e is large and negative */
+    {
+        /* invert first: the code for large exponents (in particular
+           the generic code for huge moduli) needs e > 0 */
+        fmpz_t g_inv, e_neg;
+        fmpz_init(g_inv);
+        if (!fmpz_invmod(g_inv, g, m))
+        {
+            fmpz_clear(g_inv);
+            flint_throw(FLINT_ERROR, "Exception in fmpz_powm: "
+                                             "Base is not invertible.\n");
+        }
+        fmpz_init(e_neg);
+        fmpz_neg(e_neg, e);
+        _fmpz_powm(f, g_inv, e_neg, m);
+        fmpz_clear(g_inv);
+        fmpz_clear(e_neg);
+    }
+    else  /* e is large and positive */
     {
         _fmpz_powm(f, g, e, m);
     }

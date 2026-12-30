@@ -81,10 +81,14 @@ _acb_modular_eta_sum_basecase(acb_t eta, const acb_t q, double log2q_approx, slo
         }
         else
         {
-            acb_mul(eta, q, q, prec);
-            acb_add(eta, eta, q, prec);
-            acb_neg(eta, eta);
-            acb_add_ui(eta, eta, 1, prec);
+            /* (eta may alias q) */
+            acb_t t;
+            acb_init(t);
+            acb_mul(t, q, q, prec);
+            acb_add(t, t, q, prec);
+            acb_neg(t, t);
+            acb_add_ui(eta, t, 1, prec);
+            acb_clear(t);
         }
         return;
     }

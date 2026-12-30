@@ -46,6 +46,41 @@ TEST_FUNCTION_START(arb_pow, state)
         arb_clear(c);
     }
 
+    /* check a base with an infinite upper endpoint containing zero
+       (used to recurse infinitely) */
+    {
+        arb_t a, b, c;
+
+        arb_init(a);
+        arb_init(b);
+        arb_init(c);
+
+        for (iter = 0; iter < 4; iter++)
+        {
+            arb_set_si(a, iter % 2);
+            mag_inf(arb_radref(a));   /* [0 +/- inf], [1 +/- inf] */
+            arb_set_ui(b, 1);
+            arb_mul_2exp_si(b, b, -1);
+            if (iter >= 2)
+                mag_set_ui_2exp_si(arb_radref(b), 1, -2);
+
+            arb_pow(c, a, b, 64);
+
+            if (arb_is_finite(c))
+            {
+                flint_printf("FAIL: infinite base\n\n");
+                flint_printf("a = "); arb_print(a); flint_printf("\n\n");
+                flint_printf("b = "); arb_print(b); flint_printf("\n\n");
+                flint_printf("c = "); arb_print(c); flint_printf("\n\n");
+                flint_abort();
+            }
+        }
+
+        arb_clear(a);
+        arb_clear(b);
+        arb_clear(c);
+    }
+
     /* check large arguments */
     for (iter = 0; iter < 20000 * 0.1 * flint_test_multiplier(); iter++)
     {

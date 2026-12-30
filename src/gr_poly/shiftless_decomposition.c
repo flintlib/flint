@@ -77,6 +77,9 @@ _gr_poly_shiftless_decomposition_from_factors(
             status |= gr_poly_vec_append(slfac, f, ctx);
             gr_vec_fit_length(slshifts, ++slshifts->length, ZZvec);
             gr_vec_fit_length(slmult, ++slmult->length, ZZvec);
+            /* the entries may hold old contents of the outputs */
+            gr_vec_set_length(gr_vec_entry_ptr(slshifts, j, ZZvec), 0, ZZ);
+            gr_vec_set_length(gr_vec_entry_ptr(slmult, j, ZZvec), 0, ZZ);
         }
 
         gr_vec_append_swap(gr_vec_entry_ptr(slshifts, j, ZZvec), shift, ZZ);

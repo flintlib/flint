@@ -101,5 +101,85 @@ TEST_FUNCTION_START(fmpz_powm, state)
         mpz_clear(y);
     }
 
+    /* Negative exponents, including multi-limb ones with huge moduli */
+    for (i = 0; i < 100 * flint_test_multiplier(); i++)
+    {
+        fmpz_t a, b, c, x, y, t;
+        int aliasing;
+
+        fmpz_init(a);
+        fmpz_init(b);
+        fmpz_init(c);
+        fmpz_init(x);
+        fmpz_init(y);
+        fmpz_init(t);
+
+        if (i % 20 == 0)
+        {
+            fmpz_randbits(c, state, 70100);
+            fmpz_abs(c, c);
+        }
+        else
+            fmpz_randtest_unsigned(c, state, 200);
+        fmpz_add_ui(c, c, 1);
+
+        do {
+            fmpz_randtest(a, state, 200);
+            fmpz_gcd(t, a, c);
+        } while (!fmpz_is_one(t));
+
+        if (i % 20 == 0)
+        {
+            fmpz_randbits(x, state, 100);
+            fmpz_abs(x, x);
+        }
+        else
+        {
+            fmpz_randtest_unsigned(x, state, 200);
+            fmpz_add_ui(x, x, 1);
+        }
+        fmpz_neg(y, x);
+
+        aliasing = n_randint(state, 3);
+
+        if (aliasing == 0)
+        {
+            fmpz_powm(b, a, y, c);
+        }
+        else if (aliasing == 1)
+        {
+            fmpz_set(b, a);
+            fmpz_powm(b, b, y, c);
+        }
+        else
+        {
+            fmpz_set(b, y);
+            fmpz_powm(b, a, b, c);
+        }
+
+        /* check b * a^x = 1 mod c */
+        fmpz_powm(t, a, x, c);
+        fmpz_mul(t, t, b);
+        fmpz_mod(t, t, c);
+
+        result = (fmpz_is_one(t) || fmpz_is_one(c)) && _fmpz_is_canonical(b)
+                    && fmpz_sgn(b) >= 0 && fmpz_cmp(b, c) < 0;
+        if (!result)
+        {
+            flint_printf("FAIL (negative exponent):\n");
+            flint_printf("aliasing = %d\n", aliasing);
+            flint_printf("a = %{fmpz}\nx = %{fmpz}\nb = %{fmpz}\n", a, x, b);
+            fflush(stdout);
+            flint_abort();
+        }
+
+        fmpz_clear(a);
+        fmpz_clear(b);
+        fmpz_clear(c);
+        fmpz_clear(x);
+        fmpz_clear(y);
+        fmpz_clear(t);
+    }
+
     TEST_FUNCTION_END(state);
 }

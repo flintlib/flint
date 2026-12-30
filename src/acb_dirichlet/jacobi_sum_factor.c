@@ -17,6 +17,15 @@ acb_dirichlet_jacobi_sum_factor(acb_t res,  const dirichlet_group_t G, const dir
 {
     slong k;
     acb_t tmp;
+
+    /* x and 1 - x are not both odd (the local factor at 2 is zero, and
+       for q = 2 mod 4 there is no component at 2 in G) */
+    if (G->q_even > 1)
+    {
+        acb_zero(res);
+        return;
+    }
+
     acb_init(tmp);
     acb_one(res);
 
@@ -57,7 +66,7 @@ acb_dirichlet_jacobi_sum_factor(acb_t res,  const dirichlet_group_t G, const dir
 
             chi1p->n = ap;
             chi1p->log[0] = chi1->log[k];
-            chi2p->n = ap;
+            chi2p->n = bp;
             chi2p->log[0] = chi2->log[k];
 
             /* TODO: work out gauss relations for e > 1 */

@@ -89,5 +89,51 @@ TEST_FUNCTION_START(fq_default_mat_inlines, state)
         fmpz_clear(p);
     }
 
+    /* submul with the output aliased with a factor, for every
+       representation */
+    for (i = 0; i < 5 * 10 * flint_test_multiplier(); i++)
+    {
+        fmpz_t p;
+        fq_default_ctx_t ctx;
+        fq_default_mat_t A, B, C, D, X;
+        slong n = n_randint(state, 5) + 1;
+        int type = 1 + (i % 5);
+
+        fmpz_init_set_ui(p, 7);
+        fq_default_ctx_init_type(ctx, p, type <= FQ_DEFAULT_FQ ? 2 : 1, "a", type);
+
+        fq_default_mat_init(A, n, n, ctx);
+        fq_default_mat_init(B, n, n, ctx);
+        fq_default_mat_init(C, n, n, ctx);
+        fq_default_mat_init(D, n, n, ctx);
+        fq_default_mat_init(X, n, n, ctx);
+
+        fq_default_mat_randtest(A, state, ctx);
+        fq_default_mat_randtest(B, state, ctx);
+        fq_default_mat_randtest(C, state, ctx);
+
+        fq_default_mat_submul(D, C, A, B, ctx);
+
+        fq_default_mat_set(X, A, ctx);
+        fq_default_mat_submul(X, C, X, B, ctx);
+        FLINT_TEST(fq_default_mat_equal(X, D, ctx));
+
+        fq_default_mat_set(X, B, ctx);
+        fq_default_mat_submul(X, C, A, X, ctx);
+        FLINT_TEST(fq_default_mat_equal(X, D, ctx));
+
+        fq_default_mat_set(X, C, ctx);
+        fq_default_mat_submul(X, X, A, B, ctx);
+        FLINT_TEST(fq_default_mat_equal(X, D, ctx));
+
+        fq_default_mat_clear(A, ctx);
+        fq_default_mat_clear(B, ctx);
+        fq_default_mat_clear(C, ctx);
+        fq_default_mat_clear(D, ctx);
+        fq_default_mat_clear(X, ctx);
+        fq_default_ctx_clear(ctx);
+        fmpz_clear(p);
+    }
+
     TEST_FUNCTION_END(state);
 }

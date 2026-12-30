@@ -56,6 +56,17 @@ TEST_FUNCTION_START(gr_poly_shiftless_decomposition, state)
         gr_vec_init(slshifts, n_randint(state, 4), ZZvec);
         gr_vec_init(slmult, n_randint(state, 4), ZZvec);
 
+        /* outputs with old contents */
+        {
+            fmpz_t t;
+            fmpz_init_set_si(t, 3);
+            for (slong j = 0; j < slshifts->length; j++)
+                GR_MUST_SUCCEED(gr_vec_append(gr_vec_entry_ptr(slshifts, j, ZZvec), t, ZZ));
+            for (slong j = 0; j < slmult->length; j++)
+                GR_MUST_SUCCEED(gr_vec_append(gr_vec_entry_ptr(slmult, j, ZZvec), t, ZZ));
+            fmpz_clear(t);
+        }
+
         status |= gr_poly_randtest_shiftful(f, state, 1 + n_randint(state, 30), ctx);
         if (status != GR_SUCCESS)
             goto cleanup;

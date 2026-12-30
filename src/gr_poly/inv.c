@@ -19,10 +19,12 @@ gr_poly_inv(gr_poly_t res,
 {
     if (poly->length == 0)
     {
-        if (gr_ctx_is_zero_ring(ctx) == T_TRUE)
+        truth_t is_zero = gr_ctx_is_zero_ring(ctx);
+
+        if (is_zero == T_TRUE)
             return gr_poly_zero(res, ctx);
-        else
-            return GR_DOMAIN;
+
+        return (is_zero == T_FALSE) ? GR_DOMAIN : GR_UNABLE;
     }
     else if (poly->length == 1)
     {

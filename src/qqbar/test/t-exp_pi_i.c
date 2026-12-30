@@ -36,6 +36,14 @@ TEST_FUNCTION_START(qqbar_exp_pi_i, state)
         p -= 500;
         prec = 2 + n_randint(state, 1000);
 
+        /* large p and q with a large common factor */
+        if (n_randint(state, 4) == 0)
+        {
+            ulong k = UWORD(1) << (FLINT_BITS - FLINT_BIT_COUNT(q));
+            p = ((p % (slong) q) / 2) * (slong) k;
+            q = q * k;
+        }
+
         fmpq_set_si(t, p, q);
         arb_sin_cos_pi_fmpq(acb_imagref(w), acb_realref(w), t, prec);
 

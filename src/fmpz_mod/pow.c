@@ -68,23 +68,38 @@ int fmpz_mod_pow_fmpz(fmpz_t a, const fmpz_t b, const fmpz_t pow,
 
     if (fmpz_sgn(pow) >= 0)
     {
-        _fmpz_mod_pow_fmpz(a, b, pow, ctx);
+        if (a == pow)
+        {
+            /* the generic powering used for huge moduli does not
+               allow aliasing of the output with the exponent */
+            fmpz_t e;
+            fmpz_init_set(e, pow);
+            _fmpz_mod_pow_fmpz(a, b, e, ctx);
+            fmpz_clear(e);
+        }
+        else
+        {
+            _fmpz_mod_pow_fmpz(a, b, pow, ctx);
+        }
     }
     else
     {
-        fmpz_t d;
+        fmpz_t d, e;
         fmpz_init(d);
+        fmpz_init(e);
+        /* negate first: a may be aliased with pow */
+        fmpz_neg(e, pow);
         fmpz_gcdinv(d, a, b, ctx->n);
         if (fmpz_is_one(d))
         {
-            fmpz_neg(d, pow);
-            _fmpz_mod_pow_fmpz(a, a, d, ctx);
+            _fmpz_mod_pow_fmpz(a, a, e, ctx);
         }
         else
         {
             success = 0;
         }
         fmpz_clear(d);
+        fmpz_clear(e);
     }
 
     FLINT_ASSERT(!success || fmpz_mod_is_canonical(a, ctx));
