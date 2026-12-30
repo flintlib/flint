@@ -215,7 +215,7 @@ denominator $c$, or just the numerator if the denominator is 1.
 :::
 
 ::: function
-int fmpz_mpoly_q_set_str_pretty(fmpz_mpoly_q_t res, const char * s, const char ** x, fmpz_mpoly_ctx_t ctx)
+int fmpz_mpoly_q_set_str_pretty(fmpz_mpoly_q_t res, const char * s, const char ** x, const fmpz_mpoly_ctx_t ctx)
 
 Sets `res` to the rational function given by the null-terminated string
 `s`, which may use integers, the variable names, parentheses, `+`, `-`,
