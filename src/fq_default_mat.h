@@ -1053,7 +1053,19 @@ FQ_DEFAULT_MAT_INLINE void fq_default_mat_submul(fq_default_mat_t D,
     }
     else if (_FQ_DEFAULT_TYPE(ctx) == _FQ_DEFAULT_NMOD)
     {
-        nmod_mat_submul(D->nmod, C->nmod, A->nmod, B->nmod);
+        /* nmod_mat_submul does not allow D to be aliased with A or B */
+        if (D->nmod == A->nmod || D->nmod == B->nmod)
+        {
+            nmod_mat_t t;
+            nmod_mat_init(t, A->nmod->r, B->nmod->c, A->nmod->mod.n);
+            nmod_mat_mul(t, A->nmod, B->nmod);
+            nmod_mat_sub(D->nmod, C->nmod, t);
+            nmod_mat_clear(t);
+        }
+        else
+        {
+            nmod_mat_submul(D->nmod, C->nmod, A->nmod, B->nmod);
+        }
     }
     else if (_FQ_DEFAULT_TYPE(ctx) == _FQ_DEFAULT_FMPZ_MOD)
     {
