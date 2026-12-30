@@ -59,7 +59,10 @@ void acb_hypgeom_beta_lower(acb_t res,
     acb_init(v);
 
     /* todo: recognize different combinations of integer parameters */
-    if (acb_is_int(b) && arf_sgn(arb_midref(acb_realref(b))) > 0 &&
+    /* (formula 1 is not valid when a + 1 is a nonpositive integer) */
+    if (!regularized && acb_is_int(a) && arb_is_nonpositive(acb_realref(a)))
+        formula = 0;
+    else if (acb_is_int(b) && arf_sgn(arb_midref(acb_realref(b))) > 0 &&
                          arf_cmp_si(arb_midref(acb_realref(b)), prec / 10) < 0)
         formula = 0;
     else
