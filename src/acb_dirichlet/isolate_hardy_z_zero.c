@@ -1410,6 +1410,12 @@ _arb_set_interval_fmpz(arb_t res, const fmpz_t a, const fmpz_t b)
 void
 acb_dirichlet_zeta_nzeros(arb_t res, const arb_t t, slong prec)
 {
+    if (!arb_is_finite(t))
+    {
+        arb_indeterminate(res);
+        return;
+    }
+
     if (arb_is_exact(t))
     {
         fmpz_t n;
