@@ -63,6 +63,7 @@
 #include "t-rank.c"
 #include "t-rank_fflu.c"
 #include "t-rank_lu.c"
+#include "t-reduce_row.c"
 #include "t-rref_den_fflu.c"
 #include "t-rref_fflu.c"
 #include "t-rref_lu.c"
@@ -137,6 +138,7 @@ test_struct tests[] =
     TEST_FUNCTION(gr_mat_rank),
     TEST_FUNCTION(gr_mat_rank_fflu),
     TEST_FUNCTION(gr_mat_rank_lu),
+    TEST_FUNCTION(gr_mat_reduce_row),
     TEST_FUNCTION(gr_mat_rref_den_fflu),
     TEST_FUNCTION(gr_mat_rref_fflu),
     TEST_FUNCTION(gr_mat_rref_lu),

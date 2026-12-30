@@ -117,5 +117,38 @@ TEST_FUNCTION_START(acb_dirichlet_zeta_nzeros, state)
         fmpz_clear(k2);
     }
 
+    /* non-finite input */
+    {
+        arb_t t, x;
+
+        arb_init(t);
+        arb_init(x);
+
+        for (iter = 0; iter < 4; iter++)
+        {
+            if (iter == 0)
+                arb_indeterminate(t);
+            else if (iter == 1)
+                arb_pos_inf(t);
+            else if (iter == 2)
+                arb_neg_inf(t);
+            else
+                arb_zero_pm_inf(t);
+
+            acb_dirichlet_zeta_nzeros(x, t, 53);
+
+            if (arb_is_finite(x))
+            {
+                flint_printf("FAIL: non-finite input\n\n");
+                flint_printf("t = "); arb_print(t); flint_printf("\n\n");
+                flint_printf("x = "); arb_print(x); flint_printf("\n\n");
+                flint_abort();
+            }
+        }
+
+        arb_clear(t);
+        arb_clear(x);
+    }
+
     TEST_FUNCTION_END(state);
 }

@@ -194,12 +194,14 @@ void fmpz_mod_poly_gcdinv_euclidean(fmpz_mod_poly_t G, fmpz_mod_poly_t S,
             _fmpz_vec_clear(G->coeffs, G->alloc);
             G->coeffs = g;
             G->alloc  = FLINT_MIN(lenA, lenB);
+            G->length = FLINT_MIN(lenA, lenB);
         }
         if (S == A || S == B)
         {
             _fmpz_vec_clear(S->coeffs, S->alloc);
             S->coeffs = s;
             S->alloc  = lenB;
+            S->length = lenB;
         }
 
         _fmpz_mod_poly_set_length(G, lenG);

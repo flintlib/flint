@@ -10,13 +10,13 @@
     (at your option) any later version.  See <https://www.gnu.org/licenses/>.
 */
 
-#include "gr.h"
+#include "gr_vec.h"
 #include "gr_mat.h"
 
 int gr_mat_reduce_row_generic(slong * column, gr_mat_t A, slong * P, slong * L, slong m, gr_ctx_t ctx)
 {
     int status = GR_SUCCESS;
-    slong n = A->c, i, j, r;
+    slong n = A->c, i, r;
     gr_ptr h;
     truth_t is_zero;
     slong sz = ctx->sizeof_elem;
@@ -41,11 +41,10 @@ int gr_mat_reduce_row_generic(slong * column, gr_mat_t A, slong * P, slong * L, 
 
             if (r != -1)
             {
-                for (j = i + 1; j < L[r]; j++)
-                {
-                    status |= gr_mul(h, GR_MAT_ENTRY(A, r, j, sz), GR_MAT_ENTRY(A, m, i, sz), ctx);
-                    status |= gr_sub(GR_MAT_ENTRY(A, m, j, sz), GR_MAT_ENTRY(A, m, j, sz), h, ctx);
-                }
+                if (L[r] > i + 1)
+                    status |= _gr_vec_submul_scalar(GR_MAT_ENTRY(A, m, i + 1, sz),
+                        GR_MAT_ENTRY(A, r, i + 1, sz), L[r] - i - 1,
+                        GR_MAT_ENTRY(A, m, i, sz), ctx);
 
                 status |= gr_zero(GR_MAT_ENTRY(A, m, i, sz), ctx);
             }
@@ -54,8 +53,9 @@ int gr_mat_reduce_row_generic(slong * column, gr_mat_t A, slong * P, slong * L, 
                 status |= gr_inv(h, GR_MAT_ENTRY(A, m, i, sz), ctx);
                 status |= gr_one(GR_MAT_ENTRY(A, m, i, sz), ctx);
 
-                for (j = i + 1; j < L[m]; j++)
-                    status |= gr_mul(GR_MAT_ENTRY(A, m, j, sz), GR_MAT_ENTRY(A, m, j, sz), h, ctx);
+                if (L[m] > i + 1)
+                    status |= _gr_vec_mul_scalar(GR_MAT_ENTRY(A, m, i + 1, sz),
+                        GR_MAT_ENTRY(A, m, i + 1, sz), L[m] - i - 1, h, ctx);
 
                 P[i] = m;
 

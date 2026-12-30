@@ -325,8 +325,13 @@ common denominator: each
 entry is multiplied by the product of the denominators found so far
 before it is reconstructed. Returns 1 on success and 0 if some entry
 cannot be reconstructed, in which case $X$ is partially written. The
-result is correct if every numerator and every partial common denominator
-is less than $\sqrt{\mathit{mod}/2}$.
+result is correct if, for each entry $x$ of $X$, the fraction $dx$ in lowest
+terms has numerator and denominator less than $\sqrt{\mathit{mod}/2}$ in
+absolute value, where $d$ is the least common denominator of the entries
+before $x$ in row-major order; a bound on the numerators and denominators
+of $X$ is not enough. This holds in particular if the least common
+denominator $D$ of $X$ and the entries of $DX$ satisfy this bound. When
+the condition fails, the function may return 1 with a wrong result.
 :::
 
 ## Multiplication {#mul}
