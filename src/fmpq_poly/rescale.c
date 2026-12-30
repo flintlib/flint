@@ -58,7 +58,8 @@ void fmpq_poly_rescale(fmpq_poly_t res, const fmpq_poly_t poly, const fmpq_t x)
 {
     if (fmpq_is_zero(x))
     {
-        fmpq_poly_zero(res);
+        /* poly(0 * t) = poly(0) */
+        fmpq_poly_set_trunc(res, poly, 1);
     }
     else if (poly->length < WORD(2))
     {
