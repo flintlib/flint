@@ -22,6 +22,7 @@ void fmpz_mod_poly_make_monic_f(fmpz_t f, fmpz_mod_poly_t res,
     if (len == 0)
     {
         fmpz_mod_poly_zero(res, ctx);
+        fmpz_one(f);
         return;
     }
 
