@@ -86,8 +86,10 @@ _fmpq_poly_set_str(fmpz * poly, fmpz_t den, const char * str, slong len)
         mpq_init(a[i]);
         ans = mpq_set_str(a[i], w, 10);
 
-        /* If the format is not correct, clear up and return -1 */
-        if (ans || (i + 1 < len && *str == '\0'))
+        /* If the format is not correct (including a zero denominator),
+           clear up and return -1 */
+        if (ans || mpz_sgn(mpq_denref(a[i])) == 0
+                || (i + 1 < len && *str == '\0'))
         {
             int j;
             for (j = 0; j <= i; j++)
