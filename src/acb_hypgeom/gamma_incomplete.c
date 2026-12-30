@@ -1120,16 +1120,23 @@ gamma_incomplete_core_u(acb_t res, const acb_t s, const acb_t z, int upper,
        has more bits for less by raising the precision. */
     lazy = inexact && uprec <= 1000 && acc_in >= uprec - 16;
 
+    /* next to nothing is attainable, and any result would be accepted
+       below: the corners of the box if the function is monotone */
+    if (inexact && target <= 8)
+    {
+        slong mprec = FLINT_MIN(prec, acc_in + 64);
+        int ds, dx;
+
+        if (monotone_dirs(&ds, &dx, s, z, upper, 0)
+                && monotone_route(res, s, z, upper, 0, ds, dx, mprec, mprec))
+            return;
+    }
+
     /* nothing is attainable: direct interval propagation is as good as
        anything, quickly */
     if (goal <= 0 || target < 4)
     {
-        /* (unless the function is monotone: the corners of the box) */
-        int ds, dx;
-
-        if (!(inexact && monotone_dirs(&ds, &dx, s, z, upper, 0)
-                && monotone_route(res, s, z, upper, 0, ds, dx, FLINT_MIN(prec, 64), FLINT_MIN(prec, 64))))
-            method_nointegration(res, s, z, upper, 0, prec);
+        method_nointegration(res, s, z, upper, 0, prec);
         return;
     }
 
