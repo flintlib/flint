@@ -12,8 +12,9 @@
 /* Targeted tests for special cases of the fq, fq_nmod and fq_zech
    methods: multiplication by powers of two (characteristic 2, c == 0,
    aliasing), dot products (degree above the in-place cutoff, lengths
-   0 and 1, aliasing with the initial value) and fq_nmod multiplication
-   by an ulong into an element with small allocation. */
+   0 and 1, aliasing with the initial value), fq_nmod multiplication
+   by an ulong into an element with small allocation, and
+   multiplicative orders. */
 
 #include "test_helpers.h"
 #include "ulong_extras.h"
@@ -237,6 +238,55 @@ _fq_special_check_ctx(gr_ctx_t ctx, int char2, flint_rand_t state)
     gr_heap_clear_vec(v2, 6, ctx);
 }
 
+/* compares with the order found by counting; the field should be small */
+static void
+_fq_special_check_order(gr_ctx_t ctx, flint_rand_t state)
+{
+    gr_ptr x, y;
+    fmpz_t ord, q;
+    ulong n;
+    int status, i;
+
+    x = gr_heap_init(ctx);
+    y = gr_heap_init(ctx);
+    fmpz_init(ord);
+    fmpz_init(q);
+
+    GR_MUST_SUCCEED(gr_ctx_fq_order(q, ctx));
+
+    for (i = 0; i < 5; i++)
+    {
+        GR_MUST_SUCCEED(gr_randtest(x, state, ctx));
+
+        n = 0;
+        if (gr_is_zero(x, ctx) != T_TRUE)
+        {
+            GR_MUST_SUCCEED(gr_set(y, x, ctx));
+            for (n = 1; gr_is_one(y, ctx) != T_TRUE; n++)
+                GR_MUST_SUCCEED(gr_mul(y, y, x, ctx));
+        }
+
+        status = gr_fq_multiplicative_order(ord, x, ctx);
+
+        if (status != (n == 0 ? GR_DOMAIN : GR_SUCCESS)
+            || (n != 0 && !fmpz_equal_ui(ord, n))
+            || gr_fq_is_primitive(x, ctx)
+                != (n != 0 && fmpz_equal_ui(q, n + 1) ? T_TRUE : T_FALSE))
+        {
+            flint_printf("FAIL: multiplicative_order\n");
+            gr_ctx_println(ctx);
+            flint_printf("x = %{gr}\nn = %wu, ord = %{fmpz}, status = %d\n",
+                x, ctx, n, ord, status);
+            flint_abort();
+        }
+    }
+
+    gr_heap_clear(x, ctx);
+    gr_heap_clear(y, ctx);
+    fmpz_clear(ord);
+    fmpz_clear(q);
+}
+
 TEST_FUNCTION_START(gr_fq_special, state)
 {
     slong iter;
@@ -339,6 +389,26 @@ TEST_FUNCTION_START(gr_fq_special, state)
             gr_heap_clear(s, ctx);
           }
         }
+
+        gr_ctx_clear(ctx);
+
+        /* multiplicative orders */
+        p = n_randprime(state, 2 + n_randint(state, 3), 1);
+        d = 1 + n_randint(state, 3);
+
+        if (which == 0)
+        {
+            fmpz_t P;
+            fmpz_init_set_ui(P, p);
+            gr_ctx_init_fq(ctx, P, d, "a");
+            fmpz_clear(P);
+        }
+        else if (which == 1)
+            gr_ctx_init_fq_nmod(ctx, p, d, "a");
+        else
+            gr_ctx_init_fq_zech(ctx, p, d, "a");
+
+        _fq_special_check_order(ctx, state);
 
         gr_ctx_clear(ctx);
     }
