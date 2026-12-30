@@ -74,4 +74,5 @@ void fmpz_mod_poly_product_roots_fmpz_vec(
     fmpz_mod_poly_fit_length(poly, xlen + 1, ctx);
     _fmpz_mod_poly_product_roots_fmpz_vec(poly->coeffs, xs, xlen, ctx);
     _fmpz_mod_poly_set_length(poly, xlen + 1);
+    _fmpz_mod_poly_normalise(poly);
 }
