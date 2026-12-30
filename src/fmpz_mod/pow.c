@@ -68,7 +68,19 @@ int fmpz_mod_pow_fmpz(fmpz_t a, const fmpz_t b, const fmpz_t pow,
 
     if (fmpz_sgn(pow) >= 0)
     {
-        _fmpz_mod_pow_fmpz(a, b, pow, ctx);
+        if (a == pow)
+        {
+            /* the generic powering used for huge moduli does not
+               allow aliasing of the output with the exponent */
+            fmpz_t e;
+            fmpz_init_set(e, pow);
+            _fmpz_mod_pow_fmpz(a, b, e, ctx);
+            fmpz_clear(e);
+        }
+        else
+        {
+            _fmpz_mod_pow_fmpz(a, b, pow, ctx);
+        }
     }
     else
     {
