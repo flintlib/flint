@@ -167,6 +167,13 @@ TEST_FUNCTION_START(fmpz_poly_mulmid_toom_scalar, state)
         nlo = n_randint(state, prodlen);
         nhi = nlo + 1 + n_randint(state, prodlen - nlo);
 
+        /* the window may extend beyond the product */
+        if (n_randint(state, 4) == 0)
+        {
+            nlo = n_randint(state, prodlen + 2);
+            nhi = nlo + n_randint(state, prodlen + 3);
+        }
+
         result = fmpz_poly_mulmid_toom_scalar(c, a, b, nlo, nhi);
 
         if (result)

@@ -1529,14 +1529,17 @@ fmpz_poly_mulmid_toom_scalar(fmpz_poly_t res, const fmpz_poly_t poly1,
                              const fmpz_poly_t poly2, slong nlo, slong nhi)
 {
     slong len1 = poly1->length, len2 = poly2->length;
-    slong w = nhi - nlo;
+    slong w;
     int ok;
 
-    if (len1 == 0 || len2 == 0 || w <= 0)
+    if (len1 == 0 || len2 == 0 || nlo >= FLINT_MIN(nhi, len1 + len2 - 1))
     {
         fmpz_poly_zero(res);
         return 1;
     }
+
+    nhi = FLINT_MIN(nhi, len1 + len2 - 1);
+    w = nhi - nlo;
 
     if (res == poly1 || res == poly2)
     {
