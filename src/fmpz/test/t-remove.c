@@ -147,6 +147,71 @@ TEST_FUNCTION_START(fmpz_remove, state)
         mpz_clear(g);
     }
 
+    /* Divisors with a top limb of all ones, for which mpz_remove of
+       GMP 6.3.0 can be wrong, e.g. op = (2^129 - 1)(2^128 - 1), f = 2^128 - 1.
+       Check the result without comparing with GMP. */
+    for (i = 0; i < 1000 * flint_test_multiplier(); i++)
+    {
+        fmpz_t a, b, c, t;
+        slong x, n;
+
+        fmpz_init(a);
+        fmpz_init(b);
+        fmpz_init(c);
+        fmpz_init(t);
+
+        fmpz_one_2exp(b, FLINT_BITS * (1 + n_randint(state, 3)));
+        fmpz_sub_ui(b, b, 1 + n_randint(state, 4));
+
+        if (n_randint(state, 2))
+        {
+            fmpz_mul_2exp(a, b, 1);
+            fmpz_add_ui(a, a, n_randint(state, 4));
+        }
+        else
+        {
+            fmpz_randtest_not_zero(a, state, 300);
+        }
+
+        n = n_randint(state, 4);
+        fmpz_pow_ui(t, b, n);
+        fmpz_mul(a, a, t);
+        if (n_randint(state, 2))
+            fmpz_neg(a, a);
+
+        if (n_randint(state, 2))
+        {
+            x = fmpz_remove(c, a, b);
+        }
+        else
+        {
+            fmpz_set(c, a);
+            x = fmpz_remove(c, c, b);
+        }
+
+        fmpz_pow_ui(t, b, x);
+        fmpz_mul(t, t, c);
+
+        result = (x >= n) && fmpz_equal(t, a) && !fmpz_divisible(c, b)
+                    && _fmpz_is_canonical(c);
+
+        if (!result)
+        {
+            flint_printf("FAIL (top limb of all ones):\n");
+            flint_printf("a = "); fmpz_print(a);
+            flint_printf("\nb = "); fmpz_print(b);
+            flint_printf("\nc = "); fmpz_print(c);
+            flint_printf("\nx = %wd, n = %wd\n", x, n);
+            fflush(stdout);
+            flint_abort();
+        }
+
+        fmpz_clear(a);
+        fmpz_clear(b);
+        fmpz_clear(c);
+        fmpz_clear(t);
+    }
+
     /* op = 0: rop = 0 and the return value is 0 */
     {
         fmpz_t a, b, c;
