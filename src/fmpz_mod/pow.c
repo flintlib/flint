@@ -72,19 +72,22 @@ int fmpz_mod_pow_fmpz(fmpz_t a, const fmpz_t b, const fmpz_t pow,
     }
     else
     {
-        fmpz_t d;
+        fmpz_t d, e;
         fmpz_init(d);
+        fmpz_init(e);
+        /* negate first: a may be aliased with pow */
+        fmpz_neg(e, pow);
         fmpz_gcdinv(d, a, b, ctx->n);
         if (fmpz_is_one(d))
         {
-            fmpz_neg(d, pow);
-            _fmpz_mod_pow_fmpz(a, a, d, ctx);
+            _fmpz_mod_pow_fmpz(a, a, e, ctx);
         }
         else
         {
             success = 0;
         }
         fmpz_clear(d);
+        fmpz_clear(e);
     }
 
     FLINT_ASSERT(!success || fmpz_mod_is_canonical(a, ctx));

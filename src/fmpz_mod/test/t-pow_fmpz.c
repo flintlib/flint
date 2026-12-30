@@ -18,6 +18,7 @@ TEST_FUNCTION_START(fmpz_mod_pow_fmpz, state)
     flint_bitcnt_t max_exp_bits = 200;
     flint_bitcnt_t max_modulus_bits = 200;
     slong i, j;
+    int r1, r2;
 
     for (i = 0; i < 20 * flint_test_multiplier(); i++)
     {
@@ -122,7 +123,24 @@ TEST_FUNCTION_START(fmpz_mod_pow_fmpz, state)
                 fflush(stdout);
                 flint_abort();
             }
-    skip3:;
+    skip3:
+
+            /* check aliasing of the output with the exponent */
+            fmpz_randtest_mod(a, state, p);
+            fmpz_randtest(e, state, max_exp_bits);
+            r1 = fmpz_mod_pow_fmpz(u, a, e, fpctx);
+            fmpz_set(v, e);
+            r2 = fmpz_mod_pow_fmpz(v, a, v, fpctx);
+            if (r1 != r2 || (r1 && !fmpz_equal(u, v)))
+            {
+                printf("FAIL\n");
+                flint_printf("check aliasing of the output with the exponent\n"
+                                            "i = %wd, j = %wd\n", i, j);
+                flint_printf("p = %{fmpz}, a = %{fmpz}, e = %{fmpz}\n", p, a, e);
+                flint_printf("u = %{fmpz}, v = %{fmpz}\n", u, v);
+                fflush(stdout);
+                flint_abort();
+            }
         }
 
         fmpz_clear(p);
