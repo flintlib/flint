@@ -11,7 +11,28 @@
 
 #include "fmpq_mpoly.h"
 
-/* Assumes divisor polys don't alias any output polys */
+/* whether an output aliases an input in a way the division below does not
+   handle (the remainder may alias the dividend) */
+static int
+_fmpq_mpoly_divrem_ideal_aliased(fmpq_mpoly_struct * const * Q,
+        const fmpq_mpoly_struct * R, const fmpq_mpoly_struct * A,
+        fmpq_mpoly_struct * const * B, slong len)
+{
+    slong i, j;
+
+    for (i = 0; i < len; i++)
+    {
+        if (R == B[i] || Q[i] == A)
+            return 1;
+
+        for (j = 0; j < len; j++)
+            if (Q[i] == B[j])
+                return 1;
+    }
+
+    return 0;
+}
+
 void fmpq_mpoly_divrem_ideal(fmpq_mpoly_struct ** Q, fmpq_mpoly_t R,
               const fmpq_mpoly_t A, fmpq_mpoly_struct * const * B, slong len,
                                                     const fmpq_mpoly_ctx_t ctx)
@@ -21,6 +42,34 @@ void fmpq_mpoly_divrem_ideal(fmpq_mpoly_struct ** Q, fmpq_mpoly_t R,
     fmpq_t t;
     fmpz_mpoly_struct ** Qarr, ** Barr;
     TMP_INIT;
+
+    if (_fmpq_mpoly_divrem_ideal_aliased(Q, R, A, B, len))
+    {
+        fmpq_mpoly_struct * TQ, ** TQarr;
+        fmpq_mpoly_t TR2;
+
+        TQ = (fmpq_mpoly_struct *) flint_malloc(len*sizeof(fmpq_mpoly_struct));
+        TQarr = (fmpq_mpoly_struct **) flint_malloc(len*sizeof(fmpq_mpoly_struct *));
+        for (i = 0; i < len; i++)
+        {
+            fmpq_mpoly_init(TQ + i, ctx);
+            TQarr[i] = TQ + i;
+        }
+        fmpq_mpoly_init(TR2, ctx);
+
+        fmpq_mpoly_divrem_ideal(TQarr, TR2, A, B, len, ctx);
+
+        for (i = 0; i < len; i++)
+        {
+            fmpq_mpoly_swap(Q[i], TQ + i, ctx);
+            fmpq_mpoly_clear(TQ + i, ctx);
+        }
+        fmpq_mpoly_swap(R, TR2, ctx);
+        fmpq_mpoly_clear(TR2, ctx);
+        flint_free(TQ);
+        flint_free(TQarr);
+        return;
+    }
 
     /* check none of the divisor polynomials is zero */
     for (i = 0; i < len; i++)

@@ -287,5 +287,89 @@ TEST_FUNCTION_START(fmpz_mpoly_divrem_ideal_monagan_pearce, state)
        flint_free(q);
     }
 
+    /* Check aliasing of the remainder with a divisor and of a quotient
+       with the dividend or a divisor */
+    for (i = 0; i < 50 * flint_test_multiplier(); i++)
+    {
+        fmpz_mpoly_ctx_t ctx;
+        fmpz_mpoly_t f, f2, r, r2;
+        fmpz_mpoly_struct q[3], q2[3], d[3], d2[3];
+        fmpz_mpoly_struct * qarr[3], * darr[3], * qarr2[3], * darr2[3], * rout;
+        slong num, w, k, exp_bound;
+
+        fmpz_mpoly_ctx_init_rand(ctx, state, 4);
+
+        num = 1 + n_randint(state, 3);
+        exp_bound = 2 + n_randint(state, 6);
+
+        fmpz_mpoly_init(f, ctx);
+        fmpz_mpoly_init(f2, ctx);
+        fmpz_mpoly_init(r, ctx);
+        fmpz_mpoly_init(r2, ctx);
+        for (w = 0; w < num; w++)
+        {
+            fmpz_mpoly_init(q + w, ctx);
+            fmpz_mpoly_init(q2 + w, ctx);
+            fmpz_mpoly_init(d + w, ctx);
+            fmpz_mpoly_init(d2 + w, ctx);
+            qarr[w] = q + w;
+            darr[w] = d + w;
+        }
+
+        fmpz_mpoly_randtest_bound(f, state, n_randint(state, 20), 40, exp_bound, ctx);
+        for (w = 0; w < num; w++)
+        {
+            do {
+                fmpz_mpoly_randtest_bound(d + w, state, 1 + n_randint(state, 5), 40, exp_bound, ctx);
+            } while (fmpz_mpoly_is_zero(d + w, ctx));
+        }
+
+        fmpz_mpoly_divrem_ideal_monagan_pearce(qarr, r, f, darr, num, ctx);
+
+        fmpz_mpoly_set(f2, f, ctx);
+        for (w = 0; w < num; w++)
+        {
+            fmpz_mpoly_set(d2 + w, d + w, ctx);
+            fmpz_mpoly_randtest_bound(q2 + w, state, n_randint(state, 5), 40, exp_bound, ctx);
+            qarr2[w] = q2 + w;
+            darr2[w] = d2 + w;
+        }
+        fmpz_mpoly_randtest_bound(r2, state, n_randint(state, 5), 40, exp_bound, ctx);
+        rout = r2;
+
+        k = n_randint(state, 3);
+        w = n_randint(state, num);
+        if (k == 0)
+            rout = darr2[w];
+        else if (k == 1)
+            qarr2[w] = f2;
+        else
+            qarr2[w] = darr2[n_randint(state, num)];
+
+        fmpz_mpoly_divrem_ideal_monagan_pearce(qarr2, rout, f2, darr2, num, ctx);
+
+        if (!fmpz_mpoly_equal(rout, r, ctx))
+            TEST_FUNCTION_FAIL("Check aliasing with divisors: remainder\n"
+                               "i = %wd, k = %wd\n", i, k);
+
+        for (w = 0; w < num; w++)
+            if (!fmpz_mpoly_equal(qarr2[w], qarr[w], ctx))
+                TEST_FUNCTION_FAIL("Check aliasing with divisors: quotient\n"
+                                   "i = %wd, k = %wd\n", i, k);
+
+        fmpz_mpoly_clear(f, ctx);
+        fmpz_mpoly_clear(f2, ctx);
+        fmpz_mpoly_clear(r, ctx);
+        fmpz_mpoly_clear(r2, ctx);
+        for (w = 0; w < num; w++)
+        {
+            fmpz_mpoly_clear(q + w, ctx);
+            fmpz_mpoly_clear(q2 + w, ctx);
+            fmpz_mpoly_clear(d + w, ctx);
+            fmpz_mpoly_clear(d2 + w, ctx);
+        }
+        fmpz_mpoly_ctx_clear(ctx);
+    }
+
     TEST_FUNCTION_END(state);
 }
