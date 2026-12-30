@@ -34,7 +34,7 @@ void _padic_poly_pow(fmpz *rop, slong *rval, slong N,
         t = _fmpz_vec_init(len);
 
         _fmpz_vec_scalar_mod_fmpz(t, op, len, pow);
-        _fmpz_mod_poly_pow(rop, op, len, e, mod);
+        _fmpz_mod_poly_pow(rop, t, len, e, mod);
 
         fmpz_mod_ctx_clear(mod);
         _fmpz_vec_clear(t, len);
