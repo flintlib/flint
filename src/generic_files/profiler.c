@@ -98,34 +98,24 @@ prof_repeat(double * min, double * max, profile_target_t target, void * arg)
 #endif /* FLINT_HAVE_get_cycle_counter */
 
 #if FLINT_HAVE_getrusage
-# define kB (1ULL << 10)
-# define MB (1ULL << 20)
-# define GB (1ULL << 30)
-# define TB (1ULL << 40)
-# define PB (1ULL << 50)
+/* writes exactly 7 characters, without a terminating null byte */
 static inline void sprint_size(char * str, ulong bytes) {
-    double num;
-    char fmt[] = "%4.0f";
-    if (bytes < kB)
-    {
-        sprintf(str, "  %3" _WORD_FMT "u", bytes);
-        str[5] = ' ', str[6] = 'B';
-        return;
-    }
-    else if (bytes < MB) { num = bytes / (double) kB; str[5] = 'k'; }
-    else if (bytes < GB) { num = bytes / (double) MB; str[5] = 'M'; }
-    else if (bytes < TB) { num = bytes / (double) GB; str[5] = 'G'; }
-    else if (bytes < PB) { num = bytes / (double) TB; str[5] = 'T'; }
-    else                 { num = bytes / (double) PB; str[5] = 'P'; }
-    fmt[3] = '0' + (num < 10.0) + (num < 100.0);
-    sprintf(str, fmt, num);
-    str[4] = ' ', str[6] = 'B';
+    const char units[] = " kMGTPE";
+    double num = bytes;
+    char tmp[32];
+    int i;
+
+    /* 999.5 would be rounded to four digits */
+    for (i = 0; num >= 999.5; i++)
+        num /= 1024;
+
+    if (i == 0)
+        sprintf(tmp, "%5.0f B", num);
+    else
+        sprintf(tmp, "%4.*f %cB", (num < 9.995) + (num < 99.95), num, units[i]);
+
+    memcpy(str, tmp, 7);
 }
-#undef kB
-#undef MB
-#undef GB
-#undef TB
-#undef PB
 
 void fprint_memory_usage(FILE * fs)
 {
