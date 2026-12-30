@@ -64,6 +64,8 @@ TEST_FUNCTION_START(fmpz_mat_minpoly, state)
            fmpz_mat_similarity(A, n_randint(state, n), c);
         }
 
+        /* the old value of the output must not matter */
+        fmpz_poly_randtest(f, state, 20, 200);
         fmpz_mat_minpoly(f, A);
         fmpz_mat_charpoly(g, A);
 
