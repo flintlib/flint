@@ -55,5 +55,6 @@ void padic_poly_scalar_mul_padic(padic_poly_t rop, const padic_poly_t op,
 
         _padic_poly_scalar_mul_padic(rop->coeffs, &(rop->val), rop->N,
                                      op->coeffs, op->val, op->length, c, ctx);
+        _padic_poly_normalise(rop);
     }
 }

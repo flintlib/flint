@@ -24,6 +24,7 @@
 #include "t-neg.c"
 #include "t-one.c"
 #include "t-pow.c"
+#include "t-scalar_mul_padic.c"
 #include "t-shift_left_right.c"
 #include "t-sub.c"
 #include "t-truncate.c"
@@ -46,6 +47,7 @@ test_struct tests[] =
     TEST_FUNCTION(padic_poly_neg),
     TEST_FUNCTION(padic_poly_one),
     TEST_FUNCTION(padic_poly_pow),
+    TEST_FUNCTION(padic_poly_scalar_mul_padic),
     TEST_FUNCTION(padic_poly_shift_left_right),
     TEST_FUNCTION(padic_poly_sub),
     TEST_FUNCTION(padic_poly_truncate),
