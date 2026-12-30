@@ -31,10 +31,8 @@ void fmpq_farey_neighbors(fmpq_t left, fmpq_t right,
     fmpz_t Q, t;
     fmpq_t mid;
 
-    /* find left denominator */
     if (fmpz_sgn(fmpq_denref(mid_)) <= 0
-        || fmpz_cmp(fmpq_denref(mid_), Q_) > 0
-        || !fmpz_invmod(fmpq_denref(left), fmpq_numref(mid_), fmpq_denref(mid_)))
+        || fmpz_cmp(fmpq_denref(mid_), Q_) > 0)
         flint_throw(FLINT_ERROR, "(%s): bad input\n", __func__);
 
     /* simple handling of aliasing */
@@ -43,7 +41,11 @@ void fmpq_farey_neighbors(fmpq_t left, fmpq_t right,
     fmpz_init_set(Q, Q_);
     fmpz_init(t);
 
-    fmpz_sub(t, Q, fmpq_denref(left));
+    /* find left denominator */
+    if (!fmpz_invmod(t, fmpq_numref(mid), fmpq_denref(mid)))
+        flint_throw(FLINT_ERROR, "(%s): bad input\n", __func__);
+
+    fmpz_sub(t, Q, t);
     fmpz_mod(t, t, fmpq_denref(mid));
     fmpz_sub(fmpq_denref(left), Q, t);
 
