@@ -117,11 +117,17 @@ _gr_poly_xgcd_euclidean(slong * lenG, gr_ptr G, gr_ptr S, gr_ptr T, gr_srcptr A,
 
             } while (lenV3 != 0);
 
-            status |= _gr_vec_set(G, D, lenD, ctx);
-            status |= _gr_vec_set(S, U, lenU, ctx);
+            /* After a failure (for example a zero test which could not be
+               decided over an inexact ring), U may be longer than the
+               lenB - 1 coefficients of S. */
+            if (status != GR_SUCCESS)
+                lenD = 0;
 
             if (status == GR_SUCCESS)
             {
+                status |= _gr_vec_set(G, D, lenD, ctx);
+                status |= _gr_vec_set(S, U, lenU, ctx);
+
                 lenQ = lenA + lenU - 1;
 
                 status |= _gr_poly_mul(Q, A, lenA, S, lenU, ctx);
