@@ -199,5 +199,55 @@ TEST_FUNCTION_START(nf_elem_mod_fmpz, state)
         nf_clear(nf);
     }
 
+    /* test aliasing */
+    for (i = 0; i < 1000 * flint_test_multiplier(); i++)
+    {
+        nf_t nf;
+        nf_elem_t a, b, c;
+        fmpz_t mod;
+        int den;
+
+        fmpz_init(mod);
+        fmpz_randtest_unsigned(mod, state, 10);
+        fmpz_add_ui(mod, mod, 2);
+
+        nf_init_randtest(nf, state, 5, 10);
+
+        nf_elem_init(a, nf);
+        nf_elem_init(b, nf);
+        nf_elem_init(c, nf);
+
+        nf_elem_randtest(a, state, 10, nf);
+        den = n_randint(state, 2);
+
+        nf_elem_mod_fmpz_den(b, a, mod, nf, den);
+        nf_elem_set(c, a, nf);
+        nf_elem_mod_fmpz_den(c, c, mod, nf, den);
+        result = nf_elem_equal(b, c, nf);
+
+        nf_elem_smod_fmpz_den(b, a, mod, nf, den);
+        nf_elem_set(c, a, nf);
+        nf_elem_smod_fmpz_den(c, c, mod, nf, den);
+        result = result && nf_elem_equal(b, c, nf);
+
+        if (!result)
+        {
+            printf("FAIL: aliasing\n");
+            printf("f = "); fmpq_poly_print_pretty(nf->pol, "x"); printf("\n");
+            printf("a = "); nf_elem_print_pretty(a, nf, "x"); printf("\n");
+            printf("b = "); nf_elem_print_pretty(b, nf, "x"); printf("\n");
+            printf("c = "); nf_elem_print_pretty(c, nf, "x"); printf("\n");
+            printf("n = "); fmpz_print(mod); printf("\n");
+            printf("den = %d\n", den);
+            flint_abort();
+        }
+
+        nf_elem_clear(a, nf);
+        nf_elem_clear(b, nf);
+        nf_elem_clear(c, nf);
+        fmpz_clear(mod);
+        nf_clear(nf);
+    }
+
     TEST_FUNCTION_END(state);
 }
