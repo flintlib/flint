@@ -46,13 +46,24 @@ TEST_FUNCTION_START(acb_dirichlet_hurwitz_precomp, state)
 
         for (i = 0; i < 10; i++)
         {
-            q = 1 + n_randint(state, 1000);
-            p = 1 + n_randint(state, q);
+            if (n_randint(state, 4) == 0)
+            {
+                /* large p and q */
+                q = n_randtest_not_zero(state);
+                p = 1 + n_randint(state, q);
+                if (n_randint(state, 4) == 0)
+                    p = q;
+            }
+            else
+            {
+                q = 1 + n_randint(state, 1000);
+                p = 1 + n_randint(state, q);
+            }
 
             acb_dirichlet_hurwitz_precomp_eval(z1, pre, p, q, prec1);
 
             acb_set_ui(a, p);
-            acb_div_ui(a, a, q, prec2);
+            acb_div_ui(a, a, q, prec2 + 64);
             if (deflate)
                 _acb_poly_zeta_cpx_series(z2, s, a, 1, 1, prec2);
             else
