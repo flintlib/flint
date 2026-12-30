@@ -88,7 +88,7 @@ page; it is not included in the PDF. Remove the line to remove the box.
 | `fdoc/progress.py` | Progress output |
 | `fdoc/static/` | CSS (light/dark), JS (search, theme, mobile nav, citation box, bundles) |
 | `fdoc/stubs/` | Header stubs used when expanding FLINT's headers under other architectures' flags |
-| `fdoc/vendor/katex/` | KaTeX 0.16.29 (MIT) — JS, CSS, woff2 fonts |
+| `fdoc/vendor/katex/` | KaTeX 0.16.29: JS and CSS (MIT, see `LICENSE`), woff2 fonts (SIL Open Font License 1.1, see `fonts/OFL.txt`) |
 | `src/index.md` | Home page |
 | `src/<module>/index.md` | Module overview: every prototype + an essentials-only description |
 | `src/<module>/<page>.md` | Hand-written function page (claims functions via `functions:`, all from one section of the overview) or, without `functions:`, a module guide (`summary`, `order`) |

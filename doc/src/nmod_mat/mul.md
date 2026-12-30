@@ -49,7 +49,7 @@ where $d = \min(m, k, n)$.
 | $k = 1$, $m, n \ge 2$, one thread | one `_nmod_vec_scalar_mul_nmod` per row of $A$ (`nmod_mat_mul_fp50`, or register tiles, for some narrow $B$ and $m \ge 32$) |
 | one thread, and $d$ at least a cutoff which depends on $N$, see below | `nmod_mat_mul_strassen`, whose products follow this table again |
 | $k \ge 2$, one thread, $C$ not aliased, AVX2, AVX-512 or NEON: most small and medium shapes, see below | register tiles, which read $B$ in place |
-| at most 4 rows in $A$ (8 with AVX512-IFMA), $k \ge 2$, a vector code path for $N$ (on x86-64 with AVX2 every $N$ has one), $C$ not aliased, and $B$ not too narrow for it (for instance, the path of $N \ge 2^{50}$, of $N > 2^{52}$ with IFMA, and of $2^{32} < N < 2^{50}$ without FMA, needs $n \ge 6$, or $n \ge 4$ and $k \le 128$ for $N \le 2^{61}$; the next case is preferred for 2 columns and $k \ge 128$) | the rows of $B$ are streamed once for all rows of $A$, as in `nmod_mat_nmod_vec_mul` |
+| at most 8 rows in $A$ (4 without AVX2), $k \ge 2$, a vector code path for $N$ (on x86-64 with AVX2 every $N$ has one), $C$ not aliased, and $B$ not too narrow for it (for instance, the path of $N \ge 2^{50}$, of $N > 2^{52}$ with IFMA, and of $2^{32} < N < 2^{50}$ without FMA, needs $n \ge 6$, or $n \ge 4$ and $k \le 128$ for $N \le 2^{61}$; the next case is preferred for 2 columns and $k \ge 128$) | the rows of $B$ are streamed once for all rows of $A$, as in `nmod_mat_nmod_vec_mul` |
 | 2 to 4 columns in $B$ (8 with AVX512-IFMA), one thread, a vector code path for $N$, $C$ not aliased | each row of $A$ is multiplied by all columns of $B$ at once |
 | $N \le 2^{52}$, $n \ge 8$ and $m \ge 8$ (or $m \ge 4$ and $n \ge 32$) | a SIMD kernel, see below |
 | $d > 100$ and $d$ above a cutoff | `nmod_mat_mul_blas` |
@@ -103,17 +103,18 @@ The SIMD kernel depends on the bit size $b$ of $N$:
 - $33 \le b \le 50$: `nmod_mat_mul_fp50` on x86-64,
   `nmod_mat_mul_k52` on AArch64.
 - $51 \le b \le 52$: `nmod_mat_mul_k52`.
-- With AVX512-IFMA, `nmod_mat_mul_u52` replaces these for $b \ge 31$ (and
-  on some processors for $b \le 26$) when $k \ge 12$, and for $b \ge 51$
-  whatever $k$.
+- With AVX512-IFMA, `nmod_mat_mul_u52` replaces these for $b \ge 31$
+  ($b \ge 32$ on Zen 4 and Tiger Lake) and on some processors for
+  $b \le 26$, when $k \ge 12$ ($k \ge 4$ on Tiger Lake), and for
+  $b \ge 51$ whatever $k$.
 - With an external BLAS and without AVX512-IFMA, `nmod_mat_mul_blas`
   replaces `nmod_mat_mul_k52` and `nmod_mat_mul_fp50`, and the register
   tiles for $N > 2^{52}$, from dimension
   `FLINT_NMOD_MAT_MUL_K52_BLAS_CUTOFF` on, where this parameter is nonzero
   (384 on Apple M processors, 512 on Broadwell, 3000 on Skylake).
 
-With several threads, the streaming of $B$ for few rows in $A$ (third
-case of the table) is used for the shapes that the threaded SIMD kernels
+With several threads, the streaming of $B$ for few rows in $A$ (see
+the table) is used for the shapes that the threaded SIMD kernels
 below do not take, and for all the shapes of that case for
 $N > 2^{52}$, which has no SIMD kernel (the classical algorithm is then
 serial for so few rows).

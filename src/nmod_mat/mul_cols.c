@@ -25,7 +25,8 @@
       halves of the products, u accumulator pairs per column to hide the
       latency (u = 4, 2, 1 for r <= 2, <= 4, > 4), summed into two-limb
       totals per column every 4032 terms;
-    - AVX512-IFMA, moduli above 2^52 (dot_u64.c): the four products of
+    - AVX512-IFMA, the same moduli when the unreduced sums may exceed two
+      limbs (k >= 2^24 for 52 bits), as in dot_u64.c: the four products of
       the 32-bit halves of the entries, eight accumulators per column,
       two columns per pass over A, three-limb totals every 2000 terms;
     - NEON, moduli up to 2^31: 32 x 32 -> 64-bit products accumulated by
@@ -170,7 +171,7 @@ cols_u52(nmod_mat_t C, const nmod_mat_t A, const ulong * bt, slong kp, int r)
 }
 
 /*
-    Moduli above 2^52: as in dot_u64.c, x y = x0 y0 + 2^32 (x0 y1 + x1 y0)
+    Sums beyond two limbs: as in dot_u64.c, x y = x0 y0 + 2^32 (x0 y1 + x1 y0)
     + 2^64 x1 y1 on the 32-bit halves, eight accumulators per column, two
     columns per pass over A (16 accumulators; three spill); every 250
     iterations the lanes (below 2^60) go to three-limb totals.
