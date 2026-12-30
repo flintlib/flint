@@ -11,6 +11,7 @@
 */
 
 #include "test_helpers.h"
+#include "fmpq.h"
 #include "nf_elem.h"
 
 TEST_FUNCTION_START(nf_elem_add_sub, state)
@@ -162,6 +163,54 @@ TEST_FUNCTION_START(nf_elem_add_sub, state)
         nf_elem_clear(a, nf);
         nf_elem_clear(b, nf);
         nf_elem_clear(c, nf);
+
+        nf_clear(nf);
+    }
+
+    /* test c - b = -(b - c) for rational c, with an old value in the output */
+    for (i = 0; i < 1000 * flint_test_multiplier(); i++)
+    {
+        nf_t nf;
+        nf_elem_t a, b, t;
+        fmpq_t c;
+
+        nf_init_randtest(nf, state, 5, 10);
+
+        nf_elem_init(a, nf);
+        nf_elem_init(b, nf);
+        nf_elem_init(t, nf);
+        fmpq_init(c);
+
+        nf_elem_randtest(a, state, 10, nf);
+        nf_elem_randtest(b, state, 10, nf);
+        fmpq_randtest(c, state, 10);
+
+        /* also rational b */
+        if (n_randint(state, 2))
+        {
+            nf_elem_set_fmpq(b, c, nf);
+            fmpq_randtest(c, state, 10);
+        }
+
+        nf_elem_fmpq_sub(a, c, b, nf);
+        nf_elem_sub_fmpq(t, b, c, nf);
+        nf_elem_neg(t, t, nf);
+
+        result = (nf_elem_equal(a, t, nf));
+        if (!result)
+        {
+           printf("FAIL (fmpq_sub):\n");
+           printf("a = "); nf_elem_print_pretty(a, nf, "x"); printf("\n");
+           printf("b = "); nf_elem_print_pretty(b, nf, "x"); printf("\n");
+           printf("c = "); fmpq_print(c); printf("\n");
+           printf("t = "); nf_elem_print_pretty(t, nf, "x"); printf("\n");
+           flint_abort();
+        }
+
+        nf_elem_clear(a, nf);
+        nf_elem_clear(b, nf);
+        nf_elem_clear(t, nf);
+        fmpq_clear(c);
 
         nf_clear(nf);
     }
