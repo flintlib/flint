@@ -716,12 +716,13 @@ _gr_series_div(gr_series_t res, const gr_series_t x, const gr_series_t y, int di
                 yb->coeffs = (gr_ptr) gr_poly_coeff_srcptr(GR_SERIES_POLY(y), val, GR_SERIES_ELEM_CTX(ctx));
                 yb->length = ylen;
 
-                if (xb->length == 1 && yb->length == 1)
+                /* (0 / y0 fails if y0 is a zero divisor) */
+                if (xb->length <= 1 && yb->length == 1)
                 {
                     gr_ptr t;
                     GR_TMP_INIT(t, GR_SERIES_ELEM_CTX(ctx));
 
-                    status = gr_div(t, xb->coeffs, yb->coeffs, GR_SERIES_ELEM_CTX(ctx));
+                    status = gr_div(t, (xb->length == 0) ? t : xb->coeffs, yb->coeffs, GR_SERIES_ELEM_CTX(ctx));
                     status |= gr_series_set_scalar(res, t, ctx);
 
                     GR_TMP_CLEAR(t, GR_SERIES_ELEM_CTX(ctx));
@@ -732,6 +733,21 @@ _gr_series_div(gr_series_t res, const gr_series_t x, const gr_series_t y, int di
                     gr_poly_init(r, GR_SERIES_ELEM_CTX(ctx));
 
                     status = gr_poly_divrem(q, r, xb, yb, GR_SERIES_ELEM_CTX(ctx));
+
+                    /* The quotient 0 of x = 0 is only unique if y is not
+                       a zero divisor, which holds if its leading
+                       coefficient is not. (When x != 0, the long division
+                       has divided by the leading coefficient, which
+                       implies the same.) */
+                    if (status == GR_SUCCESS && xb->length == 0)
+                    {
+                        gr_srcptr lc = gr_poly_coeff_srcptr(yb, yb->length - 1, GR_SERIES_ELEM_CTX(ctx));
+                        gr_ptr t;
+                        GR_TMP_INIT(t, GR_SERIES_ELEM_CTX(ctx));
+                        if (gr_div(t, lc, lc, GR_SERIES_ELEM_CTX(ctx)) != GR_SUCCESS)
+                            status = GR_UNABLE;
+                        GR_TMP_CLEAR(t, GR_SERIES_ELEM_CTX(ctx));
+                    }
 
                     if (status == GR_SUCCESS && gr_poly_is_zero(r, GR_SERIES_ELEM_CTX(ctx)) == T_TRUE)
                     {
