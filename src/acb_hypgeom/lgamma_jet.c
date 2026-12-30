@@ -323,8 +323,8 @@ _acb_hypgeom_lgamma_jet_stirling(acb_ptr res, const acb_t x, slong j0, slong len
     _acb_vec_clear(v, J + 2);
 }
 
-void
-acb_hypgeom_lgamma_jet(acb_ptr res, const acb_t x, slong j0, slong len, slong prec)
+static void
+_acb_hypgeom_lgamma_jet_noalias(acb_ptr res, const acb_t x, slong j0, slong len, slong prec)
 {
     slong i;
 
@@ -373,6 +373,22 @@ acb_hypgeom_lgamma_jet(acb_ptr res, const acb_t x, slong j0, slong len, slong pr
         return;
 
     _acb_hypgeom_lgamma_jet_stirling(res, x, j0, len, prec);
+}
+
+void
+acb_hypgeom_lgamma_jet(acb_ptr res, const acb_t x, slong j0, slong len, slong prec)
+{
+    acb_t t;
+
+    if (len <= 0)
+        return;
+
+    /* (x may alias an entry of res, which is written before x is
+       read for the last time) */
+    acb_init(t);
+    acb_set(t, x);
+    _acb_hypgeom_lgamma_jet_noalias(res, t, j0, len, prec);
+    acb_clear(t);
 }
 
 void
