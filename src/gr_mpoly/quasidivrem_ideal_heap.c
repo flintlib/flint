@@ -500,9 +500,13 @@ static int _gr_mpoly_quasidivrem_ideal_arr(
         goto cleanup;
     }
 
-    FLINT_ASSERT(R < B || R >= B + len);
+    /* R may alias A or a divisor */
+    r = (R == A) ? NULL : R;
+    for (i = 0; i < len; i++)
+        if (R == B + i)
+            r = NULL;
 
-    if (R == A)
+    if (r == NULL)
     {
         gr_mpoly_init3(TR, len3, exp_bits, ctx);
         r = TR;
