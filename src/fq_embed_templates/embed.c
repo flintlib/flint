@@ -22,8 +22,18 @@ void TEMPLATE(T, embed_gens)(TEMPLATE(T, t) gen_sub,
 {
     if (TEMPLATE(T, ctx_degree)(sub_ctx) == 1)
     {
+        fmpz_t c;
+
+        /* the generator lies in the prime field; convert it through an
+           integer since fq_zech elements of different contexts are not
+           compatible */
+        fmpz_init(c);
         TEMPLATE(T, gen)(gen_sub, sub_ctx);
-        TEMPLATE(T, set)(gen_sup, gen_sub, sup_ctx);
+        TEMPLATE(T, get_fmpz)(c, gen_sub, sub_ctx);
+        TEMPLATE(T, set_fmpz)(gen_sup, c, sup_ctx);
+        fmpz_clear(c);
+
+        TEMPLATE(B, poly_set)(minpoly, TEMPLATE(T, ctx_modulus)(sub_ctx));
     }
     else
     {

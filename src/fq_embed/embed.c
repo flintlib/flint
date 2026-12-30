@@ -23,6 +23,7 @@ void fq_embed_gens(fq_t gen_sub, fq_t gen_sup, fmpz_mod_poly_t minpoly,
     {
         fq_gen(gen_sub, sub_ctx);
         fq_set(gen_sup, gen_sub, sup_ctx);
+        fmpz_mod_poly_set(minpoly, fq_ctx_modulus(sub_ctx), sub_ctx->ctxp);
     }
     else
     {

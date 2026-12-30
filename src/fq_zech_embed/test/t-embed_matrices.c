@@ -10,10 +10,12 @@
 */
 
 #include "test_helpers.h"
+#include "ulong_extras.h"
 #include "fmpz.h"
 #include "nmod_poly.h"
 #include "nmod_mat.h"
 #include "fq_zech.h"
+#include "fq_zech_poly.h"
 #include "fq_zech_embed.h"
 
 TEST_FUNCTION_START(fq_zech_embed_matrices, state)
@@ -128,6 +130,88 @@ TEST_FUNCTION_START(fq_zech_embed_matrices, state)
             fq_zech_clear(gen2, ctx2);
             fq_zech_ctx_clear(ctx2);
         }
+    }
+
+    /* Embedding of the prime field (degree 1, possibly non-monic modulus) */
+    for (i = 0; i < 20 * flint_test_multiplier(); i++)
+    {
+        fq_zech_ctx_t ctx1, ctx2;
+        fq_zech_t gen1, gen2, t2;
+        fq_zech_poly_t f2;
+        nmod_poly_t minpoly, modulus1;
+        nmod_mat_t embed, project, comp;
+        const nmod_poly_struct *modulus;
+        slong n;
+
+        fq_zech_ctx_init_randtest(ctx2, state, 3);
+        n = fq_zech_ctx_degree(ctx2);
+        modulus = fq_zech_ctx_modulus(ctx2);
+
+        /* the modulus e (x - c) where c = N(x) is a primitive root of GF(p)
+           when x is primitive (as for fq_zech) and e != 0 is random */
+        nmod_poly_init(modulus1, nmod_poly_modulus(modulus));
+        fq_zech_init(t2, ctx2);
+        {
+            fmpz_t c;
+            ulong p = nmod_poly_modulus(modulus);
+            ulong e = 1 + n_randint(state, p - 1);
+
+            fmpz_init(c);
+            fq_zech_gen(t2, ctx2);
+            fq_zech_norm(c, t2, ctx2);
+            nmod_poly_set_coeff_ui(modulus1, 1, e);
+            nmod_poly_set_coeff_ui(modulus1, 0,
+                n_mulmod2_preinv(p - fmpz_get_ui(c), e, p, n_preinvert_limb(p)));
+            fmpz_clear(c);
+        }
+
+        fq_zech_ctx_init_modulus(ctx1, modulus1, "a");
+
+        fq_zech_init(gen1, ctx1);
+        fq_zech_init(gen2, ctx2);
+        nmod_poly_init(minpoly, nmod_poly_modulus(modulus));
+        fq_zech_poly_init(f2, ctx2);
+
+        fq_zech_embed_gens(gen1, gen2, minpoly, ctx1, ctx2);
+
+        /* gen2 must be a root of minpoly */
+        fq_zech_poly_set_nmod_poly(f2, minpoly, ctx2);
+        fq_zech_poly_evaluate_fq_zech(t2, f2, gen2, ctx2);
+        if (nmod_poly_degree(minpoly) != 1 || !fq_zech_is_zero(t2, ctx2))
+        {
+            flint_printf("FAIL (degree 1 subfield):\n\n");
+            flint_printf("CTX 2\n"), fq_zech_ctx_print(ctx2), flint_printf("\n");
+            flint_printf("gen2: "), fq_zech_print_pretty(gen2, ctx2), flint_printf("\n");
+            flint_printf("minpoly: "), nmod_poly_print(minpoly), flint_printf("\n");
+            fflush(stdout);
+            flint_abort();
+        }
+
+        nmod_mat_init(embed, n, 1, nmod_poly_modulus(modulus));
+        nmod_mat_init(project, 1, n, nmod_poly_modulus(modulus));
+        nmod_mat_init(comp, 1, 1, nmod_poly_modulus(modulus));
+
+        fq_zech_embed_matrices(embed, project, gen1, ctx1, gen2, ctx2, minpoly);
+        nmod_mat_mul(comp, project, embed);
+        if (!nmod_mat_is_one(comp))
+        {
+            flint_printf("FAIL (degree 1 subfield, project * embed):\n\n");
+            flint_printf("CTX 2\n"), fq_zech_ctx_print(ctx2), flint_printf("\n");
+            fflush(stdout);
+            flint_abort();
+        }
+
+        nmod_mat_clear(embed);
+        nmod_mat_clear(project);
+        nmod_mat_clear(comp);
+        fq_zech_poly_clear(f2, ctx2);
+        nmod_poly_clear(minpoly);
+        nmod_poly_clear(modulus1);
+        fq_zech_clear(gen1, ctx1);
+        fq_zech_clear(gen2, ctx2);
+        fq_zech_clear(t2, ctx2);
+        fq_zech_ctx_clear(ctx1);
+        fq_zech_ctx_clear(ctx2);
     }
 
     TEST_FUNCTION_END(state);

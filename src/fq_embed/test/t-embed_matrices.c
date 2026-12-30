@@ -10,9 +10,11 @@
 */
 
 #include "test_helpers.h"
+#include "fmpz.h"
 #include "fmpz_mod_poly.h"
 #include "fmpz_mod_mat.h"
 #include "fq.h"
+#include "fq_poly.h"
 #include "fq_embed.h"
 
 TEST_FUNCTION_START(fq_embed_matrices, state)
@@ -121,6 +123,76 @@ TEST_FUNCTION_START(fq_embed_matrices, state)
             fq_clear(gen2, ctx2);
             fq_ctx_clear(ctx2);
         }
+    }
+
+    /* Embedding of the prime field (degree 1, possibly non-monic modulus) */
+    for (ix = 0; ix < 10 * flint_test_multiplier(); ix++)
+    {
+        fq_ctx_t ctx1, ctx2;
+        fq_t gen1, gen2, t2;
+        fq_poly_t f2;
+        fmpz_mod_poly_t minpoly, modulus1;
+        fmpz_mod_mat_t embed, project, comp;
+        fmpz_t c;
+        slong n;
+
+        fq_ctx_init_randtest(ctx2, state, 3);
+        n = fq_ctx_degree(ctx2);
+
+        fmpz_init(c);
+        fmpz_mod_poly_init(modulus1, ctx2->ctxp);
+        fmpz_randm(c, state, fq_ctx_prime(ctx2));
+        fmpz_mod_poly_set_coeff_fmpz(modulus1, 0, c, ctx2->ctxp);
+        fmpz_randm(c, state, fq_ctx_prime(ctx2));
+        if (fmpz_is_zero(c))
+            fmpz_one(c);
+        fmpz_mod_poly_set_coeff_fmpz(modulus1, 1, c, ctx2->ctxp);
+        fq_ctx_init_modulus(ctx1, modulus1, ctx2->ctxp, "a");
+
+        fq_init(gen1, ctx1);
+        fq_init(gen2, ctx2);
+        fq_init(t2, ctx2);
+        fq_poly_init(f2, ctx2);
+        fmpz_mod_poly_init(minpoly, ctx2->ctxp);
+
+        fq_embed_gens(gen1, gen2, minpoly, ctx1, ctx2);
+
+        /* gen2 must be a root of minpoly */
+        fq_poly_set_fmpz_mod_poly(f2, minpoly, ctx2);
+        fq_poly_evaluate_fq(t2, f2, gen2, ctx2);
+        if (fmpz_mod_poly_degree(minpoly, ctx2->ctxp) != 1 || !fq_is_zero(t2, ctx2))
+        {
+            flint_printf("FAIL (degree 1 subfield):\n\n");
+            flint_printf("CTX 2\n"), fq_ctx_print(ctx2), flint_printf("\n");
+            flint_printf("minpoly: "), fmpz_mod_poly_print(minpoly, ctx2->ctxp), flint_printf("\n");
+            flint_abort();
+        }
+
+        fmpz_mod_mat_init(embed, n, 1, ctx2->ctxp);
+        fmpz_mod_mat_init(project, 1, n, ctx2->ctxp);
+        fmpz_mod_mat_init(comp, 1, 1, ctx2->ctxp);
+
+        fq_embed_matrices(embed, project, gen1, ctx1, gen2, ctx2, minpoly);
+        fmpz_mod_mat_mul(comp, project, embed, ctx2->ctxp);
+        if (!fmpz_mod_mat_is_one(comp, ctx2->ctxp))
+        {
+            flint_printf("FAIL (degree 1 subfield, project * embed):\n\n");
+            flint_printf("CTX 2\n"), fq_ctx_print(ctx2), flint_printf("\n");
+            flint_abort();
+        }
+
+        fmpz_mod_mat_clear(embed, ctx2->ctxp);
+        fmpz_mod_mat_clear(project, ctx2->ctxp);
+        fmpz_mod_mat_clear(comp, ctx2->ctxp);
+        fq_poly_clear(f2, ctx2);
+        fmpz_mod_poly_clear(minpoly, ctx2->ctxp);
+        fmpz_mod_poly_clear(modulus1, ctx2->ctxp);
+        fq_clear(gen1, ctx1);
+        fq_clear(gen2, ctx2);
+        fq_clear(t2, ctx2);
+        fmpz_clear(c);
+        fq_ctx_clear(ctx1);
+        fq_ctx_clear(ctx2);
     }
 
     TEST_FUNCTION_END(state);
