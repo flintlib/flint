@@ -56,11 +56,11 @@ _fmpq_poly_power_sums(fmpz * res, fmpz_t rden, const fmpz * poly, slong len,
     else
     {
         /* general case */
-        slong i, k;
+        slong i, k, m = FLINT_MIN(n, len);
 
         fmpz_one(rden);
 
-        for (k = 1; k < FLINT_MIN(n, len); k++)
+        for (k = 1; k < m; k++)
         {
             fmpz_mul_si(res + k, poly + len - 1 - k, -k);
             fmpz_mul(res + k, res + k, rden);
@@ -75,7 +75,7 @@ _fmpq_poly_power_sums(fmpz * res, fmpz_t rden, const fmpz * poly, slong len,
             _fmpz_vec_dot_general(res + k, NULL, 1, poly, res + k - len + 1, 0, len - 1);
         }
 
-        _fmpz_vec_scalar_mul_fmpz(res + n - len + 1, res + n - len + 1, len - 2, poly + len - 1);
+        _fmpz_vec_scalar_mul_fmpz(res + n - m + 1, res + n - m + 1, m - 2, poly + len - 1);
         fmpz_one(rden);
 
         for (i = n - len; i > 0; i--)
