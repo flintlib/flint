@@ -19,13 +19,21 @@ use_recurrence(const acb_t n, const acb_t m, slong prec)
     if (!acb_is_int(n) || !arb_is_nonnegative(acb_realref(n)))
         return 0;
 
-    if (arf_cmpabs_ui(arb_midref(acb_realref(n)), prec) > 0)
-        return 0;
-
     if (arb_is_nonnegative(acb_realref(m)))
         return 0;
 
-    return 1;
+    if (arf_cmpabs_ui(arb_midref(acb_realref(n)), prec) <= 0)
+        return 1;
+
+    /* If m + 1/2 is a nonpositive integer, the lower parameter of the
+       2F1 series is a pole, and the series either hits it or terminates
+       too early (through 2m + n), so that the polynomial is not given
+       by the hypergeometric representation. */
+    if (acb_is_real(m) && !acb_is_int(m) && arb_is_int_2exp_si(acb_realref(m), -1)
+        && arf_cmpabs_2exp_si(arb_midref(acb_realref(n)), 24) < 0)
+        return 1;
+
+    return 0;
 }
 
 static void
