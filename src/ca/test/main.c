@@ -24,6 +24,7 @@
 #include "t-factor_insert.c"
 #include "t-field_init_clear.c"
 #include "t-fmpz_mpoly_evaluate.c"
+#include "t-fmpz_poly_evaluate.c"
 #include "t-gamma.c"
 #include "t-get_fexpr.c"
 #include "t-get_str.c"
@@ -60,6 +61,7 @@ test_struct tests[] =
     TEST_FUNCTION(ca_factor_insert),
     TEST_FUNCTION(ca_field_init_clear),
     TEST_FUNCTION(ca_fmpz_mpoly_evaluate),
+    TEST_FUNCTION(ca_fmpz_poly_evaluate),
     TEST_FUNCTION(ca_gamma),
     TEST_FUNCTION(ca_get_fexpr),
     TEST_FUNCTION(ca_get_str),

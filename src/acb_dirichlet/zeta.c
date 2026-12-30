@@ -32,6 +32,24 @@ acb_zeta_si(acb_t z, slong s, slong prec)
     return;
 }
 
+/* From about here on, the Euler product is faster than Euler-Maclaurin
+   summation. The Riemann-Siegel formula is only used below this. */
+static int
+_acb_dirichlet_zeta_use_euler_product(const acb_t s, slong prec)
+{
+    arf_t t;
+    int res;
+
+    if (!acb_is_finite(s))
+        return 0;
+
+    arf_init(t);
+    arb_get_lbound_arf(t, acb_realref(s), MAG_BITS);
+    res = arf_cmp_d(t, 10 + prec * 0.1) > 0;
+    arf_clear(t);
+    return res;
+}
+
 static void
 _acb_dirichlet_zeta(acb_t res, const acb_t s, slong prec)
 {
@@ -40,6 +58,17 @@ _acb_dirichlet_zeta(acb_t res, const acb_t s, slong prec)
     {
         acb_one(res);
         mag_set_ui_2exp_si(arb_radref(acb_realref(res)), 1, -prec);
+    }
+    else if (_acb_dirichlet_zeta_use_euler_product(s, prec))
+    {
+        dirichlet_group_t G;
+        dirichlet_char_t chi;
+
+        dirichlet_group_init(G, 1);
+        dirichlet_char_init(chi, G);
+        acb_dirichlet_l_euler_product(res, s, G, chi, prec + 10);
+        dirichlet_char_clear(chi);
+        dirichlet_group_clear(G);
     }
     else
     {
@@ -51,8 +80,7 @@ _acb_dirichlet_zeta(acb_t res, const acb_t s, slong prec)
     }
 }
 
-/* todo: use euler product for complex s, and check efficiency
-   for large negative integers */
+/* todo: check efficiency for large negative integers */
 void
 acb_dirichlet_zeta(acb_t res, const acb_t s, slong prec)
 {
