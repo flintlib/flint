@@ -1033,9 +1033,7 @@ void acb_hypgeom_bessel_j_series(acb_poly_t res, const acb_t nu, const acb_poly_
 
 Sets `res` to $J_\nu(z)$ for the constant $\nu$ and the power series
 $z$, truncated to length `len`. Both functions call the generic
-`_gr_poly_bessel_j_series` with a complex ball context; as described
-for `arb_hypgeom_bessel_j_series`, the result is indeterminate if the
-constant term of $z$ is an inexact ball containing zero.
+`_gr_poly_bessel_j_series` with a complex ball context.
 :::
 
 ::: function
