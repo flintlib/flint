@@ -27,7 +27,7 @@ TEST_GR_FUNCTION_START(gr_mat_solve_triu, state, count_success, count_domain, co
         slong sz;
 
         rows = n_randint(state, 15);
-        cols = n_randint(state, 15);
+        cols = n_randint(state, 4) ? n_randint(state, 15) : rows;
         unit = n_randint(state, 2);
 
         gr_ctx_init_random_commutative_ring(ctx, state);
@@ -63,7 +63,13 @@ TEST_GR_FUNCTION_START(gr_mat_solve_triu, state, count_success, count_domain, co
         }
 
         /* Check Y = A^(-1) * (A * X) = X */
-        if (n_randint(state, 2))
+        if (rows == cols && n_randint(state, 3) == 0)
+        {
+            /* aliasing with the triangular matrix */
+            status |= gr_mat_set(Y, A, ctx);
+            status |= gr_mat_nonsingular_solve_triu(Y, Y, B, unit, ctx);
+        }
+        else if (n_randint(state, 2))
         {
             status |= gr_mat_nonsingular_solve_triu(Y, A, B, unit, ctx);
         }
