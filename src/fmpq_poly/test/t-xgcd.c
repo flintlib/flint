@@ -243,5 +243,56 @@ TEST_FUNCTION_START(fmpq_poly_xgcd, state)
         fmpq_poly_clear(z1);
     }
 
+    /* Check aliasing, also with constant and zero input */
+    for (i = 0; i < 1000 * flint_test_multiplier(); i++)
+    {
+        fmpq_poly_t a, b, d, s, t, u, v;
+        fmpq_poly_struct * w[3];
+        int j;
+
+        fmpq_poly_init(a);
+        fmpq_poly_init(b);
+        fmpq_poly_init(d);
+        fmpq_poly_init(s);
+        fmpq_poly_init(t);
+        fmpq_poly_init(u);
+        fmpq_poly_init(v);
+
+        fmpq_poly_randtest(a, state, n_randint(state, 5), 20);
+        fmpq_poly_randtest(b, state, n_randint(state, 5), 20);
+
+        fmpq_poly_xgcd(d, s, t, a, b);
+
+        /* one of the outputs is a, or b */
+        fmpq_poly_set(u, a);
+        fmpq_poly_set(v, b);
+        j = n_randint(state, 3);
+        w[j] = n_randint(state, 2) ? u : v;
+        w[(j + 1) % 3] = (w[j] == u && n_randint(state, 2)) ? v : a;
+        w[(j + 2) % 3] = b;
+        fmpq_poly_xgcd(w[0], w[1], w[2], u, v);
+
+        if (!fmpq_poly_equal(w[0], d) || !fmpq_poly_equal(w[1], s) || !fmpq_poly_equal(w[2], t))
+        {
+            flint_printf("FAIL (aliasing):\n");
+            fmpq_poly_debug(d), flint_printf("\n\n");
+            fmpq_poly_debug(s), flint_printf("\n\n");
+            fmpq_poly_debug(t), flint_printf("\n\n");
+            fmpq_poly_debug(w[0]), flint_printf("\n\n");
+            fmpq_poly_debug(w[1]), flint_printf("\n\n");
+            fmpq_poly_debug(w[2]), flint_printf("\n\n");
+            fflush(stdout);
+            flint_abort();
+        }
+
+        fmpq_poly_clear(a);
+        fmpq_poly_clear(b);
+        fmpq_poly_clear(d);
+        fmpq_poly_clear(s);
+        fmpq_poly_clear(t);
+        fmpq_poly_clear(u);
+        fmpq_poly_clear(v);
+    }
+
     TEST_FUNCTION_END(state);
 }

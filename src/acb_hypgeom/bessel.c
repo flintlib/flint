@@ -2329,14 +2329,21 @@ bessel_slack(acb_t res, int kind, int scaled, const acb_t nu, const acb_t z, slo
        has more bits for less by raising the precision. */
     lazy = inexact && prec <= 1000 && acc_in >= prec - 16;
 
+    /* next to nothing is attainable, and any result would be accepted
+       below: the corners of the box if the function is monotone */
+    if (inexact && target <= 8 && monotone_applicable(kind, scaled, nu, z))
+    {
+        slong mprec = FLINT_MIN(prec, acc_in + 64);
+
+        if (monotone_route(res, kind, scaled, nu, z, mprec, mprec))
+            goto finish;
+    }
+
     /* nothing is attainable: direct interval propagation is as good as
        anything, quickly */
     if (goal <= 0 || target < 4)
     {
-        /* (unless the function is monotone: the corners of the box) */
-        if (!(inexact && monotone_applicable(kind, scaled, nu, z)
-                && monotone_route(res, kind, scaled, nu, z, FLINT_MIN(prec, 64), FLINT_MIN(prec, 64))))
-            method_nointegration(res, kind, scaled, nu, z, prec);
+        method_nointegration(res, kind, scaled, nu, z, prec);
         goto finish;
     }
 

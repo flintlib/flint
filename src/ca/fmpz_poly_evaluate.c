@@ -49,6 +49,7 @@ ca_fmpz_poly_evaluate(ca_t res, const fmpz_poly_t poly, const ca_t x, ca_ctx_t c
             ca_add_fmpz(t, t, poly->coeffs + i, ctx);
         }
 
+        ca_swap(res, t, ctx);
         ca_clear(t, ctx);
     }
 }

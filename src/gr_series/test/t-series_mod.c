@@ -10,7 +10,9 @@
 */
 
 #include "test_helpers.h"
+#include "ulong_extras.h"
 #include "gr.h"
+#include "gr_poly.h"
 #include "gr_series.h"
 
 TEST_FUNCTION_START(gr_series_mod, state)
@@ -37,6 +39,39 @@ TEST_FUNCTION_START(gr_series_mod, state)
             gr_ctx_clear(Rx);
             gr_ctx_clear(R);
         }
+    }
+
+    /* 0 / y is not unique when y is a zero divisor */
+    for (iter = 0; iter < 100 * flint_test_multiplier(); iter++)
+    {
+        gr_ptr x, y, q;
+        ulong n, c;
+        int status;
+
+        n = 2 + n_randint(state, 30);
+        c = n_randint(state, 30);
+
+        gr_ctx_init_nmod(R, n);
+        gr_series_mod_ctx_init(Rx, R, 1 + n_randint(state, 4));
+        GR_TMP_INIT3(x, y, q, Rx);
+
+        GR_MUST_SUCCEED(gr_randtest(y, state, Rx));
+        GR_MUST_SUCCEED(gr_poly_set_coeff_ui(y, 0, c, R));
+
+        status = gr_div(q, x, y, Rx);
+
+        if ((status == GR_SUCCESS) != (n_gcd(c, n) == 1))
+        {
+            flint_printf("FAIL: 0 / y\n\n");
+            gr_ctx_println(Rx);
+            flint_printf("y = "); gr_println(y, Rx);
+            flint_printf("status = %d\n", status);
+            flint_abort();
+        }
+
+        GR_TMP_CLEAR3(x, y, q, Rx);
+        gr_ctx_clear(Rx);
+        gr_ctx_clear(R);
     }
 
     TEST_FUNCTION_END(state);

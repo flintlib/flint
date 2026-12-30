@@ -219,6 +219,8 @@ slong _fmpz_mat_minpoly_modular(fmpz * rop, const fmpz_mat_t op)
         fmpz_mat_init(v2, n, 1);
         fmpz_mat_init(v3, n, 1);
 
+        /* the CRT below starts from rop modulo m = 1 */
+        _fmpz_vec_zero(rop, n + 1);
         fmpz_init_set_ui(m, 1);
 
         oldlen = 0;
@@ -336,7 +338,7 @@ slong _fmpz_mat_minpoly_modular(fmpz * rop, const fmpz_mat_t op)
         fmpz_mat_clear(v1);
         fmpz_mat_clear(v3);
         fmpz_clear(m);
-        _fmpz_vec_clear(rold, n);
+        _fmpz_vec_clear(rold, n + 1);
     }
 
     return len;

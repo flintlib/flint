@@ -100,8 +100,7 @@ fmpq_poly_power_sums_to_poly(fmpq_poly_t res, const fmpq_poly_t Q)
         if (res == Q)
         {
             fmpq_poly_t t;
-            fmpq_poly_init(t);
-            fmpq_poly_fit_length(res, d + 1);
+            fmpq_poly_init2(t, d + 1);
             _fmpq_poly_power_sums_to_poly(t->coeffs, Q->coeffs, Q->den,
                                           Q->length);
             fmpq_poly_swap(res, t);

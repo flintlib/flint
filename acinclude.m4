@@ -322,7 +322,7 @@ AC_DEFUN([FLINT_PREPROC_IFELSE],
 save_ac_cpp="$ac_cpp"
 ac_cpp="$CPP $CFLAGS $CPPFLAGS"
 AC_PREPROC_IFELSE($@)
-ac_cpp="$ac_cpp"
+ac_cpp="$save_ac_cpp"
 ])
 
 
