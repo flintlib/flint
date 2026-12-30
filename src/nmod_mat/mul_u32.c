@@ -124,8 +124,8 @@
 /*
     Tile geometry. An accumulator vector holds U32_VL int64 lanes; a
     tile is U32_MR rows by U32_NACC accumulator vectors, that is
-    U32_NR = U32_VL * U32_NACC columns. The MR*NACC accumulators plus
-    the NACC B operands and one A splat must fit the register file.
+    U32_VL * U32_NACC columns. The MR*NACC accumulators plus the NACC B
+    operands and one A splat must fit the register file.
 */
 /* the x86 backends interleave two column groups per packed row, so
    their U32_NACC is fixed at 2 (see u32_load_bstep) */
@@ -164,8 +164,6 @@
 #  define U32_MR 4
 # endif
 #endif
-
-#define U32_NR (U32_VL * U32_NACC)
 
 /* blocking parameters, in elements */
 #ifndef U32_KC

@@ -549,14 +549,12 @@ k52_finish_tile(ulong * c, slong ldc, k52_acc raw[K52_MR][K52_NACC],
 #define BT_CONSTS_INIT(ctx) k52_consts_init(ctx)
 #define BT_ACC_ZERO() k52_acc_zero()
 #define BT_LOAD_C(p) k52_acc_load_c(p)
-#define BT_STORE_C(p, acc) fpv_store_u64(p, acc)
 #define BT_LOAD_BSTEP(bv, p) k52_load_bstep(bv, p)
 #define BT_LOAD_A(p) k52_load_a(p)
 #define BT_MUL_ADD(acc, a, b, C) k52_acc_mul_add(acc, a, b)
 /* no in-loop reduction: the accumulators hold a whole k-block */
 #define BT_CADENCE(ctx) K52_KC
 #define BT_FOLD(acc, C, ctx) (acc)
-#define BT_FINISH(acc, C, ctx) k52_finish(acc, C)
 #define BT_FINISH_TILE(c, ldc, raw, C, ctx) k52_finish_tile(c, ldc, raw, C)
 #include "mul_blocked_templ.h"
 
