@@ -199,5 +199,33 @@ TEST_FUNCTION_START(acb_rsqrt, state)
         acb_clear(d);
     }
 
+    /* check that the enclosure of a wide box in the left half plane is
+       not needlessly wide: for z = [-1.5, -0.5] + [0.5, 1.5]i,
+       Im(1/sqrt(z)) is in [-1.099, -0.634] */
+    {
+        acb_t a, c;
+
+        acb_init(a);
+        acb_init(c);
+
+        arb_set_si(acb_realref(a), -1);
+        mag_set_ui_2exp_si(arb_radref(acb_realref(a)), 1, -1);
+        arb_set_si(acb_imagref(a), 1);
+        mag_set_ui_2exp_si(arb_radref(acb_imagref(a)), 1, -1);
+
+        acb_rsqrt(c, a, 53);
+
+        arb_set_d(acb_realref(a), -0.5);
+        if (!arb_lt(acb_imagref(c), acb_realref(a)))
+        {
+            flint_printf("FAIL: wide enclosure\n\n");
+            flint_printf("c = "); acb_printd(c, 30); flint_printf("\n\n");
+            flint_abort();
+        }
+
+        acb_clear(a);
+        acb_clear(c);
+    }
+
     TEST_FUNCTION_END(state);
 }

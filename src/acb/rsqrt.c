@@ -250,7 +250,7 @@ acb_rsqrt_wide(acb_t res, const acb_t z, slong prec)
 
             /* pythagoras */
             mag_mul(cx, bx, bx);
-            mag_sub_lower(cx, one, bx);
+            mag_sub_lower(cx, one, cx);
             mag_sqrt_lower(cx, cx);
             mag_mul_lower(dx, ax, ax);
             mag_sub(dx, one, dx);
