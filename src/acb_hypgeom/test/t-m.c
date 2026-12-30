@@ -414,5 +414,59 @@ TEST_FUNCTION_START(acb_hypgeom_m, state)
         acb_clear(w2);
     }
 
+    /* integers b < a <= 0 */
+    for (iter = 0; iter < 200 * 0.1 * flint_test_multiplier(); iter++)
+    {
+        acb_t a, b, z, one, w1, w2;
+        slong prec;
+
+        acb_init(a);
+        acb_init(b);
+        acb_init(z);
+        acb_init(one);
+        acb_init(w1);
+        acb_init(w2);
+
+        prec = 2 + n_randint(state, 200);
+
+        acb_set_si(a, -(slong) n_randint(state, 60));
+        acb_sub_ui(b, a, 1 + n_randint(state, 60), prec + 64);
+        acb_set_si(z, (slong) n_randint(state, 201) - 100);
+        if (n_randint(state, 2))
+            arb_set_si(acb_imagref(z), (slong) n_randint(state, 201) - 100);
+
+        acb_hypgeom_m(w1, a, b, z, 0, prec);
+
+        /* the definition, with no transformation */
+        acb_one(one);
+        {
+            acb_struct v[3];
+            v[0] = *a;
+            v[1] = *b;
+            v[2] = *one;
+            acb_hypgeom_pfq_direct(w2, v, 1, v + 1, 2, z, -1, 1000);
+        }
+
+        if (!acb_overlaps(w1, w2) || !acb_is_finite(w2)
+            || (prec >= 64 && !acb_is_finite(w1)))
+        {
+            flint_printf("FAIL: integers b < a <= 0\n\n");
+            flint_printf("prec = %wd\n\n", prec);
+            flint_printf("a = "); acb_printd(a, 30); flint_printf("\n\n");
+            flint_printf("b = "); acb_printd(b, 30); flint_printf("\n\n");
+            flint_printf("z = "); acb_printd(z, 30); flint_printf("\n\n");
+            flint_printf("w1 = "); acb_printd(w1, 30); flint_printf("\n\n");
+            flint_printf("w2 = "); acb_printd(w2, 30); flint_printf("\n\n");
+            flint_abort();
+        }
+
+        acb_clear(a);
+        acb_clear(b);
+        acb_clear(z);
+        acb_clear(one);
+        acb_clear(w1);
+        acb_clear(w2);
+    }
+
     TEST_FUNCTION_END(state);
 }

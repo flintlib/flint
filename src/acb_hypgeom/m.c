@@ -206,6 +206,7 @@ acb_hypgeom_m_choose(int * asymp, int * kummer, slong * wp,
     double input_accuracy, direct_accuracy, asymp_accuracy;
     slong m = WORD_MAX;
     slong n = WORD_MAX;
+    int pole;
 
     if (acb_is_int(a) &&
             arf_cmpabs_2exp_si(arb_midref(acb_realref(a)), 30) < 0)
@@ -223,9 +224,15 @@ acb_hypgeom_m_choose(int * asymp, int * kummer, slong * wp,
     *kummer = 0;
     *wp = prec;
 
+    /* At a pole of gamma(b), 1F1 is only defined if the series terminates
+       before b + k = 0. Only the direct series is valid there: Kummer's
+       transformation can give another terminating series with a different
+       value. */
+    pole = !regularized && acb_is_int(b) && arb_is_nonpositive(acb_realref(b));
+
     /* The 1F1 series terminates. */
     /* TODO: for large m, estimate extra precision here. */
-    if (m <= 0 && m < n && m > -10 * prec && (n > 0 || !regularized))
+    if (m <= 0 && m > -10 * prec && n > 0)
     {
         *asymp = 0;
         return;
@@ -263,7 +270,7 @@ acb_hypgeom_m_choose(int * asymp, int * kummer, slong * wp,
     if ((arf_cmpabs_2exp_si(arb_midref(acb_realref(z)), 64) > 0 ||
          arf_cmpabs_2exp_si(arb_midref(acb_imagref(z)), 64) > 0))
     {
-        *asymp = 1;
+        *asymp = !pole;
         *wp = FLINT_MAX(2, FLINT_MIN(input_accuracy + 20, prec));
         return;
     }
@@ -274,13 +281,13 @@ acb_hypgeom_m_choose(int * asymp, int * kummer, slong * wp,
     asymp_accuracy = sqrt(x * x + y * y) * 1.44269504088896 - 5.0;
 
     /* The Kummer transformation gives less cancellation with the 1F1 series. */
-    if (x < 0.0)
+    if (x < 0.0 && !pole)
     {
         *kummer = 1;
         x = -x;
     }
 
-    if (asymp_accuracy >= prec)
+    if (asymp_accuracy >= prec && !pole)
     {
         *asymp = 1;
         *wp = FLINT_MAX(2, FLINT_MIN(input_accuracy + 20, prec));
@@ -288,10 +295,12 @@ acb_hypgeom_m_choose(int * asymp, int * kummer, slong * wp,
     }
 
     cancellation = hypotmx(x, y) * 1.44269504088896;
+    if (pole)
+        cancellation = FLINT_MIN(cancellation, 10.0 * prec);
 
     direct_accuracy = input_accuracy - cancellation;
 
-    if (direct_accuracy > asymp_accuracy)
+    if (pole || direct_accuracy > asymp_accuracy)
     {
         *asymp = 0;
         *wp = FLINT_MAX(2, FLINT_MIN(input_accuracy + 20, prec + cancellation));
