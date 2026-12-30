@@ -365,7 +365,8 @@ double_det(fmpz_t d1, fmpz_t d2, const fmpz_mat_t B, const fmpz_mat_t c,
             p = n_nextprime(p, 0);
             u1mod = fmpz_fdiv_ui(u1, p);
             u2mod = fmpz_fdiv_ui(u2, p);
-            if (!(u1mod || u2mod))
+            /* both u1 and u2 are inverted below */
+            if (u1mod == 0 || u2mod == 0)
                 continue;
             nmod_mat_set_mod(Btmod, p);
             for (i = 0; i < n; i++)
