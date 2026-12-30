@@ -129,25 +129,27 @@ TEST_FUNCTION_START(fmpz_poly_pseudo_divrem_divconquer, state)
     /* Check q and a alias */
     for (i = 0; i < 50 * flint_test_multiplier(); i++)
     {
-        fmpz_poly_t a, b, q, r;
+        fmpz_poly_t a, b, q, r, r2;
         ulong d;
         fmpz_poly_init(a);
         fmpz_poly_init(b);
         fmpz_poly_init(q);
         fmpz_poly_init(r);
+        fmpz_poly_init(r2);
         fmpz_poly_randtest(a, state, n_randint(state, 100), 50);
         fmpz_poly_randtest_not_zero(b, state, n_randint(state, 100) + 1, 50);
 
         fmpz_poly_pseudo_divrem_divconquer(q, r, &d, a, b);
-        fmpz_poly_pseudo_divrem_divconquer(a, r, &d, a, b);
+        fmpz_poly_pseudo_divrem_divconquer(a, r2, &d, a, b);
 
-        result = (fmpz_poly_equal(a, q));
+        result = (fmpz_poly_equal(a, q) && fmpz_poly_equal(r, r2));
         if (!result)
         {
             flint_printf("FAIL (alias q and a):\n");
             fmpz_poly_print(a), flint_printf("\n\n");
             fmpz_poly_print(q), flint_printf("\n\n");
             fmpz_poly_print(r), flint_printf("\n\n");
+            fmpz_poly_print(r2), flint_printf("\n\n");
             fflush(stdout);
             flint_abort();
         }
@@ -156,6 +158,7 @@ TEST_FUNCTION_START(fmpz_poly_pseudo_divrem_divconquer, state)
         fmpz_poly_clear(b);
         fmpz_poly_clear(q);
         fmpz_poly_clear(r);
+        fmpz_poly_clear(r2);
     }
 
     /* Check q and b alias */

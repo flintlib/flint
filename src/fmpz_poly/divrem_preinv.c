@@ -46,8 +46,8 @@ fmpz_poly_divrem_preinv(fmpz_poly_t Q, fmpz_poly_t R, const fmpz_poly_t A,
 
     if (len1 < len2)
     {
-        fmpz_poly_zero(Q);
         fmpz_poly_set(R, A);
+        fmpz_poly_zero(Q);
         return;
     }
 
