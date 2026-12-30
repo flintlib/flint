@@ -152,6 +152,7 @@ fmpz_poly_scalar_fdiv_2exp(fmpz_poly_t poly1, const fmpz_poly_t poly2,
     _fmpz_vec_scalar_fdiv_q_2exp(poly1->coeffs, poly2->coeffs,
         poly2->length, exp);
     _fmpz_poly_set_length(poly1, poly2->length);
+    _fmpz_poly_normalise(poly1);
 }
 
 void
@@ -172,6 +173,7 @@ fmpz_poly_scalar_fdiv_fmpz(fmpz_poly_t poly1, const fmpz_poly_t poly2,
     fmpz_poly_fit_length(poly1, poly2->length);
     _fmpz_vec_scalar_fdiv_q_fmpz(poly1->coeffs, poly2->coeffs, poly2->length, x);
     _fmpz_poly_set_length(poly1, poly2->length);
+    _fmpz_poly_normalise(poly1);
 }
 
 void
@@ -192,6 +194,7 @@ fmpz_poly_scalar_fdiv_si(fmpz_poly_t poly1, const fmpz_poly_t poly2,
     fmpz_poly_fit_length(poly1, poly2->length);
     _fmpz_vec_scalar_fdiv_q_si(poly1->coeffs, poly2->coeffs, poly2->length, x);
     _fmpz_poly_set_length(poly1, poly2->length);
+    _fmpz_poly_normalise(poly1);
 }
 
 void
@@ -212,6 +215,7 @@ fmpz_poly_scalar_fdiv_ui(fmpz_poly_t poly1, const fmpz_poly_t poly2,
     fmpz_poly_fit_length(poly1, poly2->length);
     _fmpz_vec_scalar_fdiv_q_ui(poly1->coeffs, poly2->coeffs, poly2->length, x);
     _fmpz_poly_set_length(poly1, poly2->length);
+    _fmpz_poly_normalise(poly1);
 }
 
 void
@@ -372,6 +376,7 @@ fmpz_poly_scalar_tdiv_2exp(fmpz_poly_t poly1, const fmpz_poly_t poly2,
     _fmpz_vec_scalar_tdiv_q_2exp(poly1->coeffs, poly2->coeffs,
         poly2->length, exp);
     _fmpz_poly_set_length(poly1, poly2->length);
+    _fmpz_poly_normalise(poly1);
 }
 
 void
@@ -392,6 +397,7 @@ fmpz_poly_scalar_tdiv_fmpz(fmpz_poly_t poly1, const fmpz_poly_t poly2,
     fmpz_poly_fit_length(poly1, poly2->length);
     _fmpz_vec_scalar_tdiv_q_fmpz(poly1->coeffs, poly2->coeffs, poly2->length, x);
     _fmpz_poly_set_length(poly1, poly2->length);
+    _fmpz_poly_normalise(poly1);
 }
 
 void
@@ -412,6 +418,7 @@ fmpz_poly_scalar_tdiv_si(fmpz_poly_t poly1, const fmpz_poly_t poly2,
     fmpz_poly_fit_length(poly1, poly2->length);
     _fmpz_vec_scalar_tdiv_q_si(poly1->coeffs, poly2->coeffs, poly2->length, x);
     _fmpz_poly_set_length(poly1, poly2->length);
+    _fmpz_poly_normalise(poly1);
 }
 
 void
@@ -432,4 +439,5 @@ fmpz_poly_scalar_tdiv_ui(fmpz_poly_t poly1, const fmpz_poly_t poly2,
     fmpz_poly_fit_length(poly1, poly2->length);
     _fmpz_vec_scalar_tdiv_q_ui(poly1->coeffs, poly2->coeffs, poly2->length, x);
     _fmpz_poly_set_length(poly1, poly2->length);
+    _fmpz_poly_normalise(poly1);
 }
