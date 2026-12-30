@@ -135,6 +135,42 @@ TEST_FUNCTION_START(fq_zech_ctx_init_ui, state)
         }
     }
 
+    /* the generator is the class of x, also for q = 2 */
+    for (i = 0; i < 20; i++)
+    {
+        fq_zech_t a;
+        fq_nmod_t b, c;
+
+        if (i < 2)
+            fq_zech_ctx_init_ui(ctx, primes[i], 1, "a");
+        else
+            fq_zech_ctx_init_randtest(ctx, state, 0);
+
+        fq_nmod_ctx = ctx->fq_nmod_ctx;
+        fq_zech_init(a, ctx);
+        fq_nmod_init(b, fq_nmod_ctx);
+        fq_nmod_init(c, fq_nmod_ctx);
+
+        fq_zech_gen(a, ctx);
+        fq_zech_get_fq_nmod(b, a, ctx);
+        fq_nmod_gen(c, fq_nmod_ctx);
+
+        if (!fq_nmod_equal(b, c, fq_nmod_ctx))
+        {
+            flint_printf("FAIL (gen):\n");
+            fq_zech_ctx_print(ctx);
+            fq_nmod_print_pretty(b, fq_nmod_ctx); flint_printf("\n");
+            fq_nmod_print_pretty(c, fq_nmod_ctx); flint_printf("\n");
+            fflush(stdout);
+            flint_abort();
+        }
+
+        fq_zech_clear(a, ctx);
+        fq_nmod_clear(b, fq_nmod_ctx);
+        fq_nmod_clear(c, fq_nmod_ctx);
+        fq_zech_ctx_clear(ctx);
+    }
+
     /* zero is printed as 0 (assume tmpfile() is broken on windows) */
 #if !defined(_MSC_VER) && !defined(__MINGW32__)
     {
