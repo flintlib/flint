@@ -125,6 +125,11 @@ acb_sqrt(acb_t y, const acb_t x, slong prec)
 
     if (!done)
     {
+        /* If b touches 0 from below and a can be negative, d has both signs.
+           Check this before writing c, since a = c if y = x. */
+        int lower = arb_is_negative(b) ||
+            (arb_is_nonpositive(b) && arb_is_nonnegative(a));
+
         /* sqrt(a+bi) = sqrt((r+a)/2) + (b/|b|)*sqrt((r-a)/2)*i
                                         (sign)                      */
         arb_mul_2exp_si(t, t, -1);
@@ -135,7 +140,7 @@ acb_sqrt(acb_t y, const acb_t x, slong prec)
         {
             arb_sqrtpos(d, u, prec);
         }
-        else if (arb_is_nonpositive(b))
+        else if (lower)
         {
             arb_sqrtpos(d, u, prec);
             arb_neg(d, d);
