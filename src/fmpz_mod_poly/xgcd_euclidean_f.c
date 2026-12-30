@@ -224,7 +224,7 @@ fmpz_mod_poly_xgcd_euclidean_f(fmpz_t f, fmpz_mod_poly_t G, fmpz_mod_poly_t S,
                goto cleanup;
 
             _fmpz_mod_poly_set_length(G, lenG);
-            _fmpz_mod_poly_set_length(S, FLINT_MAX(lenB - lenG, 1));
+            _fmpz_mod_poly_set_length(S, lenB - lenG);
             _fmpz_mod_poly_set_length(T, FLINT_MAX(lenA - lenG, 1));
             _fmpz_mod_poly_normalise(S);
             _fmpz_mod_poly_normalise(T);
