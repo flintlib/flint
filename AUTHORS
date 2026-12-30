@@ -196,8 +196,9 @@ Marc Mezzarobba
 
   Ore polynomials, fast evaluation of Legendre polynomials, work on the Arb
   interface in Sage, functionality for generic polynomials; shift equivalence,
-  dispersion, and shiftless decomposition for polynomials; bug reports,
-  feedback.
+  dispersion, and shiftless decomposition for polynomials; numerical
+  solution of linear differential equations (acb_ode); conversions and
+  actions of Ore polynomials; bug reports, feedback.
 
   web      http://marc.mezzarobba.net/
   github   mezzarobba
@@ -434,13 +435,16 @@ D.H.J. Polymath
 Joel Dahne
 
   Feedback and improvements for Legendre functions, nth derivatives for Arb
-  polynomials, power series functions, minmax function.
+  polynomials, power series functions, minmax function, decimal output
+  with directed rounding.
 
 Vincent Neiger
 
   Many utility functions for nmod_mat and associated modules,
   dot product optimizations, modular multiplication with precomputed inverse,
-  fast geometric multipoint evaluation.
+  fast geometric multipoint evaluation, SIMD matrix multiplication and PLE
+  decomposition for nmod_mat, SIMD kernels for nmod_vec and nmod_poly,
+  transposed small-prime FFTs, Barrett reductions.
 
   github vneiger
 
@@ -497,7 +501,9 @@ Dimitri Lesnoff
 
 Mael Hostettler
 
-  Fast geometric multipoint evaluation.
+  Fast geometric multipoint evaluation, bivariate and multivariate
+  resultants by evaluation and interpolation, elliptic curves over generic
+  rings, modular square roots.
 
   github   maelhos
 
@@ -585,6 +591,26 @@ Zhihan Zhang
   Methods for factoring integer polynomials from the Prism implementation
   (with Xuda Ye).
 
+Max Horn
+
+  Faster Hermite normal forms and Dixon lifting for integer matrices,
+  faster multivariate GCDs with a univariate input, bug fixes.
+
+  github   fingolfin
+
+David Gary
+
+  Inverses of the incomplete gamma and beta functions, fixes for
+  hypergeometric functions with large parameters.
+
+  github   david-gary
+
+Zhenjie Li
+
+  Faster evaluation of multiple polylogarithms.
+
+  github   munuxi
+
 
 
 Other contributors
@@ -597,6 +623,7 @@ Timothy Abbot
 Hrvoje Abraham
 Martin Albrecht
 Bill Allombert
+Pavlos Athinaios
 Shi Bai
 Robert Baillie
 Oscar Benjamin
@@ -611,7 +638,9 @@ Volker Braun
 Eric Bray
 Nicolas Brisebarre
 Ondřej Čertík
+Nathan Chandrasekar
 Frédéric Chapoton
+Jay Christie
 Frédéric Chyzak
 Craig Citro
 Gianfranco Costamagna
@@ -625,10 +654,12 @@ Andreas Enge
 Jan Englehardt
 Daniel Fabian
 Sergey Fedorov
+Matteo Forzan
 Raphael Fourquet
 Peter Frentrep
 Srajan Garg
 Max Goldfar
+Ilia Gradina
 Dan Grayson
 Qingwen Guan
 Fabian Gundlach
@@ -636,10 +667,11 @@ Tobias Hansen
 Clemens Heuberger
 Mikhail Hogrefe
 Pavel Holoborodko
-Max Horn
+Kareem Housami
 Matthew House
 George Huebner
 Michael Jacobson Jr
+Gaurav Vijay Jadhav
 Jerry James
 Jan Jancar
 Marek Kaluba
@@ -650,6 +682,7 @@ Alexander Kobel
 Matthias Koeppe
 Oliver Krüger
 Denis Kryskov
+Avinesh Kumar
 Dejan Latinovic
 Andrea Lesavourey
 Martin Lee
@@ -675,6 +708,7 @@ Julien Puydt
 Tal Regev
 Josh Rickmar
 Erico Rolim Noguerira
+Hriday Rungta
 Julian Ruth
 Bruno Salvy
 Mahrud Sayrafi
@@ -682,6 +716,7 @@ Hans Schoenemann
 Julien Schueller
 Frithjof Schulze
 Marcello Seri
+Akshay Kumar Sharma
 Vlad Shcherbina
 Victor Shoup
 Tomás Oliveira e Silva
@@ -701,6 +736,7 @@ Debian User
 Gregory Vanuxem
 Antony Vennard
 David Walker
+Weijia Wang
 Mark Watkins
 Carl Witty
 Michiel de Wilde
@@ -712,6 +748,8 @@ Vinklein
 Sourcekris
 Lzmths
 p15-git-acc
+KainanP
+Parsnip37 (Drew)
 
 Other credits
 -------------------------------------------------------------------------------
