@@ -14,5 +14,16 @@
 void
 qqbar_exp_pi_i(qqbar_t res, slong p, ulong q)
 {
+    ulong g;
+
+    /* write p/q in lowest terms first, so that 2 q does not overflow
+       when a large q has a common factor with p */
+    g = n_gcd((p >= 0) ? (ulong) p : -(ulong) p, q);
+    if (g > 1)
+    {
+        p = (p >= 0) ? (slong) ((ulong) p / g) : -(slong) ((-(ulong) p) / g);
+        q /= g;
+    }
+
     qqbar_root_of_unity(res, p, q * 2);
 }

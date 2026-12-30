@@ -36,6 +36,14 @@ TEST_FUNCTION_START(qqbar_sin_pi, state)
         p -= 500;
         prec = 2 + n_randint(state, 1000);
 
+        /* large p and q with a large common factor */
+        if (n_randint(state, 4) == 0)
+        {
+            ulong k = UWORD(1) << (FLINT_BITS - 1 - FLINT_BIT_COUNT(q));
+            p = (p % (slong) q) * (slong) k;
+            q = q * k;
+        }
+
         qqbar_sin_pi(x, p, q);
         qqbar_get_arb(z, x, prec);
 
