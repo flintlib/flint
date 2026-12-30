@@ -17,11 +17,17 @@ arb_trunc(arb_t res, const arb_t x, slong prec)
     if (arb_contains_zero(x))
     {
         arb_t a;
+        int inside;
+
         arb_init(a);
 
-        mag_one(arb_radref(a));
+        /* trunc(x) = 0 if x is contained in the open interval (-1, 1) */
+        arb_one(a);
+        inside = arb_lt(x, a);
+        arb_neg(a, a);
+        inside = inside && arb_gt(x, a);
 
-        if (arb_contains(a, x))
+        if (inside)
         {
             arb_zero(res);
         }
