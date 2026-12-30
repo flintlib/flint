@@ -186,5 +186,34 @@ TEST_FUNCTION_START(fmpz_mod_poly_rem_basecase, state)
 
     fmpz_mod_ctx_clear(ctx);
 
+    /* modulo 1, where every polynomial is zero, as in divrem_basecase */
+    {
+        fmpz_mod_poly_t a, b, r;
+
+        fmpz_mod_ctx_init_ui(ctx, 1);
+        fmpz_mod_poly_init(a, ctx);
+        fmpz_mod_poly_init(b, ctx);
+        fmpz_mod_poly_init(r, ctx);
+
+        fmpz_mod_poly_rem_basecase(r, a, b, ctx);
+        result = fmpz_mod_poly_is_zero(r, ctx);
+        fmpz_mod_poly_rem_basecase(a, a, b, ctx);
+        result = result && fmpz_mod_poly_is_zero(a, ctx);
+        fmpz_mod_poly_rem_basecase(b, a, b, ctx);
+        result = result && fmpz_mod_poly_is_zero(b, ctx);
+
+        if (!result)
+        {
+            flint_printf("FAIL (modulo 1)\n");
+            fflush(stdout);
+            flint_abort();
+        }
+
+        fmpz_mod_poly_clear(a, ctx);
+        fmpz_mod_poly_clear(b, ctx);
+        fmpz_mod_poly_clear(r, ctx);
+        fmpz_mod_ctx_clear(ctx);
+    }
+
     TEST_FUNCTION_END(state);
 }

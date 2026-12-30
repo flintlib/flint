@@ -70,6 +70,19 @@ void fmpz_mod_poly_rem_basecase(fmpz_mod_poly_t R, const fmpz_mod_poly_t A,
     fmpz *r;
     fmpz_t invB;
 
+    if (lenB == 0)
+    {
+        if (fmpz_is_one(fmpz_mod_ctx_modulus(ctx)))
+        {
+            fmpz_mod_poly_zero(R, ctx);
+            return;
+        }
+        else
+        {
+            flint_throw(FLINT_DIVZERO, "Exception (fmpz_mod_poly_rem_basecase). Division by zero.\n");
+        }
+    }
+
     if (lenA < lenB)
     {
         fmpz_mod_poly_set(R, A, ctx);
