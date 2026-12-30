@@ -741,9 +741,16 @@ polynomial_div(gr_poly_t res, const gr_poly_t x, const gr_poly_t y, const gr_ctx
 static int
 polynomial_divexact(gr_poly_t res, const gr_poly_t x, const gr_poly_t y, const gr_ctx_t ctx)
 {
-    /* 0 / 0 = 0 in the zero ring */
-    if (y->length == 0 && gr_ctx_is_zero_ring(POLYNOMIAL_ELEM_CTX(ctx)) == T_TRUE)
-        return gr_poly_zero(res, POLYNOMIAL_ELEM_CTX(ctx));
+    if (y->length == 0)
+    {
+        /* 0 / 0 = 0 in the zero ring */
+        truth_t is_zero = gr_ctx_is_zero_ring(POLYNOMIAL_ELEM_CTX(ctx));
+
+        if (is_zero == T_TRUE)
+            return gr_poly_zero(res, POLYNOMIAL_ELEM_CTX(ctx));
+
+        return (is_zero == T_FALSE) ? GR_DOMAIN : GR_UNABLE;
+    }
 
     return gr_poly_divexact(res, x, y, POLYNOMIAL_ELEM_CTX(ctx));
 }

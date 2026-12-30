@@ -223,10 +223,12 @@ gr_mpoly_inv(gr_mpoly_t res, const gr_mpoly_t poly, gr_mpoly_ctx_t ctx)
 {
     if (poly->length == 0)
     {
-        if (gr_ctx_is_zero_ring(GR_MPOLY_CCTX(ctx)) == T_TRUE)
+        truth_t is_zero = gr_ctx_is_zero_ring(GR_MPOLY_CCTX(ctx));
+
+        if (is_zero == T_TRUE)
             return gr_mpoly_zero(res, ctx);
-        else
-            return GR_DOMAIN;
+
+        return (is_zero == T_FALSE) ? GR_DOMAIN : GR_UNABLE;
     }
     else if (poly->length == 1)
     {

@@ -44,7 +44,15 @@ gr_poly_rsqrt_series(gr_poly_t res, const gr_poly_t h, slong len, gr_ctx_t ctx)
     hlen = h->length;
 
     if (hlen == 0)
-        return GR_DOMAIN;
+    {
+        /* 1 / sqrt(0) = 0 in the zero ring */
+        truth_t is_zero = gr_ctx_is_zero_ring(ctx);
+
+        if (is_zero == T_TRUE)
+            return gr_poly_zero(res, ctx);
+
+        return (is_zero == T_FALSE) ? GR_DOMAIN : GR_UNABLE;
+    }
 
     if (hlen == 1)
         len = 1;

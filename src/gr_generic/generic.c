@@ -1106,10 +1106,17 @@ int gr_generic_inv(gr_ptr res, gr_srcptr x, gr_ctx_t ctx)
     if (gr_is_neg_one(x, ctx) == T_TRUE)
         return gr_neg_one(res, ctx);
 
-    /* todo: dubious in the zero ring, if comparing with 1 above
-       somehow failed */
+    /* 0 is invertible only in the zero ring (where comparing with 1
+       above might have failed) */
     if (gr_is_zero(x, ctx) == T_TRUE)
-        return GR_DOMAIN;
+    {
+        truth_t zero_ring = gr_ctx_is_zero_ring(ctx);
+
+        if (zero_ring == T_TRUE)
+            return gr_zero(res, ctx);
+
+        return (zero_ring == T_FALSE) ? GR_DOMAIN : GR_UNABLE;
+    }
 
     return GR_UNABLE;
 }
@@ -1122,10 +1129,9 @@ truth_t gr_generic_is_invertible(gr_srcptr x, gr_ctx_t ctx)
     if (gr_is_neg_one(x, ctx) == T_TRUE)
         return T_TRUE;
 
-    /* todo: dubious in the zero ring, if comparing with 1 above
-       somehow failed */
+    /* 0 is invertible only in the zero ring */
     if (gr_is_zero(x, ctx) == T_TRUE)
-        return T_FALSE;
+        return gr_ctx_is_zero_ring(ctx);
 
     return T_UNKNOWN;
 }
@@ -1438,7 +1444,7 @@ gr_generic_is_square(gr_srcptr x, gr_ctx_t ctx)
     if (gr_is_one(x, ctx) == T_TRUE)
         return T_TRUE;
 
-    return GR_UNABLE;
+    return T_UNKNOWN;
 }
 
 int
@@ -1456,11 +1462,19 @@ gr_generic_sqrt(gr_ptr res, gr_srcptr x, gr_ctx_t ctx)
 int
 gr_generic_rsqrt(gr_ptr res, gr_srcptr x, gr_ctx_t ctx)
 {
-    if (gr_is_zero(x, ctx) == T_TRUE)
-        return GR_DOMAIN;
-
     if (gr_is_one(x, ctx) == T_TRUE)
         return gr_one(res, ctx);
+
+    /* 0 is invertible only in the zero ring */
+    if (gr_is_zero(x, ctx) == T_TRUE)
+    {
+        truth_t zero_ring = gr_ctx_is_zero_ring(ctx);
+
+        if (zero_ring == T_TRUE)
+            return gr_zero(res, ctx);
+
+        return (zero_ring == T_FALSE) ? GR_DOMAIN : GR_UNABLE;
+    }
 
     {
         int status;

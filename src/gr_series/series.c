@@ -960,19 +960,22 @@ gr_series_rsqrt(gr_series_t res, const gr_series_t x, gr_ctx_t ctx)
 {
     slong len, xlen, xerr, err;
     int status = GR_SUCCESS;
+    truth_t is_zero;
 
     xlen = GR_SERIES_POLY(x)->length;
     xerr = GR_SERIES_ERROR(x);
     err = xerr;
 
-    if (gr_ctx_is_zero_ring(GR_SERIES_ELEM_CTX(ctx)) == T_TRUE)
+    is_zero = gr_ctx_is_zero_ring(GR_SERIES_ELEM_CTX(ctx));
+
+    if (is_zero == T_TRUE)
         return gr_series_zero(res, ctx);
 
     if (xerr == 0)
         return GR_UNABLE;
 
     if (xlen == 0)
-        return GR_DOMAIN;
+        return (is_zero == T_FALSE) ? GR_DOMAIN : GR_UNABLE;
 
     if (xlen == 1 && xerr == GR_SERIES_ERR_EXACT)
     {
