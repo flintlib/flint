@@ -51,6 +51,29 @@ arb_get_unique_fmpz(fmpz_t z, const arb_t x)
             return 1;
         }
 
+        /* a ball inside (-1, 1) can only contain the integer 0 (this
+           also avoids huge shifts for a tiny midpoint with a huge
+           negative exponent) */
+        {
+            mag_t t;
+            mag_init(t);
+            arf_get_mag(t, arb_midref(x));
+            mag_add(t, t, arb_radref(x));
+            res = (mag_cmp_2exp_si(t, 0) < 0);
+            mag_clear(t);
+
+            if (res)
+            {
+                if (arb_contains_zero(x))
+                {
+                    fmpz_zero(z);
+                    return 1;
+                }
+
+                return 0;
+            }
+        }
+
         fmpz_init(a);
         fmpz_init(b);
         fmpz_init(exp);

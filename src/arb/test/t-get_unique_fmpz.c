@@ -139,5 +139,53 @@ TEST_FUNCTION_START(arb_get_unique_fmpz, state)
         fmpz_clear(exp);
     }
 
+    /* tiny midpoints with huge negative exponents (used to throw) */
+    for (iter = 0; iter < 1000 * 0.1 * flint_test_multiplier(); iter++)
+    {
+        arb_t x;
+        fmpz_t y, e;
+        int unique;
+
+        arb_init(x);
+        fmpz_init(y);
+        fmpz_init(e);
+
+        fmpz_one(e);
+        fmpz_mul_2exp(e, e, 64 + n_randint(state, 100));
+        fmpz_neg(e, e);
+
+        arf_randtest(arb_midref(x), state, 1 + n_randint(state, 100), 4);
+        arf_mul_2exp_fmpz(arb_midref(x), arb_midref(x), e);
+
+        switch (n_randint(state, 3))
+        {
+            case 0:
+                mag_set_ui_2exp_si(arb_radref(x), 1 + n_randint(state, 1000), -10);
+                break;
+            case 1:
+                mag_set_ui_2exp_si(arb_radref(x), 1, -1);
+                mag_mul_2exp_fmpz(arb_radref(x), arb_radref(x), e);
+                break;
+            default:
+                arf_get_mag(arb_radref(x), arb_midref(x));
+                mag_mul_2exp_si(arb_radref(x), arb_radref(x), (slong) n_randint(state, 5) - 2);
+        }
+
+        unique = arb_get_unique_fmpz(y, x);
+
+        if (unique != arb_contains_zero(x) || (unique && !fmpz_is_zero(y)))
+        {
+            flint_printf("FAIL (tiny midpoint):\n\n");
+            flint_printf("x = "); arb_printd(x, 30); flint_printf("\n\n");
+            flint_printf("unique = %d\n\n", unique);
+            flint_printf("y = "); fmpz_print(y); flint_printf("\n\n");
+            flint_abort();
+        }
+
+        arb_clear(x);
+        fmpz_clear(y);
+        fmpz_clear(e);
+    }
+
     TEST_FUNCTION_END(state);
 }
