@@ -66,8 +66,11 @@ int fmpz_mod_poly_invmod_f(fmpz_t f, fmpz_mod_poly_t A,
         fmpz_mod_poly_t T;
 
         fmpz_mod_poly_init(T, ctx);
-        fmpz_mod_poly_rem(T, B, P, ctx);
-        ans = fmpz_mod_poly_invmod_f(f, A, T, P, ctx);
+        fmpz_mod_poly_rem_f(f, T, B, P, ctx);
+        if (fmpz_is_one(f))
+            ans = fmpz_mod_poly_invmod_f(f, A, T, P, ctx);
+        else
+            ans = 0;
         fmpz_mod_poly_clear(T, ctx);
         return ans;
     }
