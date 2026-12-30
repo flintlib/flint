@@ -34,6 +34,7 @@
 #include "t-ci.c"
 #include "t-ci_series.c"
 #include "t-coulomb.c"
+#include "t-coulomb_jet.c"
 #include "t-coulomb_series.c"
 #include "t-dilog.c"
 #include "t-ei.c"
@@ -119,6 +120,7 @@ test_struct tests[] =
     TEST_FUNCTION(acb_hypgeom_ci),
     TEST_FUNCTION(acb_hypgeom_ci_series),
     TEST_FUNCTION(acb_hypgeom_coulomb),
+    TEST_FUNCTION(acb_hypgeom_coulomb_jet),
     TEST_FUNCTION(acb_hypgeom_coulomb_series),
     TEST_FUNCTION(acb_hypgeom_dilog),
     TEST_FUNCTION(acb_hypgeom_ei),
