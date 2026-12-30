@@ -162,8 +162,10 @@ ca_sin_cos_direct(ca_t res1, ca_t res2, const ca_t x, ca_ctx_t ctx)
     }
     else
     {
-        if (res1 != NULL) _ca_function_fx(res1, CA_Sin, x, ctx);
-        if (res2 != NULL) _ca_function_fx(res2, CA_Cos, x, ctx);
+        /* res1 may be aliased with x */
+        ca_set(t, x, ctx);
+        if (res1 != NULL) _ca_function_fx(res1, CA_Sin, t, ctx);
+        if (res2 != NULL) _ca_function_fx(res2, CA_Cos, t, ctx);
     }
 
     ca_clear(pi, ctx);
