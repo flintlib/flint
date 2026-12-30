@@ -133,28 +133,30 @@ TEST_FUNCTION_START(fmpz_poly_divrem_preinv, state)
     /* Check q and a alias */
     for (i = 0; i < 100 * flint_test_multiplier(); i++)
     {
-        fmpz_poly_t a, b, b_inv, q, r;
+        fmpz_poly_t a, b, b_inv, q, r, r2;
 
         fmpz_poly_init(a);
         fmpz_poly_init(b);
         fmpz_poly_init(b_inv);
         fmpz_poly_init(q);
         fmpz_poly_init(r);
+        fmpz_poly_init(r2);
         fmpz_poly_randtest(a, state, n_randint(state, 100), 100);
         fmpz_poly_randtest_not_zero(b, state, n_randint(state, 100) + 1, 100);
         fmpz_set_ui(b->coeffs + b->length - 1, 1); /* b must be monic */
 
         fmpz_poly_divrem_basecase(q, r, a, b);
         fmpz_poly_preinvert(b_inv, b);
-        fmpz_poly_divrem_preinv(a, r, a, b, b_inv);
+        fmpz_poly_divrem_preinv(a, r2, a, b, b_inv);
 
-        result = (fmpz_poly_equal(a, q));
+        result = (fmpz_poly_equal(a, q) && fmpz_poly_equal(r, r2));
         if (!result)
         {
             flint_printf("FAIL:\n");
             fmpz_poly_print(a), flint_printf("\n\n");
             fmpz_poly_print(q), flint_printf("\n\n");
             fmpz_poly_print(r), flint_printf("\n\n");
+            fmpz_poly_print(r2), flint_printf("\n\n");
             fflush(stdout);
             flint_abort();
         }
@@ -164,6 +166,7 @@ TEST_FUNCTION_START(fmpz_poly_divrem_preinv, state)
         fmpz_poly_clear(b_inv);
         fmpz_poly_clear(q);
         fmpz_poly_clear(r);
+        fmpz_poly_clear(r2);
     }
 
     /* Check q and b alias */
