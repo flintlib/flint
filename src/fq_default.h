@@ -866,6 +866,15 @@ FQ_DEFAULT_INLINE void fq_default_norm(fmpz_t rop,
     }
 }
 
+int fq_default_multiplicative_order(fmpz * ord, const fq_default_t op,
+                                                   const fq_default_ctx_t ctx);
+
+FQ_DEFAULT_INLINE int fq_default_is_primitive(const fq_default_t op,
+                                                    const fq_default_ctx_t ctx)
+{
+    return fq_default_multiplicative_order(NULL, op, ctx) == 1;
+}
+
 #ifdef __cplusplus
 }
 #endif

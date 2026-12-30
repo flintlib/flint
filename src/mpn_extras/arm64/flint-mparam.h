@@ -151,9 +151,9 @@
 
 /*
     nmod_mat_mul: inner dimension from which u52 is preferred to fp50
-    (33-50 bits) and, in its single-IFMA mode, to u32 (only used with
-    AVX512-IFMA); see src/nmod_mat/mul.c (not measured on this target:
-    default)
+    (33-50 bits) and to u32 (up to U52_LO_MAX_BITS, and from U52_MIN_BITS
+    to 32 bits); only used with AVX512-IFMA; see src/nmod_mat/mul.c (not
+    measured on this target: default)
 */
 #define FLINT_NMOD_MAT_MUL_U52_MIN_K 12
 

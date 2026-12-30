@@ -167,9 +167,16 @@ void fmpz_clrbit(fmpz_t f, ulong i)
     {
         if (i < SMALL_FMPZ_BITCOUNT_MAX)
         {
-            *f &= ~(WORD(1) << i);
+            /* can leave the range of small values, if *f = COEFF_MIN */
+            fmpz_set_si(f, *f & ~(WORD(1) << i));
         }
-        /* i >= FLINT_BITS  --> nop */
+        else if (*f < 0)  /* bit i is set */
+        {
+            mpz_ptr ptr = _fmpz_promote_val(f);
+
+            mpz_clrbit(ptr, i);
+            _fmpz_demote_val(f);
+        }
     }
     else
     {
@@ -186,7 +193,8 @@ void fmpz_combit(fmpz_t f, ulong i)
     {
         if (i < SMALL_FMPZ_BITCOUNT_MAX)
         {
-            *f ^= (WORD(1) << i);
+            /* can leave the range of small values, if *f = COEFF_MIN */
+            fmpz_set_si(f, *f ^ (WORD(1) << i));
         }
         else  /* i >= FLINT_BITS */
         {

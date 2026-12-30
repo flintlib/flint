@@ -116,6 +116,102 @@ TEST_TEMPLATE_FUNCTION_START(T, sqrt, state)
         TEMPLATE(T, ctx_clear)(ctx);
     }
 
+#if !defined(FQ_ZECH_H)
+    /* degree 2: any irreducible modulus, elements in and outside GF(p) */
+    for (ix = 0; ix < 300 * flint_test_multiplier(); ix++)
+    {
+        TEMPLATE(T, ctx_t) ctx;
+        TEMPLATE(T, t) a, b, c;
+        fmpz_t e;
+        slong i;
+        int is_square, char2;
+#if defined(FQ_NMOD_H)
+        nmod_poly_t modulus;
+
+        nmod_poly_init(modulus, n_randprime(state,
+                                    2 + n_randint(state, FLINT_BITS - 1), 0));
+        do {
+            nmod_poly_randtest_irreducible(modulus, state, 3);
+        } while (modulus->length != 3);
+
+        TEMPLATE(T, ctx_init_modulus)(ctx, modulus, "a");
+        nmod_poly_clear(modulus);
+#else
+        fmpz_t p;
+        fmpz_mod_ctx_t ctxp;
+        fmpz_mod_poly_t modulus;
+
+        fmpz_init(p);
+        fmpz_randprime(p, state, 2 + n_randint(state, 200), 0);
+        fmpz_mod_ctx_init(ctxp, p);
+        fmpz_mod_poly_init(modulus, ctxp);
+        do {
+            fmpz_mod_poly_randtest_irreducible(modulus, state, 3, ctxp);
+        } while (modulus->length != 3);
+
+        TEMPLATE(T, ctx_init_modulus)(ctx, modulus, ctxp, "a");
+        fmpz_mod_poly_clear(modulus, ctxp);
+        fmpz_mod_ctx_clear(ctxp);
+        fmpz_clear(p);
+#endif
+
+        TEMPLATE(T, init)(a, ctx);
+        TEMPLATE(T, init)(b, ctx);
+        TEMPLATE(T, init)(c, ctx);
+        fmpz_init(e);
+
+        /* Euler's criterion: a^((q-1)/2) = 1 for odd q */
+        TEMPLATE(T, ctx_order)(e, ctx);
+        char2 = fmpz_is_even(e);
+        fmpz_fdiv_q_2exp(e, e, 1);
+
+        for (i = 0; i < 10; i++)
+        {
+            TEMPLATE(T, randtest)(a, state, ctx);
+
+            /* move to GF(p): a -> a^(p + 1) */
+            if (i < 3)
+            {
+                TEMPLATE(T, frobenius)(b, a, 1, ctx);
+                TEMPLATE(T, mul)(a, a, b, ctx);
+            }
+
+            TEMPLATE(T, pow)(b, a, e, ctx);
+            is_square = char2 || TEMPLATE(T, is_zero)(a, ctx)
+                              || TEMPLATE(T, is_one)(b, ctx);
+
+            result = (TEMPLATE(T, sqrt)(b, a, ctx) == is_square);
+            if (result && is_square)
+            {
+                TEMPLATE(T, sqr)(c, b, ctx);
+                result = TEMPLATE(T, equal)(c, a, ctx);
+            }
+
+            /* aliasing */
+            TEMPLATE(T, set)(c, a, ctx);
+            result = result && (TEMPLATE(T, sqrt)(c, c, ctx) == is_square);
+            if (result && is_square)
+                result = TEMPLATE(T, equal)(b, c, ctx);
+
+            if (!result)
+            {
+                flint_printf("FAIL (degree 2):\n\n");
+                TEMPLATE(T, ctx_print)(ctx);
+                flint_printf("a = "), TEMPLATE(T, print_pretty)(a, ctx), flint_printf("\n");
+                flint_printf("b = "), TEMPLATE(T, print_pretty)(b, ctx), flint_printf("\n");
+                flint_printf("is_square = %d\n", is_square);
+                flint_abort();
+            }
+        }
+
+        fmpz_clear(e);
+        TEMPLATE(T, clear)(a, ctx);
+        TEMPLATE(T, clear)(b, ctx);
+        TEMPLATE(T, clear)(c, ctx);
+        TEMPLATE(T, ctx_clear)(ctx);
+    }
+#endif
+
     TEST_FUNCTION_END(state);
 }
 #endif

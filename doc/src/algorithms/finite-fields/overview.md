@@ -92,7 +92,7 @@ multiplication over $\Z/p\Z$ in all three modules ([](fq_poly/mul)).
 | Frobenius map | exponentiation by $p^e$ | `fq_frobenius` | [](algorithms/finite-fields/frobenius-norm-trace) |
 | Trace | traces of $1, x, \ldots, x^{d-1}$ by Newton's identities | `fq_trace` | [](algorithms/finite-fields/frobenius-norm-trace) |
 | Norm | resultant $\operatorname{Res}(f, a)$ | `fq_norm` | [](algorithms/finite-fields/frobenius-norm-trace) |
-| Square roots | Tonelli–Shanks in $\mathbb{F}_q^\times$; Frobenius inverse for $p = 2$ | `fq_sqrt` | [](algorithms/finite-fields/frobenius-norm-trace) |
+| Square roots | Tonelli–Shanks in $\mathbb{F}_q^\times$; norm and trace for $d = 2$; Frobenius inverse for $p = 2$ | `fq_sqrt` | [](algorithms/finite-fields/frobenius-norm-trace) |
 | Polynomial multiplication | Kronecker substitution, substitution $y = x^{2d-1}$, reordering | `fq_poly_mul` | [](fq_poly/mul), [](algorithms/polynomials/kronecker) |
 | Matrix multiplication | Kronecker substitution into `fmpz_mat` | `fq_mat_mul_KS` | [](algorithms/linear-algebra/matrix-multiplication) |
 | Factorisation, roots | generic `gr_poly` algorithms | `fq_poly_factor`, `fq_poly_roots` | [](algorithms/polynomials/factoring-finite-fields) |

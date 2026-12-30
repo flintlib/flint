@@ -158,6 +158,9 @@ cleanup_inner:
         gr_vec_t disp0, disp1;
         fmpz_init(d0);
         fmpz_init(d1);
+        /* old values must not matter, except for an empty dispersion set */
+        fmpz_randtest(d0, state, 25);
+        fmpz_set(d1, d0);
         gr_vec_init(disp0, n_randint(state, 4), ZZ);
         gr_vec_init(disp1, n_randint(state, 4), ZZ);
 

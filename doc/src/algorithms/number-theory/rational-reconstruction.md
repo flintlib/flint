@@ -158,8 +158,9 @@ balanced bounds $N = D = \lfloor \sqrt{\lfloor (m-1)/2 \rfloor}
 The reconstruction returns rational results in
 `fmpq_mat_set_fmpz_mat_mod_fmpz`, `fmpz_mat_det_divisor` and the Dixon
 solver `fmpz_mat_solve_dixon_den` (through
-`_fmpz_mat_reconstruct_matwise`), which all use the common denominator
-technique above, and in `fmpq_poly_interpolate_multi_mod` and
+`_fmpz_mat_reconstruct_matwise`), which all use a common denominator as
+above (but the first two reconstruct every entry, and with the balanced
+bounds instead of $D/\delta$), and in `fmpq_poly_interpolate_multi_mod` and
 `fmpz_poly_roots_fmpq`. How the multimodular and $p$-adic linear algebra
 algorithms choose the bounds and decide when to stop is described in
 [multimodular and $p$-adic linear algebra](algorithms/linear-algebra/multimodular#reconstruction).
