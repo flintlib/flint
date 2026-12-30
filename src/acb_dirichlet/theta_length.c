@@ -45,6 +45,47 @@ void
 mag_tail_kexpk2_arb(mag_t res, const arb_t a, ulong n)
 {
     mag_t m;
+
+    /* The bounds below are only valid for n >= 2 (for n <= 1 they are
+       too small, and n^2 - n - 1 wraps around). For n <= 1 and
+       a >= 1/4, the terms k >= 2 decrease by a factor at most
+       (3/2) e^(-5/4) < 1/2, so that their sum is at most 4 e^(-4a); for
+       a < 1/4, add the terms k = n + 1, ..., 2 to the bound for n = 2. */
+    if (n < 2)
+    {
+        mag_t t;
+        ulong k;
+
+        mag_init(m);
+        mag_init(t);
+        arb_get_mag_lower(m, a);
+
+        if (mag_cmp_2exp_si(m, -2) <= 0)
+        {
+            mag_tail_kexpk2_arb(res, a, 2);
+            k = 2;
+        }
+        else
+        {
+            mag_mul_ui_lower(res, m, 4);
+            mag_expinv(res, res);
+            mag_mul_ui(res, res, 4);
+            k = 1;
+        }
+
+        for ( ; k > n; k--)
+        {
+            mag_mul_ui_lower(t, m, k * k);
+            mag_expinv(t, t);
+            mag_mul_ui(t, t, k);
+            mag_add(res, res, t);
+        }
+
+        mag_clear(m);
+        mag_clear(t);
+        return;
+    }
+
     mag_init(m);
     arb_get_mag_lower(m, a);
     /* a < 1/4 */
