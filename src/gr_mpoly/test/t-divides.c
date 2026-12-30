@@ -225,5 +225,55 @@ TEST_FUNCTION_START(gr_mpoly_divides, state)
         gr_ctx_clear(ctx1);
     }
 
+    /* 0 / g is not unique if w g = 0 for some w != 0 */
+    for (iter = 0; iter < 100 * flint_test_multiplier(); iter++)
+    {
+        gr_ctx_t cctx;
+        gr_mpoly_ctx_t ctx;
+        gr_mpoly_t f, g, q;
+        ulong a, b;
+        int status;
+
+        a = 2 + n_randint(state, 10);
+        b = 2 + n_randint(state, 10);
+
+        gr_ctx_init_nmod8(cctx, a * b);
+        gr_mpoly_ctx_init_rand(ctx, state, cctx, 3);
+        gr_mpoly_init(f, ctx);
+        gr_mpoly_init(g, ctx);
+        gr_mpoly_init(q, ctx);
+
+        GR_MUST_SUCCEED(gr_mpoly_randtest_bits(g, state, 1 + n_randint(state, 4), 2 + n_randint(state, 3), ctx));
+        GR_MUST_SUCCEED(gr_mpoly_mul_ui(g, g, a, ctx));
+
+        if (gr_mpoly_is_zero(g, ctx) == T_FALSE)
+        {
+            status = gr_mpoly_divides(q, f, g, ctx);
+
+            if (status == GR_SUCCESS)
+            {
+                flint_printf("FAIL: 0 / g\n");
+                flint_printf("g = "); gr_mpoly_print_pretty(g, ctx); flint_printf("\n");
+                fflush(stdout);
+                flint_abort();
+            }
+        }
+
+        /* 0 / g = 0 if g has a unit coefficient */
+        GR_MUST_SUCCEED(gr_mpoly_one(g, ctx));
+        if (gr_mpoly_divides(q, f, g, ctx) != GR_SUCCESS || gr_mpoly_is_zero(q, ctx) != T_TRUE)
+        {
+            flint_printf("FAIL: 0 / 1\n");
+            fflush(stdout);
+            flint_abort();
+        }
+
+        gr_mpoly_clear(f, ctx);
+        gr_mpoly_clear(g, ctx);
+        gr_mpoly_clear(q, ctx);
+        gr_mpoly_ctx_clear(ctx);
+        gr_ctx_clear(cctx);
+    }
+
     TEST_FUNCTION_END(state);
 }
