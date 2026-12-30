@@ -31,7 +31,8 @@ dlog_vec_sieve_precomp(ulong *v, ulong nv, dlog_precomp_t pre,  ulong a, ulong v
     ulong X, aX, vaX;
 
     dlog_vec_fill(v, nv, DLOG_NOT_FOUND);
-    v[1] = 0;
+    if (nv > 1)
+        v[1] = 0;
 
     logm1 = (na % 2) ? 0 : nmod_ui_mul_ui(na / 2, va, order);
 
