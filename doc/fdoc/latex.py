@@ -191,9 +191,17 @@ class LatexRenderer:
 
     def code_span(self, text):
         name = text[:-2] if text.endswith("()") else text
-        if name in self.site.symbols:
+        if name in self.site.symbols and not getattr(self, "nolinks", False):
             return r"\hyperref[fn:%s]{%s}" % (label(name), tt(text))
         return tt(text)
+
+    def link_text(self, nodes):
+        """The text of a link, in which code is not auto-linked."""
+        self.nolinks = True
+        try:
+            return self.inline(nodes)
+        finally:
+            self.nolinks = False
 
     def link(self, nd):
         target = nd["target"]
@@ -201,8 +209,8 @@ class LatexRenderer:
         if kind == "external":
             if nd.get("bare"):
                 return r"\url{%s}" % url
-            return r"\href{%s}{%s}" % (url.replace("%", r"\%").replace("#", r"\#"), self.inline(nd.children))
-        text = self.inline(nd.children) if nd.children else (self.inline(default) if default else tex_escape(target))
+            return r"\href{%s}{%s}" % (url.replace("%", r"\%").replace("#", r"\#"), self.link_text(nd.children))
+        text = self.link_text(nd.children or default) if nd.children or default else tex_escape(target)
         if kind == "symbol":
             name = target[:-2] if target.endswith("()") else target
             return r"\hyperref[fn:%s]{%s}" % (label(name), text)

@@ -208,7 +208,8 @@ class HtmlRenderer:
         if kind == "unresolved":
             self.site.warn("unresolved link target %r" % target, self.where())
             return '<span class="broken">%s</span>' % (self.inline(nd.children) or esc(target))
-        text = self.inline(nd.children) if nd.children else (self.inline(default) if default else esc(target))
+        # code in the text is not auto-linked: HTML has no nested links
+        text = self.plain_inline(nd.children or default) if nd.children or default else esc(target)
         if kind == "external":
             cls = ' class="ext"' if not nd.get("bare") else ' class="ext url"'
             return '<a%s href="%s">%s</a>' % (cls, esc(url), text)
@@ -355,7 +356,9 @@ class HtmlRenderer:
         if p.params is not None:
             params = []
             for prm in p.params:
-                params.append('<span class="p-arg">%s</span>' % self.param_html(prm))
+                # a function pointer is long: let it wrap
+                cls = "p-arg p-fun" if "(" in prm else "p-arg"
+                params.append('<span class="%s">%s</span>' % (cls, self.param_html(prm)))
             out.append('(<span class="p-args">%s</span>)' % ", ".join(params))
         idattr = ' id="%s"' % esc(p.name) if anchor else ""
         srcurl = self.site.source_url(p.name) if src else None
