@@ -17,29 +17,49 @@
 #include "gr_special.h"
 
 /*
+    The Bessel functions J and Y satisfy the same recurrence relations
+    in the order and the same relations for the derivative. The
+    algorithms are therefore implemented for both functions at once, with
+    the function being selected by the argument kind. In the comments C
+    denotes the function that is computed, either J or Y.
+*/
+#define BESSEL_J 0
+#define BESSEL_Y 1
+
+static int
+_bessel_jy(gr_ptr res, gr_srcptr nu, gr_srcptr z, int kind, gr_ctx_t ctx)
+{
+    if (kind == BESSEL_J)
+        return gr_bessel_j(res, nu, z, ctx);
+    else
+        return gr_bessel_y(res, nu, z, ctx);
+}
+
+/*
     The formula from https://fungrim.org/entry/2488bb/
 
-        J_nu^{(r)}(z) = 2^{-r} sum_{k=0}^{r} (-1)^k binomial(r, k) J_{nu + 2k - r}(z)
+        C_nu^{(r)}(z) = 2^{-r} sum_{k=0}^{r} (-1)^k binomial(r, k) C_{nu + 2k - r}(z)
 
-    The coefficient of x^r in the jet is J_nu^{(r)}(z) / r!. With n = len - 1,
-    this requires J_{nu + j}(z) for -n <= j <= n. The terms used for a given r
+    which holds for both J and Y. The coefficient of x^r in the jet is
+    C_nu^{(r)}(z) / r!. With n = len - 1, this requires C_{nu + j}(z) for
+    -n <= j <= n. The terms used for a given r
     all have j of the same parity as r. We therefore store the values with
     j - n even and odd in two separate arrays, so that the sum for each r is a
     dot product of contiguous entries with a row of signed binomial
     coefficients.
 
-    The value J_{nu - n + i}(z), 0 <= i <= 2n, is stored in entry
+    The value C_{nu - n + i}(z), 0 <= i <= 2n, is stored in entry
     BESSEL_ORDER_ENTRY(v, i, len, sz) of the vector v of length 2 * len - 1.
 */
 #define BESSEL_ORDER_ENTRY(v, i, len, sz) \
     GR_ENTRY(v, (((i) % 2 == 0) ? 0 : (len)) + (i) / 2, sz)
 
 /*
-    Sets res to the jet given the values J_{nu - n + i}(z) in v. The
+    Sets res to the jet given the values C_{nu - n + i}(z) in v. The
     entries of v are overwritten.
 */
 static int
-_bessel_j_jet_direct_sum(gr_ptr res, gr_ptr v, slong len, gr_ctx_t ctx)
+_bessel_jy_jet_direct_sum(gr_ptr res, gr_ptr v, slong len, gr_ctx_t ctx)
 {
     fmpz * s;
     gr_ptr c;
@@ -63,7 +83,7 @@ _bessel_j_jet_direct_sum(gr_ptr res, gr_ptr v, slong len, gr_ctx_t ctx)
         for (k = r; k >= 1; k--)
             fmpz_sub(s + k, s + k, s + k - 1);
 
-        /* The terms are J_{nu - n + i}(z) for i = n - r + 2k, 0 <= k <= r */
+        /* The terms are C_{nu - n + i}(z) for i = n - r + 2k, 0 <= k <= r */
         for (k = 0; k <= r; k++)
             status |= gr_set_fmpz(GR_ENTRY(c, k, sz), s + k, ctx);
         status |= _gr_vec_dot(GR_ENTRY(res, r, sz), NULL, 0,
@@ -82,10 +102,10 @@ _bessel_j_jet_direct_sum(gr_ptr res, gr_ptr v, slong len, gr_ctx_t ctx)
 }
 
 /*
-    Uses the formula above, evaluating all the J_{nu + j}(z) directly.
+    Uses the formula above, evaluating all the C_{nu + j}(z) directly.
 */
-int
-gr_bessel_j_jet_direct(gr_ptr res, gr_srcptr nu, gr_srcptr z, slong len, gr_ctx_t ctx)
+static int
+_bessel_jy_jet_direct(gr_ptr res, gr_srcptr nu, gr_srcptr z, slong len, int kind, gr_ctx_t ctx)
 {
     gr_ptr v, mu;
     slong sz = ctx->sizeof_elem;
@@ -103,13 +123,13 @@ gr_bessel_j_jet_direct(gr_ptr res, gr_srcptr nu, gr_srcptr z, slong len, gr_ctx_
     for (i = 0; i <= 2 * n; i++)
     {
         status |= gr_add_si(mu, nu, i - n, ctx);
-        status |= gr_bessel_j(BESSEL_ORDER_ENTRY(v, i, len, sz), mu, z, ctx);
+        status |= _bessel_jy(BESSEL_ORDER_ENTRY(v, i, len, sz), mu, z, kind, ctx);
 
         if (status != GR_SUCCESS)
             goto cleanup;
     }
 
-    status |= _bessel_j_jet_direct_sum(res, v, len, ctx);
+    status |= _bessel_jy_jet_direct_sum(res, v, len, ctx);
 
 cleanup:
     GR_TMP_CLEAR(mu, ctx);
@@ -201,10 +221,10 @@ _bessel_y_order_recurrence(gr_ptr y, gr_srcptr mu, gr_srcptr z, gr_srcptr zinv2,
 }
 
 /*
-    Uses the same formula as gr_bessel_j_jet_direct, but computes the
-    values J_{nu + j}(z), -n <= j <= n, n = len - 1, with the recurrence
+    Uses the same formula as _bessel_jy_jet_direct, but computes the
+    values C_{nu + j}(z), -n <= j <= n, n = len - 1, with the recurrence
 
-        J_{mu-1}(z) + J_{mu+1}(z) = (2 mu / z) J_mu(z)
+        C_{mu-1}(z) + C_{mu+1}(z) = (2 mu / z) C_mu(z)
 
     instead of evaluating each of them. For the recurrence to be
     numerically stable it has to be used in the direction where the
@@ -214,12 +234,17 @@ _bessel_y_order_recurrence(gr_ptr y, gr_srcptr mu, gr_srcptr z, gr_srcptr zinv2,
 
     With f an integer close to floor(re(nu)) we use the following:
 
-    - J_{nu+j}(z) for -f <= j <= n is computed by recurrence from j = n
-      and j = n - 1, in the direction of decreasing order.
+    - C_{nu+j}(z) for -f <= j <= n is computed by recurrence in the
+      stable direction. For J this is from j = n and j = n - 1, in the
+      direction of decreasing order. For Y we use
+      _bessel_y_order_recurrence, which for z with small imaginary part
+      is by recurrence from j = -f and j = -f + 1, in the direction of
+      increasing order.
 
     - For -n <= j < -f, with m = -j, we use
 
           J_{nu-m}(z) = (-1)^m (cos(pi nu) J_{m-nu}(z) + sin(pi nu) Y_{m-nu}(z))
+          Y_{nu-m}(z) = (-1)^m (cos(pi nu) Y_{m-nu}(z) - sin(pi nu) J_{m-nu}(z))
 
       where J_{m-nu}(z) is computed by recurrence from m = n and
       m = n - 1, in the direction of decreasing order, and Y_{m-nu}(z)
@@ -227,18 +252,20 @@ _bessel_y_order_recurrence(gr_ptr y, gr_srcptr mu, gr_srcptr z, gr_srcptr zinv2,
       part is by recurrence from m = f + 1 and m = f + 2, in the
       direction of increasing order.
 
-    This requires at most four evaluations of J and two of Y. The
-    result is correct for any choice of f, which only affects the
-    numerical stability.
+    This requires at most six evaluations of Bessel functions: for J
+    four evaluations of J and two of Y, and for Y two evaluations of J
+    and four of Y. The result is correct for any choice of f, which only
+    affects the numerical stability.
 
-    For integer nu the above simplifies to J_{-m}(z) = (-1)^m J_m(z). In
-    this case we compute J_m(z) for max(|nu| - n, 0) <= m <= |nu| + n by
-    recurrence from the two largest m, which requires two evaluations of J.
+    For integer nu the above simplifies to C_{-m}(z) = (-1)^m C_m(z). In
+    this case we compute C_m(z) for max(|nu| - n, 0) <= m <= |nu| + n by
+    recurrence in the stable direction, from the two largest m for J and
+    the two smallest m for Y, which requires two evaluations.
 
     The recurrence involves division by z, so z must be nonzero.
 */
-int
-gr_bessel_j_jet_order_recurrence(gr_ptr res, gr_srcptr nu, gr_srcptr z, slong len, gr_ctx_t ctx)
+static int
+_bessel_jy_jet_order_recurrence(gr_ptr res, gr_srcptr nu, gr_srcptr z, slong len, int kind, gr_ctx_t ctx)
 {
     gr_ptr v, mu, t, c, s, zinv2;
     slong sz = ctx->sizeof_elem;
@@ -253,11 +280,11 @@ gr_bessel_j_jet_order_recurrence(gr_ptr res, gr_srcptr nu, gr_srcptr z, slong le
         return GR_UNABLE;
 
     if (len == 1)
-        return gr_bessel_j(res, nu, z, ctx);
+        return _bessel_jy(res, nu, z, kind, ctx);
 
     n = len - 1;
 
-    /* v holds J_{nu - n + i}(z) for 0 <= i <= 2n */
+    /* v holds C_{nu - n + i}(z) for 0 <= i <= 2n */
 #define V(i) BESSEL_ORDER_ENTRY(v, i, len, sz)
     v = gr_heap_init_vec(2 * len - 1, ctx);
     GR_TMP_INIT5(mu, t, c, s, zinv2, ctx);
@@ -275,23 +302,31 @@ gr_bessel_j_jet_order_recurrence(gr_ptr res, gr_srcptr nu, gr_srcptr z, slong le
     if (len < WORD_MAX / 4 && gr_get_si(&m, nu, ctx) == GR_SUCCESS
         && m > -WORD_MAX / 4 && m < WORD_MAX / 4)
     {
-        /* w[j - L] = J_j(z) for L <= j <= M, which by J_{-j}(z) =
-           (-1)^j J_j(z) are all the orders that are needed */
+        /* w[j - L] = C_j(z) for L <= j <= M, which by C_{-j}(z) =
+           (-1)^j C_j(z) are all the orders that are needed */
         slong M = FLINT_ABS(m) + n;
         slong L = FLINT_MAX(FLINT_ABS(m) - n, 0);
         gr_ptr w = gr_heap_init_vec(M - L + 1, ctx);
 
-        status |= gr_set_si(mu, M, ctx);
-        status |= gr_bessel_j(GR_ENTRY(w, M - L, sz), mu, z, ctx);
-        status |= gr_set_si(mu, M - 1, ctx);
-        status |= gr_bessel_j(GR_ENTRY(w, M - 1 - L, sz), mu, z, ctx);
-
-        /* w[j - 1 - L] = (2 j / z) w[j - L] - w[j + 1 - L] */
-        for (j = M - 1; j >= L + 1 && status == GR_SUCCESS; j--)
+        if (kind == BESSEL_J)
         {
-            status |= gr_mul_si(t, GR_ENTRY(w, j - L, sz), j, ctx);
-            status |= gr_mul(t, t, zinv2, ctx);
-            status |= gr_sub(GR_ENTRY(w, j - 1 - L, sz), t, GR_ENTRY(w, j + 1 - L, sz), ctx);
+            status |= gr_set_si(mu, M, ctx);
+            status |= gr_bessel_j(GR_ENTRY(w, M - L, sz), mu, z, ctx);
+            status |= gr_set_si(mu, M - 1, ctx);
+            status |= gr_bessel_j(GR_ENTRY(w, M - 1 - L, sz), mu, z, ctx);
+
+            /* w[j - 1 - L] = (2 j / z) w[j - L] - w[j + 1 - L] */
+            for (j = M - 1; j >= L + 1 && status == GR_SUCCESS; j--)
+            {
+                status |= gr_mul_si(t, GR_ENTRY(w, j - L, sz), j, ctx);
+                status |= gr_mul(t, t, zinv2, ctx);
+                status |= gr_sub(GR_ENTRY(w, j - 1 - L, sz), t, GR_ENTRY(w, j + 1 - L, sz), ctx);
+            }
+        }
+        else
+        {
+            status |= gr_set_si(mu, L, ctx);
+            status |= _bessel_y_order_recurrence(w, mu, z, zinv2, M - L + 1, ctx);
         }
 
         for (i = 0; i <= 2 * n && status == GR_SUCCESS; i++)
@@ -336,22 +371,39 @@ gr_bessel_j_jet_order_recurrence(gr_ptr res, gr_srcptr nu, gr_srcptr z, slong le
 
         ip = FLINT_MAX(n - f, 0);
 
-        for (i = 2 * n; i >= ip && status == GR_SUCCESS; i--)
+        if (kind == BESSEL_J)
         {
-            status |= gr_add_si(mu, nu, i - n, ctx);
+            for (i = 2 * n; i >= ip && status == GR_SUCCESS; i--)
+            {
+                status |= gr_add_si(mu, nu, i - n, ctx);
 
-            if (i >= 2 * n - 1)
-            {
-                status |= gr_bessel_j(V(i), mu, z, ctx);
+                if (i >= 2 * n - 1)
+                {
+                    status |= gr_bessel_j(V(i), mu, z, ctx);
+                }
+                else
+                {
+                    /* V(i) = (2 (nu - n + i + 1) / z) V(i+1) - V(i+2) */
+                    status |= gr_add_si(mu, mu, 1, ctx);
+                    status |= gr_mul(t, mu, V(i + 1), ctx);
+                    status |= gr_mul(t, t, zinv2, ctx);
+                    status |= gr_sub(V(i), t, V(i + 2), ctx);
+                }
             }
-            else
-            {
-                /* V(i) = (2 (nu - n + i + 1) / z) V(i+1) - V(i+2) */
-                status |= gr_add_si(mu, mu, 1, ctx);
-                status |= gr_mul(t, mu, V(i + 1), ctx);
-                status |= gr_mul(t, t, zinv2, ctx);
-                status |= gr_sub(V(i), t, V(i + 2), ctx);
-            }
+        }
+        else
+        {
+            /* u[k] = Y_{nu - n + ip + k}(z) for 0 <= k <= 2n - ip */
+            slong cnt = 2 * n - ip + 1;
+            gr_ptr u = gr_heap_init_vec(cnt, ctx);
+
+            status |= gr_add_si(mu, nu, ip - n, ctx);
+            status |= _bessel_y_order_recurrence(u, mu, z, zinv2, cnt, ctx);
+
+            for (i = ip; i <= 2 * n; i++)
+                gr_swap(V(i), GR_ENTRY(u, i - ip, sz), ctx);
+
+            gr_heap_clear_vec(u, cnt, ctx);
         }
 
         if (ip > 0 && status == GR_SUCCESS)
@@ -359,15 +411,31 @@ gr_bessel_j_jet_order_recurrence(gr_ptr res, gr_srcptr nu, gr_srcptr z, slong le
             /* y[k] = Y_{n-ip+1-nu+k}(z) for 0 <= k < ip, which for
                i = ip - 1 - k is Y_{n-i-nu}(z) */
             gr_ptr y = gr_heap_init_vec(ip, ctx);
-            int have_y;
+            gr_srcptr cj, cy;
+            int have_j, have_y;
 
+            /* C_{nu-m}(z) = (-1)^m (cj J_{m-nu}(z) + cy Y_{m-nu}(z)) */
             status |= gr_sin_cos_pi(s, c, nu, ctx);
 
-            /* For integer nu the term with Y vanishes */
-            have_y = (gr_is_zero(s, ctx) != T_TRUE);
+            if (kind == BESSEL_J)
+            {
+                cj = c;
+                cy = s;
+            }
+            else
+            {
+                status |= gr_neg(s, s, ctx);
+                cj = s;
+                cy = c;
+            }
+
+            /* Terms that are known to vanish are skipped, for example
+               the one with sin(pi nu) for integer nu */
+            have_j = (gr_is_zero(cj, ctx) != T_TRUE);
+            have_y = (gr_is_zero(cy, ctx) != T_TRUE);
 
             /* First set V(i) = J_{n-i-nu}(z) */
-            for (i = 0; i < ip && status == GR_SUCCESS; i++)
+            for (i = 0; have_j && i < ip && status == GR_SUCCESS; i++)
             {
                 status |= gr_sub_si(mu, nu, n - i, ctx);
                 status |= gr_neg(mu, mu, ctx);
@@ -393,12 +461,15 @@ gr_bessel_j_jet_order_recurrence(gr_ptr res, gr_srcptr nu, gr_srcptr z, slong le
                 status |= _bessel_y_order_recurrence(y, mu, z, zinv2, ip, ctx);
             }
 
-            /* V(i) = (-1)^(n-i) (cos(pi nu) V(i) + sin(pi nu) Y_{n-i-nu}(z)) */
+            /* V(i) = (-1)^(n-i) (cj V(i) + cy Y_{n-i-nu}(z)) */
             for (i = 0; i < ip && status == GR_SUCCESS; i++)
             {
-                status |= gr_mul(V(i), V(i), c, ctx);
+                if (have_j)
+                    status |= gr_mul(V(i), V(i), cj, ctx);
+                else
+                    status |= gr_zero(V(i), ctx);
                 if (have_y)
-                    status |= gr_addmul(V(i), s, GR_ENTRY(y, ip - 1 - i, sz), ctx);
+                    status |= gr_addmul(V(i), cy, GR_ENTRY(y, ip - 1 - i, sz), ctx);
                 if ((n - i) % 2 != 0)
                     status |= gr_neg(V(i), V(i), ctx);
             }
@@ -409,7 +480,7 @@ gr_bessel_j_jet_order_recurrence(gr_ptr res, gr_srcptr nu, gr_srcptr z, slong le
 #undef V
 
     if (status == GR_SUCCESS)
-        status |= _bessel_j_jet_direct_sum(res, v, len, ctx);
+        status |= _bessel_jy_jet_direct_sum(res, v, len, ctx);
 
 cleanup:
     GR_TMP_CLEAR5(mu, t, c, s, zinv2, ctx);
@@ -421,27 +492,28 @@ cleanup:
 /*
     Uses the relations
 
-        z J_{nu}'(z) = nu J_{nu}(z) - z J_{nu+1}(z)
-        z J_{nu+1}'(z) = z J_{nu}(z) - (nu + 1) J_{nu+1}(z)
+        z C_{nu}'(z) = nu C_{nu}(z) - z C_{nu+1}(z)
+        z C_{nu+1}'(z) = z C_{nu}(z) - (nu + 1) C_{nu+1}(z)
 
-    With a[k] and b[k] the Taylor coefficients of J_{nu}(z + x) and
-    J_{nu+1}(z + x) this gives the coupled recurrence
+    which hold for both J and Y. With a[k] and b[k] the Taylor
+    coefficients of C_{nu}(z + x) and C_{nu+1}(z + x) this gives the
+    coupled recurrence
 
         a[k+1] = (((nu - k) a[k] - b[k-1]) / z - b[k]) / (k + 1)
         b[k+1] = ((a[k-1] - (nu + 1 + k) b[k]) / z + a[k]) / (k + 1)
 
     with a[-1] = b[-1] = 0, starting from
 
-        a[0] = J_{nu}(z)
-        b[0] = J_{nu+1}(z)
+        a[0] = C_{nu}(z)
+        b[0] = C_{nu+1}(z)
 
     The recurrence involves division by z, so z must be nonzero.
 
     To allow nu and z to be aliased with entries of res, everything
     that depends on them is computed before anything is written to res.
 */
-int
-gr_bessel_j_jet_coupled(gr_ptr res, gr_srcptr nu, gr_srcptr z, slong len, gr_ctx_t ctx)
+static int
+_bessel_jy_jet_coupled(gr_ptr res, gr_srcptr nu, gr_srcptr z, slong len, int kind, gr_ctx_t ctx)
 {
     gr_ptr b, zinv, nu0, nu1, t, u;
     slong sz = ctx->sizeof_elem;
@@ -456,7 +528,7 @@ gr_bessel_j_jet_coupled(gr_ptr res, gr_srcptr nu, gr_srcptr z, slong len, gr_ctx
         return GR_UNABLE;
 
     if (len == 1)
-        return gr_bessel_j(res, nu, z, ctx);
+        return _bessel_jy(res, nu, z, kind, ctx);
 
     /* When nu is a small integer the multiplications by nu - k and
        nu + 1 + k are done with gr_mul_si. */
@@ -468,14 +540,14 @@ gr_bessel_j_jet_coupled(gr_ptr res, gr_srcptr nu, gr_srcptr z, slong len, gr_ctx
     b = gr_heap_init_vec(len - 1, ctx);
     GR_TMP_INIT5(zinv, nu0, nu1, t, u, ctx);
 
-    /* b[0] = J_{nu+1}(z) */
+    /* b[0] = C_{nu+1}(z) */
     status |= gr_set(nu0, nu, ctx);
     status |= gr_add_si(nu1, nu, 1, ctx);
-    status |= gr_bessel_j(b, nu1, z, ctx);
+    status |= _bessel_jy(b, nu1, z, kind, ctx);
     status |= gr_inv(zinv, z, ctx);
 
-    /* res[0] = J_{nu}(z). After this nu and z are no longer used. */
-    status |= gr_bessel_j(res, nu, z, ctx);
+    /* res[0] = C_{nu}(z). After this nu and z are no longer used. */
+    status |= _bessel_jy(res, nu, z, kind, ctx);
 
     if (status != GR_SUCCESS)
         goto cleanup;
@@ -532,18 +604,87 @@ cleanup:
 }
 
 /*
+    For z known to be nonzero, uses the coupled recurrence when
+    |z| >= 2 * len and the order recurrence otherwise.
+
+    The coupled recurrence costs O(len) operations compared to O(len^2)
+    for the order recurrence, but loses accuracy when |z| is small
+    compared to len, in particular for nu at or near an integer. The
+    cutoff is chosen so that the two have similar accuracy above it.
+*/
+static int
+_bessel_jy_jet_nonzero(gr_ptr res, gr_srcptr nu, gr_srcptr z, slong len, int kind, gr_ctx_t ctx)
+{
+    int use_coupled = 0;
+
+    if (len >= 2 && len < WORD_MAX / 2)
+    {
+        gr_ptr t;
+        int cmp;
+
+        GR_TMP_INIT(t, ctx);
+
+        if (gr_set_si(t, 2 * len, ctx) == GR_SUCCESS
+            && gr_cmpabs(&cmp, z, t, ctx) == GR_SUCCESS)
+            use_coupled = (cmp >= 0);
+
+        GR_TMP_CLEAR(t, ctx);
+    }
+
+    if (use_coupled)
+        return _bessel_jy_jet_coupled(res, nu, z, len, kind, ctx);
+    else
+        return _bessel_jy_jet_order_recurrence(res, nu, z, len, kind, ctx);
+}
+
+int
+gr_bessel_j_jet_direct(gr_ptr res, gr_srcptr nu, gr_srcptr z, slong len, gr_ctx_t ctx)
+{
+    return _bessel_jy_jet_direct(res, nu, z, len, BESSEL_J, ctx);
+}
+
+int
+gr_bessel_y_jet_direct(gr_ptr res, gr_srcptr nu, gr_srcptr z, slong len, gr_ctx_t ctx)
+{
+    return _bessel_jy_jet_direct(res, nu, z, len, BESSEL_Y, ctx);
+}
+
+int
+gr_bessel_j_jet_order_recurrence(gr_ptr res, gr_srcptr nu, gr_srcptr z, slong len, gr_ctx_t ctx)
+{
+    return _bessel_jy_jet_order_recurrence(res, nu, z, len, BESSEL_J, ctx);
+}
+
+int
+gr_bessel_y_jet_order_recurrence(gr_ptr res, gr_srcptr nu, gr_srcptr z, slong len, gr_ctx_t ctx)
+{
+    return _bessel_jy_jet_order_recurrence(res, nu, z, len, BESSEL_Y, ctx);
+}
+
+int
+gr_bessel_j_jet_coupled(gr_ptr res, gr_srcptr nu, gr_srcptr z, slong len, gr_ctx_t ctx)
+{
+    return _bessel_jy_jet_coupled(res, nu, z, len, BESSEL_J, ctx);
+}
+
+int
+gr_bessel_y_jet_coupled(gr_ptr res, gr_srcptr nu, gr_srcptr z, slong len, gr_ctx_t ctx)
+{
+    return _bessel_jy_jet_coupled(res, nu, z, len, BESSEL_Y, ctx);
+}
+
+/*
     For z = 0 and integer nu = n, uses the series expansion
 
         J_n(z) = sum_{k=0}^{inf} (-1)^k / (k! * (k+n)! * 2^{2k+n}) * z^{2k+n}
 
     for non-negative n and J_{n}(z) = (-1)^n J_{-n}(z) for negative n.
 
-    For z known to be nonzero, uses gr_bessel_j_jet_coupled when
-    |z| >= 2 * len and gr_bessel_j_jet_order_recurrence otherwise.
+    For z known to be nonzero, uses the coupled recurrence or the order
+    recurrence as described above.
 
     Otherwise, in particular when it is unknown whether z is zero, uses
-    gr_bessel_j_jet_direct, which unlike the other two does not divide
-    by z.
+    the direct formula, which unlike the other two does not divide by z.
 */
 int
 gr_bessel_j_jet(gr_ptr res, gr_srcptr nu, gr_srcptr z, slong len, gr_ctx_t ctx)
@@ -560,6 +701,10 @@ gr_bessel_j_jet(gr_ptr res, gr_srcptr nu, gr_srcptr z, slong len, gr_ctx_t ctx)
         fmpz_t m, c;
         int is_integer;
         int status = GR_SUCCESS;
+
+        /* The integer nu is not well defined in finite characteristic */
+        if (gr_ctx_is_finite_characteristic(ctx) != T_FALSE)
+            return GR_UNABLE;
 
         fmpz_init(m);
         fmpz_init(c);
@@ -615,35 +760,26 @@ gr_bessel_j_jet(gr_ptr res, gr_srcptr nu, gr_srcptr z, slong len, gr_ctx_t ctx)
     }
 
     if (z_is_zero == T_FALSE)
-    {
-        /* The coupled recurrence costs O(len) operations compared to
-           O(len^2) for the order recurrence, but loses accuracy when
-           |z| is small compared to len, in particular for nu at or
-           near an integer. The cutoff is chosen so that the two have
-           similar accuracy above it. */
-        int use_coupled = 0;
-
-        if (len >= 2 && len < WORD_MAX / 2)
-        {
-            gr_ptr t;
-            int cmp;
-
-            GR_TMP_INIT(t, ctx);
-
-            if (gr_set_si(t, 2 * len, ctx) == GR_SUCCESS
-                && gr_cmpabs(&cmp, z, t, ctx) == GR_SUCCESS)
-                use_coupled = (cmp >= 0);
-
-            GR_TMP_CLEAR(t, ctx);
-        }
-
-        if (use_coupled)
-            return gr_bessel_j_jet_coupled(res, nu, z, len, ctx);
-        else
-            return gr_bessel_j_jet_order_recurrence(res, nu, z, len, ctx);
-    }
+        return _bessel_jy_jet_nonzero(res, nu, z, len, BESSEL_J, ctx);
     else
-    {
-        return gr_bessel_j_jet_direct(res, nu, z, len, ctx);
-    }
+        return _bessel_jy_jet_direct(res, nu, z, len, BESSEL_J, ctx);
+}
+
+/*
+    For z known to be nonzero, uses the coupled recurrence or the order
+    recurrence as described above.
+
+    Otherwise uses the direct formula. Since Y is singular at zero the
+    result is then in general not finite.
+*/
+int
+gr_bessel_y_jet(gr_ptr res, gr_srcptr nu, gr_srcptr z, slong len, gr_ctx_t ctx)
+{
+    if (len <= 0)
+        return GR_SUCCESS;
+
+    if (gr_is_zero(z, ctx) == T_FALSE)
+        return _bessel_jy_jet_nonzero(res, nu, z, len, BESSEL_Y, ctx);
+    else
+        return _bessel_jy_jet_direct(res, nu, z, len, BESSEL_Y, ctx);
 }

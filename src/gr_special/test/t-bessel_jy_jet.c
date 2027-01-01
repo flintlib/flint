@@ -18,9 +18,31 @@
 #include "arb.h"
 #include "acb.h"
 
+typedef int (*bessel_func)(gr_ptr, gr_srcptr, gr_srcptr, gr_ctx_t);
+typedef int (*bessel_jet_func)(gr_ptr, gr_srcptr, gr_srcptr, slong, gr_ctx_t);
+
+/* The functions to test, indexed by kind (0 for J and 1 for Y) and
+   for the jets by version */
+#define NUM_VERSIONS 4
+#define DEFAULT 0
+#define DIRECT 1
+#define COUPLED 2
+#define ORDER_RECURRENCE 3
+
+static const char * bessel_name[2] = { "J", "Y" };
+
+static const bessel_func bessel[2] = { gr_bessel_j, gr_bessel_y };
+
+static const bessel_jet_func bessel_jet[2][NUM_VERSIONS] = {
+    { gr_bessel_j_jet, gr_bessel_j_jet_direct,
+      gr_bessel_j_jet_coupled, gr_bessel_j_jet_order_recurrence },
+    { gr_bessel_y_jet, gr_bessel_y_jet_direct,
+      gr_bessel_y_jet_coupled, gr_bessel_y_jet_order_recurrence }
+};
+
 /*
     Check that the Taylor coefficients satisfy the recurrence from
-    https://fungrim.org/entry/9b2f38/
+    https://fungrim.org/entry/9b2f38/ which holds for both J and Y.
 */
 int
 test_recurrence(flint_rand_t state)
@@ -30,6 +52,7 @@ test_recurrence(flint_rand_t state)
     slong sz;
     int status = GR_SUCCESS;
     int len;
+    int kind = n_randint(state, 2);
 
     if (n_randint(state, 4) == 0)
         gr_ctx_init_real_arb(ctx, 128);
@@ -55,7 +78,7 @@ test_recurrence(flint_rand_t state)
     else
         GR_MUST_SUCCEED(gr_randtest(z, state, ctx));
 
-    status |= gr_bessel_j_jet(res, nu, z, len, ctx);
+    status |= bessel_jet[kind][DEFAULT](res, nu, z, len, ctx);
 
     if (status == GR_SUCCESS)
     {
@@ -63,12 +86,13 @@ test_recurrence(flint_rand_t state)
 
         if (len > 0)
         {
-            status |= gr_bessel_j(tmp, nu, z, ctx);
+            status |= bessel[kind](tmp, nu, z, ctx);
 
             if (status == GR_SUCCESS && gr_equal(GR_ENTRY(res, 0, sz), tmp, ctx) == T_FALSE)
             {
                 flint_printf("FAIL\n");
                 printf("ctx = "); gr_ctx_println(ctx); printf("\n");
+                flint_printf("function = %s\n", bessel_name[kind]);
                 printf("nu = "); gr_println(nu, ctx); printf("\n");
                 printf("z = "); gr_println(z, ctx); printf("\n");
                 flint_printf("len = %{slong}\n", len);
@@ -103,6 +127,7 @@ test_recurrence(flint_rand_t state)
             {
                 flint_printf("FAIL\n");
                 printf("ctx = "); gr_ctx_println(ctx); printf("\n");
+                flint_printf("function = %s\n", bessel_name[kind]);
                 printf("nu = "); gr_println(nu, ctx); printf("\n");
                 printf("z = "); gr_println(z, ctx); printf("\n");
                 flint_printf("len = %{slong}\n", len);
@@ -122,16 +147,18 @@ test_recurrence(flint_rand_t state)
 
 /*
     Check consistency with
-    besselj(nu, z) = z / 2nu * (besselj(nu - 1, z) + besselj(nu + 1, z)).
+    C(nu, z) = z / 2nu * (C(nu - 1, z) + C(nu + 1, z))
+    for C = besselj and C = bessely.
 */
 int
-test_consistency_with_bessel_j(flint_rand_t state)
+test_consistency(flint_rand_t state)
 {
     gr_ctx_t ctx;
     gr_ptr res1, res2, res3, nu, z, tmp;
     slong sz;
     int status = GR_SUCCESS;
     int len;
+    int kind = n_randint(state, 2);
 
     if (n_randint(state, 4) == 0)
         gr_ctx_init_real_arb(ctx, 128);
@@ -160,13 +187,13 @@ test_consistency_with_bessel_j(flint_rand_t state)
     else
         GR_MUST_SUCCEED(gr_randtest(z, state, ctx));
 
-    status |= gr_bessel_j_jet(res1, nu, z, len, ctx);
+    status |= bessel_jet[kind][DEFAULT](res1, nu, z, len, ctx);
 
     status |= gr_sub_si(tmp, nu, 1, ctx);
-    status |= gr_bessel_j_jet(res2, tmp, z, len, ctx);
+    status |= bessel_jet[kind][DEFAULT](res2, tmp, z, len, ctx);
 
     status |= gr_add_si(tmp, nu, 1, ctx);
-    status |= gr_bessel_j_jet(res3, tmp, z, len, ctx);
+    status |= bessel_jet[kind][DEFAULT](res3, tmp, z, len, ctx);
 
     if (status == GR_SUCCESS)
     {
@@ -184,6 +211,7 @@ test_consistency_with_bessel_j(flint_rand_t state)
         {
             flint_printf("FAIL\n");
             printf("ctx = "); gr_ctx_println(ctx); printf("\n");
+            flint_printf("function = %s\n", bessel_name[kind]);
             printf("nu = "); gr_println(nu, ctx); printf("\n");
             printf("z = "); gr_println(z, ctx); printf("\n");
             flint_printf("len = %{slong}\n", len);
@@ -202,20 +230,19 @@ test_consistency_with_bessel_j(flint_rand_t state)
 }
 
 /*
-    Check that gr_bessel_j_jet, gr_bessel_j_jet_direct,
-    gr_bessel_j_jet_coupled and gr_bessel_j_jet_order_recurrence agree,
-    and that gr_bessel_j_jet_coupled and
-    gr_bessel_j_jet_order_recurrence fail unless z is known to be
-    nonzero, and that all of them allow nu and z to be aliased with
-    entries of res.
+    Check that the default, direct, coupled and order_recurrence
+    versions agree, that the coupled and order_recurrence versions
+    fail unless z is known to be nonzero, and that all of them allow
+    nu and z to be aliased with entries of res.
 */
 int
 test_methods(flint_rand_t state)
 {
     gr_ctx_t ctx;
-    gr_ptr res[4], nu, z;
-    int status[4];
+    gr_ptr res[NUM_VERSIONS], nu, z;
+    int status[NUM_VERSIONS];
     slong len, i, j;
+    int kind = n_randint(state, 2);
 
     if (n_randint(state, 4) == 0)
         gr_ctx_init_real_arb(ctx, 128);
@@ -227,7 +254,7 @@ test_methods(flint_rand_t state)
     GR_TMP_INIT2(nu, z, ctx);
 
     len = n_randint(state, 10);
-    for (i = 0; i < 4; i++)
+    for (i = 0; i < NUM_VERSIONS; i++)
         res[i] = gr_heap_init_vec(len, ctx);
 
     if (n_randint(state, 4) == 0)
@@ -240,30 +267,31 @@ test_methods(flint_rand_t state)
     else
         GR_MUST_SUCCEED(gr_randtest(z, state, ctx));
 
-    status[0] = gr_bessel_j_jet(res[0], nu, z, len, ctx);
-    status[1] = gr_bessel_j_jet_direct(res[1], nu, z, len, ctx);
-    status[2] = gr_bessel_j_jet_coupled(res[2], nu, z, len, ctx);
-    status[3] = gr_bessel_j_jet_order_recurrence(res[3], nu, z, len, ctx);
+    for (i = 0; i < NUM_VERSIONS; i++)
+        status[i] = bessel_jet[kind][i](res[i], nu, z, len, ctx);
 
-    if (len > 0 && gr_is_zero(z, ctx) != T_FALSE && (status[2] == GR_SUCCESS || status[3] == GR_SUCCESS))
+    if (len > 0 && gr_is_zero(z, ctx) != T_FALSE
+        && (status[COUPLED] == GR_SUCCESS || status[ORDER_RECURRENCE] == GR_SUCCESS))
     {
         flint_printf("FAIL (recurrence with z not known to be nonzero)\n");
         printf("ctx = "); gr_ctx_println(ctx); printf("\n");
+        flint_printf("function = %s\n", bessel_name[kind]);
         printf("nu = "); gr_println(nu, ctx); printf("\n");
         printf("z = "); gr_println(z, ctx); printf("\n");
         flint_printf("len = %{slong}\n", len);
         flint_abort();
     }
 
-    for (i = 0; i < 4; i++)
+    for (i = 0; i < NUM_VERSIONS; i++)
     {
-        for (j = i + 1; j < 4; j++)
+        for (j = i + 1; j < NUM_VERSIONS; j++)
         {
             if (status[i] == GR_SUCCESS && status[j] == GR_SUCCESS &&
                 _gr_vec_equal(res[i], res[j], len, ctx) == T_FALSE)
             {
-                flint_printf("FAIL (methods %{slong} and %{slong} disagree)\n", i, j);
+                flint_printf("FAIL (versions %{slong} and %{slong} disagree)\n", i, j);
                 printf("ctx = "); gr_ctx_println(ctx); printf("\n");
+                flint_printf("function = %s\n", bessel_name[kind]);
                 printf("nu = "); gr_println(nu, ctx); printf("\n");
                 printf("z = "); gr_println(z, ctx); printf("\n");
                 flint_printf("len = %{slong}\n", len);
@@ -275,7 +303,7 @@ test_methods(flint_rand_t state)
     }
 
     /* Check aliasing of nu and z with entries of res, for one of the
-       methods */
+       versions */
     if (len > 0)
     {
         slong sz = ctx->sizeof_elem;
@@ -305,22 +333,15 @@ test_methods(flint_rand_t state)
                 }
         }
 
-        i = n_randint(state, 4);
-
-        if (i == 0)
-            status2 = gr_bessel_j_jet(res2, nu2, z2, len, ctx);
-        else if (i == 1)
-            status2 = gr_bessel_j_jet_direct(res2, nu2, z2, len, ctx);
-        else if (i == 2)
-            status2 = gr_bessel_j_jet_coupled(res2, nu2, z2, len, ctx);
-        else
-            status2 = gr_bessel_j_jet_order_recurrence(res2, nu2, z2, len, ctx);
+        i = n_randint(state, NUM_VERSIONS);
+        status2 = bessel_jet[kind][i](res2, nu2, z2, len, ctx);
 
         if (status[i] == GR_SUCCESS && status2 == GR_SUCCESS &&
             _gr_vec_equal(res[i], res2, len, ctx) == T_FALSE)
         {
-            flint_printf("FAIL (aliasing, method %{slong})\n", i);
+            flint_printf("FAIL (aliasing, version %{slong})\n", i);
             printf("ctx = "); gr_ctx_println(ctx); printf("\n");
+            flint_printf("function = %s\n", bessel_name[kind]);
             printf("nu = "); gr_println(nu, ctx); printf("\n");
             printf("z = "); gr_println(z, ctx); printf("\n");
             flint_printf("len = %{slong}\n", len);
@@ -333,7 +354,7 @@ test_methods(flint_rand_t state)
     }
 
     GR_TMP_CLEAR2(nu, z, ctx);
-    for (i = 0; i < 4; i++)
+    for (i = 0; i < NUM_VERSIONS; i++)
         gr_heap_clear_vec(res[i], len, ctx);
     gr_ctx_clear(ctx);
 
@@ -341,9 +362,10 @@ test_methods(flint_rand_t state)
 }
 
 /*
-    For integer nu and z a ball containing zero, check that the result
-    is finite, contains the jet at zero and overlaps the jet at the
-    midpoint of z.
+    For integer nu and z a ball containing zero, check that the jet of
+    J is finite, contains the jet at zero and overlaps the jet at the
+    midpoint of z. There is no corresponding test for Y, which is
+    singular at zero.
 */
 int
 test_overlapping_zero(flint_rand_t state)
@@ -480,7 +502,7 @@ test_overlapping_zero(flint_rand_t state)
 
 /*
     For z exactly zero and nu an integer that does not fit in a slong,
-    check that the jet is identically zero.
+    check that the jet of J is identically zero.
 */
 int
 test_zero_large_order(flint_rand_t state)
@@ -531,7 +553,7 @@ test_zero_large_order(flint_rand_t state)
 }
 
 /*
-    Check gr_bessel_j_jet_order_recurrence against gr_bessel_j_jet_direct
+    Check the order_recurrence version against the direct version
     at higher precision for nu equal to, close to or a ball around an
     integer, where the different cases of the algorithm meet.
 */
@@ -543,6 +565,7 @@ test_order_recurrence(flint_rand_t state)
     slong sz, len, i, prec;
     int status = GR_SUCCESS;
     int real = n_randint(state, 2);
+    int kind = n_randint(state, 2);
 
     prec = 32 + n_randint(state, 200);
 
@@ -618,8 +641,8 @@ test_order_recurrence(flint_rand_t state)
         acb_mul_2exp_si((acb_ptr) z, (acb_ptr) z, (slong) n_randint(state, 8) - 4);
     }
 
-    status |= gr_bessel_j_jet_order_recurrence(res1, nu, z, len, ctx);
-    status |= gr_bessel_j_jet_direct(res2, nu, z, len, ctx2);
+    status |= bessel_jet[kind][ORDER_RECURRENCE](res1, nu, z, len, ctx);
+    status |= bessel_jet[kind][DIRECT](res2, nu, z, len, ctx2);
 
     if (status == GR_SUCCESS)
     {
@@ -629,6 +652,7 @@ test_order_recurrence(flint_rand_t state)
             {
                 flint_printf("FAIL (order recurrence)\n");
                 printf("ctx = "); gr_ctx_println(ctx); printf("\n");
+                flint_printf("function = %s\n", bessel_name[kind]);
                 printf("nu = "); gr_println(nu, ctx); printf("\n");
                 printf("z = "); gr_println(z, ctx); printf("\n");
                 flint_printf("len = %{slong}\n", len);
@@ -649,7 +673,9 @@ test_order_recurrence(flint_rand_t state)
     return status;
 }
 
-TEST_FUNCTION_START(gr_bessel_j_jet, state)
+/* All tests except test_overlapping_zero and test_zero_large_order,
+   which are for J only, pick J or Y at random */
+TEST_FUNCTION_START(gr_bessel_jy_jet, state)
 {
     slong iter;
 
@@ -657,7 +683,7 @@ TEST_FUNCTION_START(gr_bessel_j_jet, state)
         test_recurrence(state);
 
     for (iter = 0; iter < 500 * flint_test_multiplier(); iter++)
-        test_consistency_with_bessel_j(state);
+        test_consistency(state);
 
     for (iter = 0; iter < 300 * flint_test_multiplier(); iter++)
         test_methods(state);

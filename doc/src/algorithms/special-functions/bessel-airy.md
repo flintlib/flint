@@ -104,9 +104,13 @@ the real integral representations
 
 ### Taylor series {#bessel-series}
 
-The Taylor expansion of $J_\nu$ at a point $z_0$ is implemented
-generically in `gr_bessel_j_jet` and `_gr_poly_bessel_j_series`, which
-`arb_hypgeom_bessel_j_series` and `acb_hypgeom_bessel_j_series` call.
+The Taylor expansions of $J_\nu$ and $Y_\nu$ at a point $z_0$ are
+implemented generically in `gr_bessel_j_jet`, `gr_bessel_y_jet`,
+`_gr_poly_bessel_j_series` and `_gr_poly_bessel_y_series`, which
+`arb_hypgeom_bessel_j_series`, `arb_hypgeom_bessel_y_series`,
+`acb_hypgeom_bessel_j_series` and `acb_hypgeom_bessel_y_series` call.
+The two functions satisfy the same recurrence relations in the order
+and for the derivative, so the same algorithms are used for both.
 
 Three methods are implemented: direct evaluation of a formula that
 expresses the derivatives in terms of Bessel functions of neighbouring
@@ -122,15 +126,17 @@ the choice between them are described below.
 (https://fungrim.org/entry/2488bb/)
 $$
 J_\nu^{(r)}(z) = \frac{1}{2^r} \sum_{k=0}^{r} (-1)^k \binom{r}{k}
-J_{\nu+2k-r}(z).
+J_{\nu+2k-r}(z),
 $$
-`gr_bessel_j_jet_direct` evaluates the $2 \cdot \mathit{len} - 1$
-values $J_{\nu+j}(z_0)$ with $-\mathit{len} < j < \mathit{len}$
-separately and computes the sums, at a cost that is quadratic in the
-length. This is the slowest method but generally the most accurate.
-There is no division by $z_0$, so unlike the other methods it can be
-used when $z_0$ is not known to be nonzero. The formula is valid for
-$z \ne 0$, and for integer $\nu$ also for $z = 0$.
+which also holds with $J$ replaced by $Y$. `gr_bessel_j_jet_direct`
+and `gr_bessel_y_jet_direct` evaluate the $2 \cdot \mathit{len} - 1$
+values $J_{\nu+j}(z_0)$ or $Y_{\nu+j}(z_0)$ with $-\mathit{len} < j <
+\mathit{len}$ separately and compute the sums, at a cost that is
+quadratic in the length. This is the slowest method but generally the
+most accurate. There is no division by $z_0$, so unlike the other
+methods it can be used when $z_0$ is not known to be nonzero. The
+formula is valid for $z \ne 0$, and for $J_\nu$ with $\nu$ an integer
+also for $z = 0$.
 For $z = 0$ and non-integer $\nu$ the function $J_\nu$ is not
 analytic at $z$, but its derivatives of order less than
 $\operatorname{Re}(\nu)$ exist and are zero, and the formula gives
@@ -138,9 +144,10 @@ these by continuity. The result is therefore zero if
 $\operatorname{Re}(\nu) > \mathit{len} - 1$, and otherwise the
 evaluation of $J$ at an order with nonpositive real part fails.
 
-**Recurrence in the order.** `gr_bessel_j_jet_order_recurrence`
-evaluates the same formula, but computes the values $J_{\nu+j}(z_0)$
-from a few evaluations of Bessel functions with the recurrence
+**Recurrence in the order.** `gr_bessel_j_jet_order_recurrence` and
+`gr_bessel_y_jet_order_recurrence` evaluate the same formula, but
+compute the values $J_{\nu+j}(z_0)$ or $Y_{\nu+j}(z_0)$ from a few
+evaluations of Bessel functions with the recurrence
 $$
 J_{\mu-1}(z) + J_{\mu+1}(z) = \frac{2\mu}{z} J_\mu(z),
 $$
@@ -161,19 +168,24 @@ values, of negative order, are computed as
 $$
 J_{\nu-m}(z) = (-1)^m \left(\cos(\pi \nu) J_{m-\nu}(z) + \sin(\pi \nu) Y_{m-\nu}(z)\right),
 $$
+$$
+Y_{\nu-m}(z) = (-1)^m \left(\cos(\pi \nu) Y_{m-\nu}(z) - \sin(\pi \nu) J_{m-\nu}(z)\right),
+$$
 where $J_{m-\nu}(z)$ and $Y_{m-\nu}(z)$, which are of positive order,
 are computed with the recurrence in the same way. This requires at
-most four evaluations of $J$ and two of $Y$, and for integer $\nu$,
-where the formula reduces to $J_{-m}(z) = (-1)^m J_m(z)$, two
-evaluations of $J$. The accuracy is close to that of the direct
+most six evaluations of Bessel functions (four of the function being
+computed and two of the other one), and for integer $\nu$, where the
+formulas reduce to $J_{-m}(z) = (-1)^m J_m(z)$ and $Y_{-m}(z) = (-1)^m
+Y_m(z)$, two evaluations. The accuracy is close to that of the direct
 evaluation when $|z_0|$ is small compared to the length, also for
 $\nu$ close to an integer; for larger $|z_0|$ some accuracy is lost in
 the recurrences. Unlike the direct evaluation this method does not
 evaluate $J$ at orders close to negative integers, which can fail when
 $\nu$ is a ball containing an integer.
 
-**Coupled recurrence.** `gr_bessel_j_jet_coupled` computes
-$J_\nu(z_0)$ and $J_{\nu+1}(z_0)$ and then the Taylor coefficients
+**Coupled recurrence.** `gr_bessel_j_jet_coupled` and
+`gr_bessel_y_jet_coupled` compute $J_\nu(z_0)$ and $J_{\nu+1}(z_0)$,
+or $Y_\nu(z_0)$ and $Y_{\nu+1}(z_0)$, and then the Taylor coefficients
 $a_k$ and $b_k$ of these two functions at $z_0$ together, using the
 recurrence
 $$
@@ -181,18 +193,20 @@ a_{k+1} = \frac{((\nu - k) a_k - b_{k-1}) / z_0 - b_k}{k + 1}, \qquad
 b_{k+1} = \frac{(a_{k-1} - (\nu + 1 + k) b_k) / z_0 + a_k}{k + 1},
 $$
 which follows from $z J_\nu'(z) = \nu J_\nu(z) - z J_{\nu+1}(z)$ and
-$z J_{\nu+1}'(z) = z J_\nu(z) - (\nu + 1) J_{\nu+1}(z)$. This requires
-two evaluations of Bessel functions and the cost is linear in the
-length, but the recurrence is numerically unstable when $|z_0|$ is
-small compared to the length, most severely for $\nu$ at or near an
-integer.
+$z J_{\nu+1}'(z) = z J_\nu(z) - (\nu + 1) J_{\nu+1}(z)$, and the same
+relations for $Y$. This requires two evaluations of Bessel functions
+and the cost is linear in the length, but the recurrence is
+numerically unstable when $|z_0|$ is small compared to the length,
+most severely for $J_\nu$ with $\nu$ at or near an integer and for
+$Y_\nu$ with $\nu$ at or near a negative half-integer.
 
 **Choice of method.** When $z_0$ is known to be nonzero,
-`gr_bessel_j_jet` uses the coupled recurrence if $|z_0| \ge 2 \cdot
-\mathit{len}$ can be certified, where it is accurate, and the
-recurrence in the order otherwise. When $z_0$ is not known to be
-nonzero it uses the direct evaluation, except that it uses the series
-at 0 if $z_0$ is exactly 0 and $\nu$ is an integer.
+`gr_bessel_j_jet` and `gr_bessel_y_jet` use the coupled recurrence if
+$|z_0| \ge 2 \cdot \mathit{len}$ can be certified, where it is
+accurate, and the recurrence in the order otherwise. When $z_0$ is not
+known to be nonzero they use the direct evaluation, except that
+`gr_bessel_j_jet` uses the series at 0 if $z_0$ is exactly 0 and $\nu$
+is an integer.
 
 ## Airy functions {#airy}
 
@@ -362,7 +376,8 @@ coefficients.
   (`acb_hypgeom_bessel_j_nointegration` and so on) and the integration
   ([](algorithms/special-functions/steepest-descent)); the real
   wrappers in [`arb_hypgeom`](arb_hypgeom); the generic
-  `gr_bessel_j_jet` and `_gr_poly_bessel_j_series`.
+  `gr_bessel_j_jet`, `gr_bessel_y_jet`, `_gr_poly_bessel_j_series` and
+  `_gr_poly_bessel_y_series`.
 - ${}_0F_1$: `acb_hypgeom_0f1` uses the Bessel connection formulas for
   its asymptotic expansion.
 - Airy functions: `acb_hypgeom_airy`, `acb_hypgeom_airy_direct`,

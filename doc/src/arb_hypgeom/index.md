@@ -990,10 +990,13 @@ series expansions are slow; `acb_hypgeom_bessel_i` and
 ::: function
 void _arb_hypgeom_bessel_j_series(arb_ptr res, const arb_t nu, arb_srcptr z, slong zlen, slong len, slong prec)
 void arb_hypgeom_bessel_j_series(arb_poly_t res, const arb_t nu, const arb_poly_t z, slong len, slong prec)
+void _arb_hypgeom_bessel_y_series(arb_ptr res, const arb_t nu, arb_srcptr z, slong zlen, slong len, slong prec)
+void arb_hypgeom_bessel_y_series(arb_poly_t res, const arb_t nu, const arb_poly_t z, slong len, slong prec)
 
-Sets `res` to $J_\nu(z)$ for the constant $\nu$ and the power series
-$z$, truncated to length `len`. Both functions call the generic
-`_gr_poly_bessel_j_series` with a real ball context.
+Sets `res` to $J_\nu(z)$, respectively $Y_\nu(z)$, for the constant
+$\nu$ and the power series $z$, truncated to length `len`. The
+functions call the generic `_gr_poly_bessel_j_series` and
+`_gr_poly_bessel_y_series` with a real ball context.
 :::
 
 ## Airy functions {#airy}
