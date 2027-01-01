@@ -821,9 +821,16 @@ void nmod_mat_solve_tril(nmod_mat_t X, const nmod_mat_t L, const nmod_mat_t B, i
 void nmod_mat_solve_triu(nmod_mat_t X, const nmod_mat_t U, const nmod_mat_t B, int unit)
 
 Sets $X = L^{-1} B$ for lower triangular $L$, respectively
-$X = U^{-1} B$ for upper triangular $U$. Uses substitution if $B$ has few
-rows or few columns, with bounds that depend on the modulus and the
-processor, and the recursive algorithm otherwise.
+$X = U^{-1} B$ for upper triangular $U$.
+
+With AVX2, AVX-512 or NEON, systems of dimension $r \le 256$ (less for
+$n \le 255$) with enough columns in $B$ (from 4 to 20 for most $n$ and
+$r \ge 8$, more or never for smaller $r$) are solved by the register tiles
+described in [](algorithms/linear-algebra/gaussian-elimination#triangular-tiles), on
+several threads if $B$ is large enough. Otherwise, systems with small $r$ or few
+columns in $B$ are solved by substitution. The recursive algorithm reduces
+larger systems to these two cases. The bounds depend on the modulus, on `unit`
+and on the processor.
 :::
 
 ::: function
@@ -870,7 +877,7 @@ $$
 
 The update of the right-hand side uses `nmod_mat_submul` and the two
 half-size systems use `nmod_mat_solve_tril` (`nmod_mat_solve_triu`),
-which recurses or switches to substitution.
+which recurses or uses another method.
 :::
 :::
 
@@ -879,8 +886,9 @@ void nmod_mat_solve_tril_right(nmod_mat_t X, const nmod_mat_t L, const nmod_mat_
 void nmod_mat_solve_triu_right(nmod_mat_t X, const nmod_mat_t U, const nmod_mat_t B, int unit)
 
 Sets $X = B L^{-1}$ for lower triangular $L$, respectively $X = B U^{-1}$
-for upper triangular $U$. Chooses between substitution and the recursive
-algorithm as `nmod_mat_solve_tril` does.
+for upper triangular $U$. The algorithms are chosen as in
+`nmod_mat_solve_tril`, with the number of rows of $B$ as the number of
+right-hand sides.
 :::
 
 ::: function
@@ -930,8 +938,7 @@ $$
 
 The update of the right-hand side uses `nmod_mat_submul` and the two
 half-size systems use `nmod_mat_solve_tril_right`
-(`nmod_mat_solve_triu_right`), which recurses or switches to
-substitution.
+(`nmod_mat_solve_triu_right`), which recurses or uses another method.
 :::
 :::
 
@@ -1299,9 +1306,9 @@ multiplication runs serially.
 NMOD_MAT_SOLVE_TRI_ROWS_CUTOFF
 NMOD_MAT_SOLVE_TRI_COLS_CUTOFF
 
-No longer used: the triangular solving functions choose between
-substitution and the recursive algorithm from bounds that depend on the
-modulus and the processor.
+Deprecated and no longer used: the triangular solving functions choose
+their algorithm from bounds that depend on the modulus and the processor.
+Using these macros gives a warning at compile time.
 :::
 
 ::: macro

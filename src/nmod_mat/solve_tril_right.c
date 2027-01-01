@@ -138,7 +138,15 @@ void
 nmod_mat_solve_tril_right(nmod_mat_t X, const nmod_mat_t L, const nmod_mat_t B, int unit)
 {
     /* see impl.h */
-    if (NMOD_MAT_SOLVE_TRI_RIGHT_REC(L->r, B->r, L->mod.n))
+    const int route = _nmod_mat_solve_tri_route(L->r, B->r, L->mod.n, unit,
+                                                1);
+
+    if (route == NMOD_MAT_SOLVE_TRI_TILES
+            && _nmod_mat_solve_tri_tiles(X, L, B, unit, 0, 1, 1))
+        return;
+
+    if (route == NMOD_MAT_SOLVE_TRI_RECURSIVE
+            || NMOD_MAT_SOLVE_TRI_RIGHT_REC(L->r, B->r, L->mod.n))
         nmod_mat_solve_tril_right_recursive(X, L, B, unit);
     else
         nmod_mat_solve_tril_right_classical(X, L, B, unit);

@@ -304,12 +304,15 @@ kernels as from the exponent.
 ## Triangular systems {#triangular}
 
 `nmod_mat_solve_tril` and `nmod_mat_solve_triu` solve $TX = B$ for a
-$d \times d$ triangular $T$ and a $d \times c$ matrix $B$. For small $d$ or
-$c$ (the bounds depend on the modulus and the processor) they use
-substitution, $O(d^2 c)$ operations with delayed reductions: either one dot
-product per entry of $X$, or, when $c$ is not too small compared to $d$, each
-row of $X$ as a combination of the previous ones. Otherwise they split $T$
-into blocks of
+$d \times d$ triangular $T$ and a $d \times c$ matrix $B$. Up to
+$d = 256$, and from a few right-hand sides on, they use
+[register tiles](#triangular-tiles):
+substitution, $O(d^2 c)$ operations, by tiles of a few rows of $X$ with
+delayed and vectorized reductions. For smaller $d$ or $c$ (the bounds depend
+on the modulus and the processor), or without vector instructions, they use
+either one dot product per entry of $X$, or, when $c$ is not too small
+compared to $d$, each row of $X$ as a combination of the previous ones, both
+with delayed reductions. Otherwise they split $T$ into blocks of
 $\lfloor d/2 \rfloor$ and $\lceil d/2 \rceil$ rows and use
 
 $$
@@ -325,6 +328,78 @@ $O(c \, d^{\omega - 1})$ for $c \ge d$. `nmod_mat_solve_tril_right` and
 same way: by substitution along the rows of $X$ (with dot products, or by
 adding multiples of the rows of $T$) or of its transpose, or by the
 transposed block formulas.
+
+## Triangular systems by register tiles {#triangular-tiles}
+
+From a few right-hand sides on, the above functions use the
+[register tiles](algorithms/linear-algebra/modular-matrix-kernels#tiles) of
+the matrix products (`src/nmod_mat/solve_tri_tiles.c`). Consider $TX = B$
+modulo $N$, for $T$ lower triangular of dimension $r$ and $B$ with $k$
+columns. The rows of $X$ are computed by tiles of 2 to 4 rows. Let $R$ be the constant by which the
+[Montgomery reduction](algorithms/arithmetic/montgomery) divides modulo $N$
+(a power of 2 for odd $N$; for even $N$, see the
+[register tiles](algorithms/linear-algebra/modular-matrix-kernels#tiles)),
+or $R = 1$ when the sums are in double precision.
+For the rows $i \in I$ of a tile and the rows $J$ before it:
+
+1. the sums $s_i = \sum_{j \in J} (-R\, T_{ij} T_{ii}^{-1} \bmod N)\, x_j$
+   are accumulated without modular reduction, for one or several vectors
+   of columns, the rows $x_j$ being read in place in $X$;
+2. for each $i \in I$ in turn, the products for the previous rows of the
+   tile and the product $(R\, T_{ii}^{-1} \bmod N)\, b_i$ are added to
+   $s_i$, and one reduction gives $x_i$, since
+
+$$
+\frac{1}{R} \Bigl( \sum_{j < i} -R\, T_{ij} T_{ii}^{-1} x_j
++ R\, T_{ii}^{-1} b_i \Bigr)
+\equiv T_{ii}^{-1} \Bigl( b_i - \sum_{j < i} T_{ij} x_j \Bigr) \pmod N.
+$$
+
+If $T$ has a unit diagonal, the multipliers are $-R\,T_{ij}$, and $b_i$
+is added after the reduction.
+
+- Each entry of $X$ is reduced once, in vector registers, and $X$ is not
+  packed. There are $r^2 k / 2$ products for $r k$ entries, plus $r k$
+  for $B$ if the diagonal is not a unit one.
+- Preparing $T$ takes one modular product by a constant for each of its
+  entries, whatever the size of the tiles, and one inversion modulo $N$.
+  This is why the method already pays with 4 to 20 right-hand sides for
+  most $N$ and $r \ge 8$, depending on $N$ and on the processor.
+- Step 1 is done for a block of up to 48 columns before step 2. The rows
+  of a tile depend on one another, so that their reductions cannot
+  overlap: several vectors of columns hide the latency of these chains of
+  operations.
+- Row $i$ sums at most $i + 1 \le r$ products, so the bounds are those of
+  the products of matrices with inner dimension $r$.
+
+For $T$ upper triangular, the rows are found from the last one to the
+first one. The system $XT = B$ is solved as $T^t X^t = B^t$, by blocks of
+48 rows of $B$, transposed in a buffer.
+
+The sums are accumulated as in the table for the
+[products](algorithms/linear-algebra/modular-matrix-kernels#tiles), with two
+exceptions. For $N = 2$, the products are bitwise ands and the sums exclusive
+ors, without any reduction. For $2^{30} \le N < 2^{32}$ without AVX512-IFMA, with
+$h = \lfloor N/2 \rfloor$, the multipliers are lifted to
+$|\hat a| \le h$ and the entries $x$ are replaced by $x - h$, so that
+the signed products are at most $h^2 < 2^{62}$ in absolute value. A
+signed word has room for
+$\lfloor (2^{63} - 2^{32}) / h^2 \rfloor \ge 2$ of them after its high
+half has been moved to a second word, and the total is reduced with
+$R = 2^{64}$. The constant $h \sum \hat a$ is added beforehand.
+
+This is used up to $r = 256$, or $r = 8k$ if this is smaller. For $N \le 255$
+the bound is lower, from 32 on, according to $N$, to the side and to the
+processor; it is larger with few right-hand sides. Larger systems are split
+recursively into such blocks, [as above](#triangular). With fewer
+than 12 right-hand sides (16 for $XT = B$ with $N \le 255$) and $r$ larger than
+8 to 64 times this number, the products of the recursion involve very thin
+matrices: the solves then choose between substitution and recursion as they do
+without tiles. From $r = 96$ on, or already from $r = 32$ when
+the rows of $X$ are at a distance multiple of 4096 bytes and thus compete for
+a few sets of the level 1 cache, $X$ is computed in a buffer of 48 columns
+before being copied to its place. With several threads, the blocks of columns
+are shared between them.
 
 ## Applications {#applications}
 

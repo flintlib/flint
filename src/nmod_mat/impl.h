@@ -566,6 +566,8 @@ slong _nmod_mat_ple_wrap(slong * P, slong * pivots_nonpivots, nmod_mat_t A,
 #define NMOD_MAT_TILES_D2 5
 #define NMOD_MAT_TILES_I64 6
 #define NMOD_MAT_TILES_D3 7
+#define NMOD_MAT_TILES_S32 8        /* triangular solves only */
+#define NMOD_MAT_TILES_F2 9         /* triangular solves only */
 
 int _nmod_mat_mul_tiles_kind(slong k, ulong n);
 int _nmod_mat_mul_tiles(ulong * D, slong dstride, const ulong * C,
@@ -778,13 +780,59 @@ _nmod_mat_addmul_tiles(nmod_mat_t D, const nmod_mat_t C, const nmod_mat_t A,
     by row, adding x[j] times the row j of T to the remaining entries:
     vectors of length at most r - 1.
 
-    The choices between these kernels, the dot products and the recursive
-    solves are below (_nmod_mat_solve_tri_param).
+    The choices between these kernels, the dot products, the recursive solves
+    and the tiles are below (_nmod_mat_solve_tri_route, then
+    _nmod_mat_solve_tri_param).
 */
 void _nmod_mat_solve_tri_rows_delayed(nmod_mat_t X, const nmod_mat_t T,
         const nmod_mat_t B, int unit, int upper, int right);
 void _nmod_mat_solve_tri_right_axpy_delayed(nmod_mat_t X, const nmod_mat_t T,
         const nmod_mat_t B, int unit, int upper);
+
+/*
+    The same solves by register tiles with vectorised reductions
+    (solve_tri_tiles.c), T being r x r with r at most
+    NMOD_MAT_SOLVE_TRI_TILES_MAX_DIM. With copy (always for right = 1), the
+    blocks of columns of X are solved in a contiguous buffer rather than in
+    place (see NMOD_MAT_SOLVE_TRI_TILES_COPY below). Returns 0, with nothing done, if r is
+    larger or if n has no kind of arithmetic (n = 1, some multiples of 2^32 or
+    2^52, no vector code). The bounds on the sums need a dimension of at most
+    256.
+
+    _nmod_mat_solve_tri_tiles_route tells, for k right-hand sides, whether to
+    use this (TILES), to use it on the blocks of a recursive solve (RECURSIVE),
+    or to follow _nmod_mat_solve_tri_param below (OTHER).
+*/
+#define NMOD_MAT_SOLVE_TRI_TILES_MAX_DIM 256
+#define NMOD_MAT_SOLVE_TRI_TILES_COPY_MIN_DIM 96
+/* the choice of copy for left solves of dimension r, for X with this stride:
+   from r = 96, and already from r = 32 for strides that are multiples of 4096
+   bytes, where the rows of X share few sets of the level 1 cache. The latter
+   made solves 1.1 to 1.4 times faster on Intel processors; copying may cost 2
+   to 4% on Zen 4 and Apple M4 */
+#define NMOD_MAT_SOLVE_TRI_TILES_COPY(r, stride) \
+    ((r) >= NMOD_MAT_SOLVE_TRI_TILES_COPY_MIN_DIM \
+     || ((r) >= 32 && (stride) % 512 == 0))
+
+int _nmod_mat_solve_tri_tiles(nmod_mat_t X, const nmod_mat_t T,
+        const nmod_mat_t B, int unit, int upper, int right, int copy);
+
+#define NMOD_MAT_SOLVE_TRI_OTHER 0
+#define NMOD_MAT_SOLVE_TRI_TILES 1
+#define NMOD_MAT_SOLVE_TRI_RECURSIVE 2
+
+int _nmod_mat_solve_tri_tiles_route(slong r, slong k, ulong n, int unit,
+        int right);
+
+FLINT_FORCE_INLINE int
+_nmod_mat_solve_tri_route(slong r, slong k, ulong n, int unit, int right)
+{
+    /* no call for the smallest solves */
+    if (!NMOD_MAT_HAVE_TILES || r < 3 || k < 4)
+        return NMOD_MAT_SOLVE_TRI_OTHER;
+
+    return _nmod_mat_solve_tri_tiles_route(r, k, n, unit, right);
+}
 
 /*
     Choices of the triangular solves, for a triangular matrix of dimension r
@@ -797,7 +845,8 @@ void _nmod_mat_solve_tri_right_axpy_delayed(nmod_mat_t X, const nmod_mat_t T,
       product per entry;
     - right classical: by rows of X^T if k >= max(rk, r / rc), otherwise axpy
       if r <= ar or k <= ak, otherwise dot products;
-    - top level (nmod_mat_solve_tril etc.): recursive if r >= LAr and
+    - top level (nmod_mat_solve_tril etc.), when the tiles are not wanted
+      (_nmod_mat_solve_tri_route): recursive if r >= LAr and
       k >= LAk, or if r >= Lr, k >= Lk and r k >= Lp (left); r >= RAr and
       k >= RAk, or r >= Rr, k >= Rk and r k >= Rp (right); otherwise
       classical.

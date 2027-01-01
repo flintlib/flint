@@ -45,6 +45,9 @@
       six accumulators, R = 2^74 (12, or 6 on NEON; 36).
     - I64, with AVX512-IFMA, n < 2^64: digits of 52 and 12 bits, 7
       multiply-adds in three accumulators, R = 2^104 (7; 15).
+    - S32, only in the triangular solves for now, 2^30 <= n < 2^32: signed
+      products of centred operands, in one word whose high half is moved to
+      another one every 2 products or more, R = 2^64 (2 to 4; 13).
 
     Even n = 2^e n', with n' odd. A is multiplied by the constant that is R
     modulo n' and 1 modulo 2^e, so that the accumulated sum T is R times the
@@ -601,6 +604,8 @@ tiles_kind_suits(int kind, ulong n)
     {
         case NMOD_MAT_TILES_U32:
             return n < (UWORD(1) << 31);
+        case NMOD_MAT_TILES_S32:
+            return n >= (UWORD(1) << 30) && n < (UWORD(1) << 32);
         case NMOD_MAT_TILES_FP:
             return n < (UWORD(1) << 50);
         case NMOD_MAT_TILES_D2:
@@ -948,6 +953,20 @@ tiles_ctx_init0(tiles_ctx_struct * K, slong k, int kind, nmod_t mod)
         return R;
     }
 
+    if (kind == NMOD_MAT_TILES_S32)
+    {
+        const ulong h = n / 2;
+
+        /* see tiles_s32_fold and tiles_s32_red */
+        K->F = (slong) (((UWORD(1) << 63) - (UWORD(1) << 32)) / (h * h));
+        K->h = vmu_set1(h);
+        K->hh = (k / 4 + 2) * n - (UWORD(1) << 31);
+        K->ninv = vmu_op_set1((uint32_t) ninv);
+
+        NMOD_RED(R, UWORD(1) << 32, mod);
+        return nmod_mul(R, R, mod);
+    }
+
     if (kind == NMOD_MAT_TILES_FP)
     {
         const int lgF = FLINT_MIN(53 - bits, 10);
@@ -1057,6 +1076,20 @@ tiles_ctx_init(tiles_ctx_struct * K, slong k, int kind, nmod_t mod)
     }
 
     return R;
+}
+
+/* for solve_tri_tiles.c: apart, so that the static versions are inlined in
+   the products */
+int
+_nmod_mat_tiles_kind_suits(int kind, ulong n)
+{
+    return tiles_kind_suits(kind, n);
+}
+
+ulong
+_nmod_mat_tiles_ctx_init(tiles_ctx_struct * K, slong k, int kind, nmod_t mod)
+{
+    return tiles_ctx_init(K, k, kind, mod);
 }
 
 /* the prepared entries of m rows of A */

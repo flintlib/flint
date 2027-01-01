@@ -295,6 +295,9 @@ adds about 6 operations per vector of the output. The case of digits of 52
 and 12 bits excludes the multiples of $2^{52}$, and those of two and of
 three digits the multiples of $2^{32}$.
 
+The triangular solving functions use the same tiles and sums
+([](algorithms/linear-algebra/gaussian-elimination#triangular-tiles)).
+
 ## Thin matrices {#thin}
 
 The kernels pad the last tile of $C$ to $m_r$ rows (2 to 14) and $n_r$

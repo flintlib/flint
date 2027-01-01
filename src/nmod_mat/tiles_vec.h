@@ -13,12 +13,13 @@
 #define NMOD_MAT_TILES_VEC_H
 
 /*
-    The arithmetic of the register tiles of mul_tiles.c, which describes its
-    kinds: sums of products a b modulo n in vector registers, for a prepared
-    operand a (multiplied by R, in digits), then one reduction per sum, which
-    divides it by R modulo n. This is for b < n and for sums of at most k
-    products, where k is known when the context is initialized, with a fold (or
-    carry) after each K->F products.
+    The arithmetic of the register tiles, shared by the matrix products
+    (mul_tiles.c, which describes its kinds) and the triangular solves
+    (solve_tri_tiles.c): sums of products a b modulo n in vector registers, for
+    a prepared operand a (multiplied by R, in digits), then one reduction per
+    sum, which divides it by R modulo n. This is for b < n and for sums of at
+    most k products, where k is given to _nmod_mat_tiles_ctx_init, with a fold
+    (or carry) after each K->F products.
 */
 
 #include "nmod.h"
@@ -72,8 +73,18 @@ typedef struct
     int e;                      /* n = 2^e np with np odd (not for FP) */
     vmu_t np, em;               /* np, 2^e - 1 */
     vmu_op onp, onp1;           /* np and np >> 32 */
+    vmu_t h;                    /* S32: floor(n / 2) */
+    ulong hh;                   /* S32: see tiles_s32_red */
 }
 tiles_ctx_struct;
+
+/* whether kind is available, and suitable for n */
+int _nmod_mat_tiles_kind_suits(int kind, ulong n);
+
+/* the context for sums of at most k products; returns the constant that
+   multiplies the entries of A (not for FP: these are only centred) */
+ulong _nmod_mat_tiles_ctx_init(tiles_ctx_struct * K, slong k, int kind,
+                               nmod_t mod);
 
 /* D3, D2, I64: the digits of t[0], ..., t[N - 1]; t may be the last N words
    of at. Other kinds: nothing to do, t = at */
@@ -169,6 +180,72 @@ tiles_u32_red(vmu_t s, const tiles_ctx_struct * K, int even)
         m = vmu_narrow(vmu_and(vmu_op_widen(m), K->em));
         x = vmu_mla(x, m, K->on);
         x = vmu_min32(x, vmu_sub32(x, K->n));
+    }
+    return x;
+}
+
+/* one word, signed products **************************************************/
+
+#if VMU_VL == 8
+# define TILES_BLEND_HI(x, y) _mm512_mask_blend_epi32(0xAAAA, x, y)
+#elif VMU_VL == 4
+# define TILES_BLEND_HI(x, y) _mm256_blend_epi32(x, y, 0xAA)
+#else
+# define TILES_BLEND_HI(x, y) vbslq_u64(vdupq_n_u64(0xFFFFFFFF), x, y)
+#endif
+
+/*
+    With a centred, |a| <= h = floor(n / 2) < 2^31, and x = b - h, the products
+    satisfy |a x| <= h^2 < 2^62. Their sum is 2^32 H + (s - 2^63), with s kept
+    as an unsigned word: from s in [2^63, 2^63 + 2^32), there is room for F =
+    floor((2^63 - 2^32) / h^2) >= 2 products. A fold moves the high half of s
+    to H, which adds 2^31 too much to H, as does the use of the high half of s
+    in the reduction.
+*/
+FLINT_FORCE_INLINE vmu_t
+tiles_s32_mla(vmu_t s, vmu_t x, vmu_t a)
+{
+#if VMU_VL == 8
+    return vmu_add(s, _mm512_mul_epi32(x, a));
+#elif VMU_VL == 4
+    return vmu_add(s, _mm256_mul_epi32(x, a));
+#else
+    return vreinterpretq_u64_s64(vmlal_s32(vreinterpretq_s64_u64(s),
+                vreinterpret_s32_u32(vmovn_u64(x)),
+                vreinterpret_s32_u32(vmovn_u64(a))));
+#endif
+}
+
+FLINT_FORCE_INLINE void
+tiles_s32_fold(vmu_t * s, vmu_t * H)
+{
+    *H = vmu_add(*H, vmu_srli(*s, 32));
+    *s = TILES_BLEND_HI(*s, vmu_set1(UWORD(1) << 63));
+}
+
+/*
+    The sum T of at most k products a b, for s starting from 2^63 + u, where u
+    in [0, n) is h sum(a) modulo n, and H from hh - 2^31 f for f folds, where
+    hh = Z n - 2^31 and Z = floor(k / 4) + 2: this makes the first quotient
+    x = (T - m n) / 2^32 + Z n positive, since |T| <= k n^2 / 4 + n, and it is
+    at most 2 Z n. The low halves of T and m n are equal, only the high ones
+    are subtracted; the same in the second step, whose result is in
+    (-n, 2 Z]. The argument even is as for tiles_u32_red.
+*/
+FLINT_FORCE_INLINE vmu_t
+tiles_s32_red(vmu_t s, vmu_t H, const tiles_ctx_struct * K, int even)
+{
+    vmu_op m = vmu_mullo(vmu_narrow(s), K->ninv);
+    vmu_t x = vmu_add(H, vmu_srli(s, 32));
+    x = vmu_sub(x, vmu_srli(vmu_mul(m, K->onp), 32));
+    m = vmu_mullo(vmu_narrow(x), K->ninv);
+    x = vmu_sub(vmu_srli(x, 32), vmu_srli(vmu_mul(m, K->onp), 32));
+    x = TILES_CADD(x, K->n);
+    if (even)
+    {
+        m = vmu_mullo(vmu_narrow(vmu_sub(s, x)), K->ninv);
+        m = vmu_narrow(vmu_and(vmu_op_widen(m), K->em));
+        x = vmu_csub(vmu_mla(x, m, K->onp), K->n);
     }
     return x;
 }
