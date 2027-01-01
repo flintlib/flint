@@ -78,52 +78,52 @@
 #endif
 
 /* rows of a tile */
-#define MT_R 4
+#define TILES_R 4
 /* words of a prepared entry of A: its digits (two of those of D3 share a
    word on NEON) */
 #if VMU_VL == 2
-# define MT_D3_WORDS 2
+# define TILES_D3_WORDS 2
 #else
-# define MT_D3_WORDS 3
+# define TILES_D3_WORDS 3
 #endif
-#define MT_WORDS(kind) \
-    ((kind) == NMOD_MAT_TILES_D3 ? MT_D3_WORDS \
+#define TILES_WORDS(kind) \
+    ((kind) == NMOD_MAT_TILES_D3 ? TILES_D3_WORDS \
      : (kind) == NMOD_MAT_TILES_D2 || (kind) == NMOD_MAT_TILES_I64 ? 2 : 1)
 /* rows of a tile for each kind: two rows of D3 take 12 of the 16 registers
    of AVX2 */
-#define MT_ROWS_MAX(kind) \
-    ((kind) == NMOD_MAT_TILES_D3 && VMU_VL == 4 ? 2 : MT_R)
+#define TILES_ROWS_MAX(kind) \
+    ((kind) == NMOD_MAT_TILES_D3 && VMU_VL == 4 ? 2 : TILES_R)
 /* most csub steps in a reduction */
-#define MT_NC 5
+#define TILES_NC 5
 /* rows of B per call of the tiles (more go by chunks) */
-#define MT_K 256
-/* A is prepared by blocks of about this many words, at least MT_R rows */
-#define MT_BUF 512
+#define TILES_K 256
+/* A is prepared by blocks of about this many words, at least TILES_R rows */
+#define TILES_BUF 512
 /* the largest space for the prepared entries of A */
-#define MT_AT_LEN ((VMU_VL == 8 && !NMOD_MAT_HAVE_MUL_U52 ? 3 : 2) \
-                   * MT_R * MT_K)
+#define TILES_AT_LEN ((VMU_VL == 8 && !NMOD_MAT_HAVE_MUL_U52 ? 3 : 2) \
+                      * TILES_R * TILES_K)
 /* words of a block of columns of B, and its least number of columns: when
    read in place, and when copied */
-#define MT_BLOCK 3072
-#define MT_BLOCK_COLS 384
-#define MT_BLOCK_COPY 32768
-#define MT_BLOCK_COPY_COLS (12 * VMU_VL)
+#define TILES_BLOCK 3072
+#define TILES_BLOCK_COLS 384
+#define TILES_BLOCK_COPY 32768
+#define TILES_BLOCK_COPY_COLS (12 * VMU_VL)
 
 /* the loops over the rows and vectors of a tile must be unrolled for its
    accumulators to be in registers */
 #if defined(__clang__)
-# define MT_UNROLL _Pragma("clang loop unroll(full)")
+# define TILES_UNROLL _Pragma("clang loop unroll(full)")
 #elif defined(__GNUC__)
-# define MT_UNROLL _Pragma("GCC unroll 8")
+# define TILES_UNROLL _Pragma("GCC unroll 8")
 #else
-# define MT_UNROLL
+# define TILES_UNROLL
 #endif
 
 typedef struct
 {
     vmu_t n, n1, mask;          /* n, its high digit, mask of a digit */
-    vmu_t cs[MT_NC];            /* multiples of n for the final csubs */
-    vmu_t fs[MT_NC];            /* multiples of 2^32 n for the folds */
+    vmu_t cs[TILES_NC];            /* multiples of n for the final csubs */
+    vmu_t fs[TILES_NC];            /* multiples of 2^32 n for the folds */
     vmu_t s, s32;               /* D2: bits of a digit, 32 - s */
     vmu_op ninv, on, on0, on1;  /* +-1/n modulo R, n and its digits */
     fpv fn, fninv, fc0, fshift; /* FP */
@@ -135,7 +135,7 @@ typedef struct
     vmu_t np, em;               /* np, 2^e - 1 */
     vmu_op onp, onp1;           /* np and np >> 32 */
 }
-mt_ctx_struct;
+tiles_ctx_struct;
 
 /*
     A tile: the rows t < r of the outputs d (and of c, to be added, unless
@@ -144,26 +144,26 @@ mt_ctx_struct;
     from at[w (t k + l)], w = 1, 2 or 3; aux is only used by FP. r and nv
     are constants at each call site.
 */
-#define MT_TILE_ARGS ulong * const * d, const ulong * const * c, \
+#define TILES_ARGS ulong * const * d, const ulong * const * c, \
     const ulong * at, const double * aux, const ulong * b, slong stride, \
-    slong k, slong j, slong wl, const mt_ctx_struct * K, const int r, \
+    slong k, slong j, slong wl, const tiles_ctx_struct * K, const int r, \
     const int nv
 
 /* doubles in [2^52, 2^53) have the integer x - 2^52 in their low bits */
-#define MT_MAGIC52 UWORD(0x4330000000000000)
+#define TILES_MAGIC52 UWORD(0x4330000000000000)
 #if VMU_VL == 8
-# define MT_TO_FPV(x) _mm512_castsi512_pd(x)
-# define MT_TO_VMU(x) _mm512_castpd_si512(x)
-# define MT_CADD(x, y) _mm512_min_epu64(x, _mm512_add_epi64(x, y))
+# define TILES_TO_FPV(x) _mm512_castsi512_pd(x)
+# define TILES_TO_VMU(x) _mm512_castpd_si512(x)
+# define TILES_CADD(x, y) _mm512_min_epu64(x, _mm512_add_epi64(x, y))
 #elif VMU_VL == 4
-# define MT_TO_FPV(x) _mm256_castsi256_pd(x)
-# define MT_TO_VMU(x) _mm256_castpd_si256(x)
-# define MT_CADD(x, y) _mm256_castpd_si256(_mm256_blendv_pd( \
-    MT_TO_FPV(x), MT_TO_FPV(_mm256_add_epi64(x, y)), MT_TO_FPV(x)))
+# define TILES_TO_FPV(x) _mm256_castsi256_pd(x)
+# define TILES_TO_VMU(x) _mm256_castpd_si256(x)
+# define TILES_CADD(x, y) _mm256_castpd_si256(_mm256_blendv_pd( \
+    TILES_TO_FPV(x), TILES_TO_FPV(_mm256_add_epi64(x, y)), TILES_TO_FPV(x)))
 #else
-# define MT_TO_FPV(x) vreinterpretq_f64_u64(x)
-# define MT_TO_VMU(x) vreinterpretq_u64_f64(x)
-# define MT_CADD(x, y) vaddq_u64(x, vandq_u64(y, \
+# define TILES_TO_FPV(x) vreinterpretq_f64_u64(x)
+# define TILES_TO_VMU(x) vreinterpretq_u64_f64(x)
+# define TILES_CADD(x, y) vaddq_u64(x, vandq_u64(y, \
     vreinterpretq_u64_s64(vshrq_n_s64(vreinterpretq_s64_u64(x), 63))))
 #endif
 
@@ -177,15 +177,15 @@ mt_ctx_struct;
     no masked accesses, and 256-bit masked stores are not used below.
 */
 #if VMU_VL == 2
-# define MT_PAGE_CROSS(p) 0
+# define TILES_PAGE_CROSS(p) 0
 #else
-# define MT_PAGE_CROSS(p) \
+# define TILES_PAGE_CROSS(p) \
     ((((ulong) (p)) & 4095) > 4096 - VMU_VL * sizeof(ulong))
 #endif
 
 /* the vector v < nv from p, the last one with wl entries */
 FLINT_FORCE_INLINE vmu_t
-mt_load(const ulong * p, int v, int nv, slong wl)
+tiles_load(const ulong * p, int v, int nv, slong wl)
 {
     if (v < nv - 1 || wl == VMU_VL)
         return vmu_loadu(p + VMU_VL * v);
@@ -193,11 +193,11 @@ mt_load(const ulong * p, int v, int nv, slong wl)
 }
 
 /* the same for the matrix C added to the product, whose rows may end at the
-   end of a page (for B, see mt_mul) */
+   end of a page (for B, see tiles_mul) */
 FLINT_FORCE_INLINE vmu_t
-mt_load_c(const ulong * p, int v, int nv, slong wl)
+tiles_load_c(const ulong * p, int v, int nv, slong wl)
 {
-    if (v == nv - 1 && wl != VMU_VL && MT_PAGE_CROSS(p + VMU_VL * v))
+    if (v == nv - 1 && wl != VMU_VL && TILES_PAGE_CROSS(p + VMU_VL * v))
     {
         ulong t[VMU_VL] = {0};
         slong i;
@@ -205,20 +205,21 @@ mt_load_c(const ulong * p, int v, int nv, slong wl)
             t[i] = p[VMU_VL * v + i];
         return vmu_loadu(t);
     }
-    return mt_load(p, v, nv, wl);
+    return tiles_load(p, v, nv, wl);
 }
 
 /* c + x (c NULL: x) to d, both canonical */
 FLINT_FORCE_INLINE void
-mt_store(ulong * d, const ulong * c, vmu_t x, int v, int nv, slong wl, vmu_t n)
+tiles_store(ulong * d, const ulong * c, vmu_t x, int v, int nv, slong wl,
+            vmu_t n)
 {
     if (c != NULL)
-        x = vmu_csub(vmu_add(x, mt_load_c(c, v, nv, wl)), n);
+        x = vmu_csub(vmu_add(x, tiles_load_c(c, v, nv, wl)), n);
 
     if (v < nv - 1 || wl == VMU_VL)
         vmu_storeu(d + VMU_VL * v, x);
 #if VMU_VL == 8
-    else if (!MT_PAGE_CROSS(d + VMU_VL * v))
+    else if (!TILES_PAGE_CROSS(d + VMU_VL * v))
         _mm512_mask_storeu_epi64((void *) (d + VMU_VL * v), vmu_mask(wl), x);
 #endif
     else
@@ -231,16 +232,16 @@ mt_store(ulong * d, const ulong * c, vmu_t x, int v, int nv, slong wl, vmu_t n)
     }
 }
 
-#define MT_FOR(t, v) \
-    MT_UNROLL for (t = 0; t < r; t++) MT_UNROLL for (v = 0; v < nv; v++)
-#define MT_STORE(x) mt_store(d[t] + j, (c == NULL) ? NULL : c[t] + j, \
-                             x, v, nv, wl, K->n)
+#define TILES_FOR(t, v) \
+    TILES_UNROLL for (t = 0; t < r; t++) TILES_UNROLL for (v = 0; v < nv; v++)
+#define TILES_STORE(x) tiles_store(d[t] + j, (c == NULL) ? NULL : c[t] + j, \
+                                   x, v, nv, wl, K->n)
 
 /* one-word products **********************************************************/
 
-#define MT_MLA_U32(s, x, y) vmu_mla(s, x, y)
+#define TILES_MLA_U32(s, x, y) vmu_mla(s, x, y)
 #if NMOD_MAT_HAVE_MUL_U52
-# define MT_MLA_LO26(s, x, y) IFMA_LO(s, x, y)
+# define TILES_MLA_LO26(s, x, y) IFMA_LO(s, x, y)
 #endif
 
 /*
@@ -250,16 +251,16 @@ mt_store(ulong * d, const ulong * c, vmu_t x, int v, int nv, slong wl, vmu_t n)
     (s - m n) / 2^32 is in (-n, n): its low 32 bits are enough to correct it
     as n < 2^31.
 */
-#define MT_ONE_WORD_TILE(NAME, MLA) \
+#define TILES_ONE_WORD_TILE(NAME, MLA) \
 FLINT_FORCE_INLINE void \
-NAME(MT_TILE_ARGS) \
+NAME(TILES_ARGS) \
 { \
-    vmu_t s[MT_R][8]; \
+    vmu_t s[TILES_R][8]; \
     slong l, l2; \
     int t, v, i; \
     (void) aux; \
     \
-    MT_FOR(t, v) \
+    TILES_FOR(t, v) \
         s[t][v] = vmu_zero(); \
     \
     for (l = 0; l < k; ) \
@@ -267,24 +268,24 @@ NAME(MT_TILE_ARGS) \
         l2 = FLINT_MIN(k, l + K->F); \
         do \
         { \
-            vmu_op a[MT_R], x; \
-            MT_UNROLL for (t = 0; t < r; t++) \
+            vmu_op a[TILES_R], x; \
+            TILES_UNROLL for (t = 0; t < r; t++) \
                 a[t] = vmu_op_load1(at + t * k + l); \
-            MT_UNROLL for (v = 0; v < nv; v++) \
+            TILES_UNROLL for (v = 0; v < nv; v++) \
             { \
-                x = vmu_narrow(mt_load(b + l * stride + j, v, nv, wl)); \
-                MT_UNROLL for (t = 0; t < r; t++) \
+                x = vmu_narrow(tiles_load(b + l * stride + j, v, nv, wl)); \
+                TILES_UNROLL for (t = 0; t < r; t++) \
                     s[t][v] = MLA(s[t][v], x, a[t]); \
             } \
         } \
         while (++l < l2); \
         \
         for (i = 0; i < K->nf; i++) \
-            MT_FOR(t, v) \
+            TILES_FOR(t, v) \
                 s[t][v] = vmu_min32(s[t][v], vmu_sub32(s[t][v], K->fs[i])); \
     } \
     \
-    MT_FOR(t, v) \
+    TILES_FOR(t, v) \
     { \
         vmu_op m = vmu_mullo(vmu_narrow(s[t][v]), K->ninv); \
         vmu_t x = vmu_srli(vmu_sub(s[t][v], vmu_mul(m, K->on)), 32); \
@@ -296,13 +297,13 @@ NAME(MT_TILE_ARGS) \
             x = vmu_mla(x, m, K->on); \
             x = vmu_min32(x, vmu_sub32(x, K->n)); \
         } \
-        MT_STORE(x); \
+        TILES_STORE(x); \
     } \
 }
 
-MT_ONE_WORD_TILE(mt_u32_tile, MT_MLA_U32)
+TILES_ONE_WORD_TILE(tiles_u32_tile, TILES_MLA_U32)
 #if NMOD_MAT_HAVE_MUL_U52
-MT_ONE_WORD_TILE(mt_lo26_tile, MT_MLA_LO26)
+TILES_ONE_WORD_TILE(tiles_lo26_tile, TILES_MLA_LO26)
 #endif
 
 /* two digits *****************************************************************/
@@ -314,14 +315,15 @@ MT_ONE_WORD_TILE(mt_lo26_tile, MT_MLA_LO26)
     of n that clears the low digit.
 */
 FLINT_FORCE_INLINE void
-mt_d2_tile(MT_TILE_ARGS)
+tiles_d2_tile(TILES_ARGS)
 {
-    vmu_t L[MT_R][4], M[MT_R][4], H[MT_R][4], Hh[MT_R][4], W[MT_R][4];
+    vmu_t L[TILES_R][4], M[TILES_R][4], H[TILES_R][4], Hh[TILES_R][4];
+    vmu_t W[TILES_R][4];
     slong l, l2;
     int t, v, i;
     (void) aux;
 
-    MT_FOR(t, v)
+    TILES_FOR(t, v)
         L[t][v] = M[t][v] = H[t][v] = Hh[t][v] = vmu_zero();
 
     for (l = 0; l < k; )
@@ -329,18 +331,18 @@ mt_d2_tile(MT_TILE_ARGS)
         l2 = FLINT_MIN(k, l + K->F);
         do
         {
-            vmu_op a0[MT_R], a1[MT_R], x0, x1;
-            MT_UNROLL for (t = 0; t < r; t++)
+            vmu_op a0[TILES_R], a1[TILES_R], x0, x1;
+            TILES_UNROLL for (t = 0; t < r; t++)
             {
                 a0[t] = vmu_op_load1(at + 2 * (t * k + l));
                 a1[t] = vmu_op_load1(at + 2 * (t * k + l) + 1);
             }
-            MT_UNROLL for (v = 0; v < nv; v++)
+            TILES_UNROLL for (v = 0; v < nv; v++)
             {
-                vmu_t x = mt_load(b + l * stride + j, v, nv, wl);
+                vmu_t x = tiles_load(b + l * stride + j, v, nv, wl);
                 x1 = vmu_narrow(vmu_srlv(x, K->s));
                 x0 = vmu_narrow(vmu_and(x, K->mask));
-                MT_UNROLL for (t = 0; t < r; t++)
+                TILES_UNROLL for (t = 0; t < r; t++)
                 {
                     L[t][v] = vmu_mla(L[t][v], x0, a0[t]);
                     M[t][v] = vmu_mla(vmu_mla(M[t][v], x0, a1[t]), x1, a0[t]);
@@ -351,7 +353,7 @@ mt_d2_tile(MT_TILE_ARGS)
         while (++l < l2);
 
         if (l < k)
-            MT_FOR(t, v)
+            TILES_FOR(t, v)
             {
                 M[t][v] = vmu_add(M[t][v], vmu_srlv(L[t][v], K->s));
                 L[t][v] = vmu_and(L[t][v], K->mask);
@@ -362,7 +364,7 @@ mt_d2_tile(MT_TILE_ARGS)
             }
     }
 
-    MT_FOR(t, v)
+    TILES_FOR(t, v)
     {
         /* ninv = -1 / n mod 2^s */
         vmu_op m;
@@ -394,11 +396,11 @@ mt_d2_tile(MT_TILE_ARGS)
     }
 
     for (i = 0; i < K->nc; i++)
-        MT_FOR(t, v)
+        TILES_FOR(t, v)
             L[t][v] = vmu_csub(L[t][v], K->cs[i]);
 
     if (K->e)
-        MT_FOR(t, v)
+        TILES_FOR(t, v)
         {
             vmu_op m = vmu_mullo(vmu_narrow(vmu_sub(L[t][v], W[t][v])), K->ninv);
             m = vmu_narrow(vmu_and(vmu_op_widen(m), K->em));
@@ -407,8 +409,8 @@ mt_d2_tile(MT_TILE_ARGS)
             L[t][v] = vmu_csub(L[t][v], K->n);
         }
 
-    MT_FOR(t, v)
-        MT_STORE(L[t][v]);
+    TILES_FOR(t, v)
+        TILES_STORE(L[t][v]);
 }
 
 /* three digits by two halves *************************************************/
@@ -417,7 +419,7 @@ mt_d2_tile(MT_TILE_ARGS)
 
 /* x + y - n if this is nonnegative, else x + y, for x, y < n < 2^64 */
 FLINT_FORCE_INLINE vmu_t
-mt_addmod(vmu_t x, vmu_t y, vmu_t n)
+tiles_addmod(vmu_t x, vmu_t y, vmu_t n)
 {
     const vmu_t z = vmu_sub(n, y), w = vmu_sub(x, z);
 #if VMU_VL == 8
@@ -434,15 +436,16 @@ mt_addmod(vmu_t x, vmu_t y, vmu_t n)
 /* x - y if this is nonnegative, else x - y + n, for x < 2^63 and x, y < n
    < 2^64 */
 FLINT_FORCE_INLINE vmu_t
-mt_submod(vmu_t x, vmu_t y, vmu_t n)
+tiles_submod(vmu_t x, vmu_t y, vmu_t n)
 {
     const vmu_t w = vmu_sub(x, y);
 #if VMU_VL == 8
     return _mm512_mask_add_epi64(w, _mm512_cmplt_epu64_mask(x, y), w, n);
 #elif VMU_VL == 4
     /* x < 2^63: the borrow is the high bit of y | w */
-    return MT_TO_VMU(_mm256_blendv_pd(MT_TO_FPV(w), MT_TO_FPV(vmu_add(w, n)),
-                                      MT_TO_FPV(vmu_or(y, w))));
+    return TILES_TO_VMU(_mm256_blendv_pd(TILES_TO_FPV(w),
+                                         TILES_TO_FPV(vmu_add(w, n)),
+                                         TILES_TO_FPV(vmu_or(y, w))));
 #else
     return vmu_add(w, vmu_and(n, vcltq_u64(x, y)));
 #endif
@@ -453,7 +456,7 @@ mt_submod(vmu_t x, vmu_t y, vmu_t n)
     NEON, in the 32-bit lanes of a), x and xh being the halves of b.
 */
 #if VMU_VL == 2
-# define MT_D3_MLA(s0, s1, x, xh, a) \
+# define TILES_D3_MLA(s0, s1, x, xh, a) \
 do { \
     s0[0] = vmlal_laneq_u32(s0[0], x, a, 0); \
     s0[1] = vmlal_laneq_u32(s0[1], x, a, 1); \
@@ -462,19 +465,19 @@ do { \
     s1[1] = vmlal_laneq_u32(s1[1], xh, a, 1); \
     s1[2] = vmlal_laneq_u32(s1[2], xh, a, 2); \
 } while (0)
-# define MT_D3_A(p) vreinterpretq_u32_u64(vmu_loadu(p))
-typedef uint32x4_t mt_d3_a;
+# define TILES_D3_A(p) vreinterpretq_u32_u64(vmu_loadu(p))
+typedef uint32x4_t tiles_d3_a;
 #else
 # if defined(__GNUC__)
 /* the digit is broadcast in the same asm block as its two products: GCC
    otherwise loads the digits of all the rows first, and spills accumulators */
 #  if VMU_VL == 8
-#   define MT_D3_REG "v"
+#   define TILES_D3_REG "v"
 #  else
-#   define MT_D3_REG "x"
+#   define TILES_D3_REG "x"
 #  endif
 FLINT_FORCE_INLINE void
-mt_d3_mla2(vmu_t * s0, vmu_t * s1, vmu_t x, vmu_t xh, const ulong * p)
+tiles_d3_mla2(vmu_t * s0, vmu_t * s1, vmu_t x, vmu_t xh, const ulong * p)
 {
     vmu_t a, u;
     __asm__ ("vpbroadcastq %[p], %[a]\n\t"
@@ -482,45 +485,45 @@ mt_d3_mla2(vmu_t * s0, vmu_t * s1, vmu_t x, vmu_t xh, const ulong * p)
              "vpaddq %[u], %[s0], %[s0]\n\t"
              "vpmuludq %[a], %[xh], %[u]\n\t"
              "vpaddq %[u], %[s1], %[s1]"
-             : [s0] "+" MT_D3_REG (*s0), [s1] "+" MT_D3_REG (*s1),
-               [a] "=&" MT_D3_REG (a), [u] "=&" MT_D3_REG (u)
-             : [p] "m" (*p), [x] MT_D3_REG (x), [xh] MT_D3_REG (xh));
+             : [s0] "+" TILES_D3_REG (*s0), [s1] "+" TILES_D3_REG (*s1),
+               [a] "=&" TILES_D3_REG (a), [u] "=&" TILES_D3_REG (u)
+             : [p] "m" (*p), [x] TILES_D3_REG (x), [xh] TILES_D3_REG (xh));
 }
 # else
 FLINT_FORCE_INLINE void
-mt_d3_mla2(vmu_t * s0, vmu_t * s1, vmu_t x, vmu_t xh, const ulong * p)
+tiles_d3_mla2(vmu_t * s0, vmu_t * s1, vmu_t x, vmu_t xh, const ulong * p)
 {
     const vmu_t a = vmu_set1(*p);
     *s0 = vmu_mla(*s0, x, a);
     *s1 = vmu_mla(*s1, xh, a);
 }
 # endif
-# define MT_D3_MLA(s0, s1, x, xh, a) \
+# define TILES_D3_MLA(s0, s1, x, xh, a) \
 do { \
-    mt_d3_mla2(&s0[0], &s1[0], x, xh, a); \
-    mt_d3_mla2(&s0[1], &s1[1], x, xh, a + 1); \
-    mt_d3_mla2(&s0[2], &s1[2], x, xh, a + 2); \
+    tiles_d3_mla2(&s0[0], &s1[0], x, xh, a); \
+    tiles_d3_mla2(&s0[1], &s1[1], x, xh, a + 1); \
+    tiles_d3_mla2(&s0[2], &s1[2], x, xh, a + 2); \
 } while (0)
-# define MT_D3_A(p) (p)
-typedef const ulong * mt_d3_a;
+# define TILES_D3_A(p) (p)
+typedef const ulong * tiles_d3_a;
 #endif
 
 /* one row of B; the mask of the last vector is only used (and kept in a
    register) if it is partial */
-#define MT_D3_ROW(LOAD) \
+#define TILES_D3_ROW(LOAD) \
 { \
     vmu_op x[4], xh[4]; \
-    MT_UNROLL for (v = 0; v < nv; v++) \
+    TILES_UNROLL for (v = 0; v < nv; v++) \
     { \
         const vmu_t y = LOAD; \
         x[v] = vmu_narrow(y); \
         xh[v] = vmu_narrow_hi(y); \
     } \
-    MT_UNROLL for (t = 0; t < r; t++) \
+    TILES_UNROLL for (t = 0; t < r; t++) \
     { \
-        const mt_d3_a a = MT_D3_A(at + MT_D3_WORDS * (t * k + l)); \
-        MT_UNROLL for (v = 0; v < nv; v++) \
-            MT_D3_MLA(L[t][v], H[t][v], x[v], xh[v], a); \
+        const tiles_d3_a a = TILES_D3_A(at + TILES_D3_WORDS * (t * k + l)); \
+        TILES_UNROLL for (v = 0; v < nv; v++) \
+            TILES_D3_MLA(L[t][v], H[t][v], x[v], xh[v], a); \
     } \
 }
 
@@ -541,25 +544,25 @@ typedef const ulong * mt_d3_a;
     Here y < n, and x < k n^2 / 2^74 + n / 2^31 < n, x < 2^63.
 */
 FLINT_FORCE_INLINE void
-mt_d3_tile(MT_TILE_ARGS)
+tiles_d3_tile(TILES_ARGS)
 {
-    vmu_t L[MT_R][4][3], H[MT_R][4][3];
+    vmu_t L[TILES_R][4][3], H[TILES_R][4][3];
     slong l;
     int t, v, i;
     (void) aux;
 
-    MT_FOR(t, v)
-        MT_UNROLL for (i = 0; i < 3; i++)
+    TILES_FOR(t, v)
+        TILES_UNROLL for (i = 0; i < 3; i++)
             L[t][v][i] = H[t][v][i] = vmu_zero();
 
     if (wl == VMU_VL)
         for (l = 0; l < k; l++)
-            MT_D3_ROW(vmu_loadu(b + l * stride + j + VMU_VL * v))
+            TILES_D3_ROW(vmu_loadu(b + l * stride + j + VMU_VL * v))
     else
         for (l = 0; l < k; l++)
-            MT_D3_ROW(mt_load(b + l * stride + j, v, nv, wl))
+            TILES_D3_ROW(tiles_load(b + l * stride + j, v, nv, wl))
 
-    MT_FOR(t, v)
+    TILES_FOR(t, v)
     {
         vmu_t lo = L[t][v][0], hi = H[t][v][0], x, y;
         vmu_op m;
@@ -568,7 +571,7 @@ mt_d3_tile(MT_TILE_ARGS)
         const vmu_t W = vmu_add(lo, vmu_slli(L[t][v][1], 21));
 
         /* ninv = 1 / n, on = -1 / n mod 2^32 */
-        MT_UNROLL for (i = 1; i < 3; i++)
+        TILES_UNROLL for (i = 1; i < 3; i++)
         {
             m = vmu_narrow(vmu_and(vmu_op_widen(
                                 vmu_mullo(vmu_narrow(lo), K->on)), K->mask));
@@ -582,18 +585,18 @@ mt_d3_tile(MT_TILE_ARGS)
         m = vmu_mullo(vmu_narrow(lo), K->ninv);
         x = vmu_add(hi, vmu_srli(lo, 32));
         y = vmu_mla(vmu_srli(vmu_mul(m, K->on0), 32), m, K->on1);
-        x = mt_submod(x, y, K->n);
+        x = tiles_submod(x, y, K->n);
 
         if (K->e)
         {
             m = vmu_mullo(vmu_narrow(vmu_sub(W, x)), K->ninv);
             m = vmu_narrow(vmu_and(vmu_op_widen(m), K->em));
             y = vmu_add(vmu_mul(m, K->on0), vmu_slli(vmu_mul(m, K->on1), 32));
-            x = mt_addmod(x, y, K->n);
+            x = tiles_addmod(x, y, K->n);
         }
         if (c != NULL)
-            x = mt_addmod(x, mt_load_c(c[t] + j, v, nv, wl), K->n);
-        mt_store(d[t] + j, NULL, x, v, nv, wl, K->n);
+            x = tiles_addmod(x, tiles_load_c(c[t] + j, v, nv, wl), K->n);
+        tiles_store(d[t] + j, NULL, x, v, nv, wl, K->n);
     }
 }
 
@@ -615,13 +618,13 @@ mt_d3_tile(MT_TILE_ARGS)
     constant for each row of A, from which L starts (aux).
 */
 FLINT_FORCE_INLINE void
-mt_fp_tile(MT_TILE_ARGS)
+tiles_fp_tile(TILES_ARGS)
 {
-    fpv S[MT_R][4], L[MT_R][4];
+    fpv S[TILES_R][4], L[TILES_R][4];
     slong l, l2;
     int t, v;
 
-    MT_FOR(t, v)
+    TILES_FOR(t, v)
     {
         S[t][v] = K->fc0;
         L[t][v] = fpv_set1(aux[t]);
@@ -632,15 +635,16 @@ mt_fp_tile(MT_TILE_ARGS)
         l2 = FLINT_MIN(k, l + K->F);
         do
         {
-            fpv a[MT_R], x, y;
-            MT_UNROLL for (t = 0; t < r; t++)
+            fpv a[TILES_R], x, y;
+            TILES_UNROLL for (t = 0; t < r; t++)
                 a[t] = fpv_set1(((const double *) at)[t * k + l]);
-            MT_UNROLL for (v = 0; v < nv; v++)
+            TILES_UNROLL for (v = 0; v < nv; v++)
             {
-                x = MT_TO_FPV(vmu_add(mt_load(b + l * stride + j, v, nv, wl),
-                                      vmu_set1(MT_MAGIC52)));
+                x = TILES_TO_FPV(vmu_add(tiles_load(b + l * stride + j, v, nv,
+                                                    wl),
+                                         vmu_set1(TILES_MAGIC52)));
                 x = fpv_sub(x, K->fshift);      /* 2^52 + h */
-                MT_UNROLL for (t = 0; t < r; t++)
+                TILES_UNROLL for (t = 0; t < r; t++)
                 {
                     y = fpv_fmadd(a[t], x, S[t][v]);
                     L[t][v] = fpv_add(L[t][v],
@@ -651,7 +655,7 @@ mt_fp_tile(MT_TILE_ARGS)
         }
         while (++l < l2);
 
-        MT_FOR(t, v)
+        TILES_FOR(t, v)
         {
             fpv x = fpv_sub(S[t][v], K->fc0);
             x = fpv_add(L[t][v], fpv_reduce_pm1n(x, K->fn, K->fninv));
@@ -660,13 +664,13 @@ mt_fp_tile(MT_TILE_ARGS)
         }
     }
 
-    MT_FOR(t, v)
+    TILES_FOR(t, v)
     {
         /* |L| < 0.51 n: to integers, with n added to the negative ones */
         const fpv magic = fpv_set1(FPV_RND_MAGIC);
-        const vmu_t x = vmu_sub(MT_TO_VMU(fpv_add(L[t][v], magic)),
-                                MT_TO_VMU(magic));
-        MT_STORE(MT_CADD(x, K->n));
+        const vmu_t x = vmu_sub(TILES_TO_VMU(fpv_add(L[t][v], magic)),
+                                TILES_TO_VMU(magic));
+        TILES_STORE(TILES_CADD(x, K->n));
     }
 }
 
@@ -678,25 +682,25 @@ mt_fp_tile(MT_TILE_ARGS)
    in (-n, k n^2 / 2^52]. When this exceeds 4 n, x + n gets a second step
    (R = 2^104), whose result is in (-n, n). */
 FLINT_FORCE_INLINE void
-mt_u52_tile(MT_TILE_ARGS)
+tiles_u52_tile(TILES_ARGS)
 {
-    vmu_t lo[MT_R][8], hi[MT_R][8];         /* hi: then the low bits */
+    vmu_t lo[TILES_R][8], hi[TILES_R][8];         /* hi: then the low bits */
     slong l;
     int t, v, i;
     (void) aux;
 
-    MT_FOR(t, v)
+    TILES_FOR(t, v)
         lo[t][v] = hi[t][v] = vmu_zero();
 
     for (l = 0; l < k; l++)
     {
-        vmu_t a[MT_R], x;
-        MT_UNROLL for (t = 0; t < r; t++)
+        vmu_t a[TILES_R], x;
+        TILES_UNROLL for (t = 0; t < r; t++)
             a[t] = vmu_set1(at[t * k + l]);
-        MT_UNROLL for (v = 0; v < nv; v++)
+        TILES_UNROLL for (v = 0; v < nv; v++)
         {
-            x = mt_load(b + l * stride + j, v, nv, wl);
-            MT_UNROLL for (t = 0; t < r; t++)
+            x = tiles_load(b + l * stride + j, v, nv, wl);
+            TILES_UNROLL for (t = 0; t < r; t++)
             {
                 lo[t][v] = IFMA_LO(lo[t][v], x, a[t]);
                 hi[t][v] = IFMA_HI(hi[t][v], x, a[t]);
@@ -704,7 +708,7 @@ mt_u52_tile(MT_TILE_ARGS)
         }
     }
 
-    MT_FOR(t, v)
+    TILES_FOR(t, v)
     {
         vmu_t m = IFMA_LO(vmu_zero(), lo[t][v], K->ninv);
         vmu_t x = vmu_add(hi[t][v], vmu_srli(lo[t][v], 52));
@@ -720,47 +724,47 @@ mt_u52_tile(MT_TILE_ARGS)
     }
 
     for (i = 0; i < K->nc; i++)
-        MT_FOR(t, v)
+        TILES_FOR(t, v)
             lo[t][v] = vmu_csub(lo[t][v], K->cs[i]);
 
     if (K->e)
-        MT_FOR(t, v)
+        TILES_FOR(t, v)
         {
             vmu_t m = IFMA_LO(vmu_zero(), vmu_sub(hi[t][v], lo[t][v]), K->ninv);
             lo[t][v] = IFMA_LO(lo[t][v], vmu_and(m, K->em), K->np);
             lo[t][v] = vmu_csub(lo[t][v], K->n);
         }
 
-    MT_FOR(t, v)
-        MT_STORE(lo[t][v]);
+    TILES_FOR(t, v)
+        TILES_STORE(lo[t][v]);
 }
 
 /* IFMA, 64 bits: digits of 52 and 12 bits (the multiply-adds read the low 52
    bits of their operands), two steps of REDC, sum below n + 2^40 */
 FLINT_FORCE_INLINE void
-mt_i64_tile(MT_TILE_ARGS)
+tiles_i64_tile(TILES_ARGS)
 {
-    vmu_t L[MT_R][8], M[MT_R][8], H[MT_R][8];
+    vmu_t L[TILES_R][8], M[TILES_R][8], H[TILES_R][8];
     slong l;
     int t, v;
     (void) aux;
 
-    MT_FOR(t, v)
+    TILES_FOR(t, v)
         L[t][v] = M[t][v] = H[t][v] = vmu_zero();
 
     for (l = 0; l < k; l++)
     {
-        vmu_t a0[MT_R], a1[MT_R];
-        MT_UNROLL for (t = 0; t < r; t++)
+        vmu_t a0[TILES_R], a1[TILES_R];
+        TILES_UNROLL for (t = 0; t < r; t++)
         {
             a0[t] = vmu_set1(at[2 * (t * k + l)]);
             a1[t] = vmu_set1(at[2 * (t * k + l) + 1]);
         }
-        MT_UNROLL for (v = 0; v < nv; v++)
+        TILES_UNROLL for (v = 0; v < nv; v++)
         {
-            const vmu_t x = mt_load(b + l * stride + j, v, nv, wl);
+            const vmu_t x = tiles_load(b + l * stride + j, v, nv, wl);
             const vmu_t x1 = vmu_srli(x, 52);
-            MT_UNROLL for (t = 0; t < r; t++)
+            TILES_UNROLL for (t = 0; t < r; t++)
             {
                 L[t][v] = IFMA_LO(L[t][v], x, a0[t]);
                 M[t][v] = IFMA_LO(IFMA_LO(IFMA_HI(M[t][v], x, a0[t]),
@@ -771,7 +775,7 @@ mt_i64_tile(MT_TILE_ARGS)
         }
     }
 
-    MT_FOR(t, v)
+    TILES_FOR(t, v)
     {
         /* ninv = -1 / n mod 2^52 */
         const vmu_t z = vmu_zero();
@@ -802,14 +806,14 @@ mt_i64_tile(MT_TILE_ARGS)
             x = _mm512_mask_add_epi64(m, _mm512_cmplt_epu64_mask(x, y), m, K->n);
         }
         if (c == NULL)
-            MT_STORE(x);
+            TILES_STORE(x);
         else
         {
             /* the sum with c could pass 2^64: x - (n - c) */
-            y = vmu_sub(K->n, mt_load_c(c[t] + j, v, nv, wl));
+            y = vmu_sub(K->n, tiles_load_c(c[t] + j, v, nv, wl));
             m = vmu_sub(x, y);
             x = _mm512_mask_add_epi64(m, _mm512_cmplt_epu64_mask(x, y), m, K->n);
-            mt_store(d[t] + j, NULL, x, v, nv, wl, K->n);
+            tiles_store(d[t] + j, NULL, x, v, nv, wl, K->n);
         }
     }
 }
@@ -818,29 +822,30 @@ mt_i64_tile(MT_TILE_ARGS)
 
 /* the columns j0 <= j < j1 for r rows of A ***********************************/
 
-typedef void (* mt_rows_f)(ulong * const *, const ulong * const *,
+typedef void (* tiles_rows_f)(ulong * const *, const ulong * const *,
         const ulong *, const double *, const ulong *, slong, slong, slong,
-        slong, const mt_ctx_struct *);
+        slong, const tiles_ctx_struct *);
 
-#define MT_CASE(TILE, R, V) \
+#define TILES_CASE(TILE, R, V) \
     case V: \
         TILE(d, c, at, aux, b, stride, k, j, w - VMU_VL * ((V) - 1), K, \
              R, V); \
         break;
-#define MT_CASES_1(T, R) MT_CASE(T, R, 1)
-#define MT_CASES_2(T, R) MT_CASES_1(T, R) MT_CASE(T, R, 2)
-#define MT_CASES_3(T, R) MT_CASES_2(T, R) MT_CASE(T, R, 3)
-#define MT_CASES_4(T, R) MT_CASES_3(T, R) MT_CASE(T, R, 4)
-#define MT_CASES_5(T, R) MT_CASES_4(T, R) MT_CASE(T, R, 5)
-#define MT_CASES_6(T, R) MT_CASES_5(T, R) MT_CASE(T, R, 6)
-#define MT_CASES_8(T, R) MT_CASES_6(T, R) MT_CASE(T, R, 7) MT_CASE(T, R, 8)
+#define TILES_CASES_1(T, R) TILES_CASE(T, R, 1)
+#define TILES_CASES_2(T, R) TILES_CASES_1(T, R) TILES_CASE(T, R, 2)
+#define TILES_CASES_3(T, R) TILES_CASES_2(T, R) TILES_CASE(T, R, 3)
+#define TILES_CASES_4(T, R) TILES_CASES_3(T, R) TILES_CASE(T, R, 4)
+#define TILES_CASES_5(T, R) TILES_CASES_4(T, R) TILES_CASE(T, R, 5)
+#define TILES_CASES_6(T, R) TILES_CASES_5(T, R) TILES_CASE(T, R, 6)
+#define TILES_CASES_8(T, R) \
+    TILES_CASES_6(T, R) TILES_CASE(T, R, 7) TILES_CASE(T, R, 8)
 
 /* r rows by tiles of at most vmax vectors, the last two balanced */
-#define MT_ROWS(NAME, TILE, R, VMAX) \
+#define TILES_ROWS(NAME, TILE, R, VMAX) \
 static void \
 NAME##R(ulong * const * d, const ulong * const * c, const ulong * at, \
         const double * aux, const ulong * b, slong stride, slong k, slong j0, \
-        slong j1, const mt_ctx_struct * K) \
+        slong j1, const tiles_ctx_struct * K) \
 { \
     slong j, w, v; \
     for (j = j0; j < j1; j += w) \
@@ -851,61 +856,62 @@ NAME##R(ulong * const * d, const ulong * const * c, const ulong * at, \
         w = FLINT_MIN(j1 - j, VMU_VL * v); \
         switch (v) \
         { \
-            MT_CASES_##VMAX(TILE, R) \
+            TILES_CASES_##VMAX(TILE, R) \
             default: FLINT_UNREACHABLE; \
         } \
     } \
 }
 
-#define MT_KIND(NAME, TILE, V1, V2, V3, V4) \
-    MT_ROWS(NAME, TILE, 1, V1) MT_ROWS(NAME, TILE, 2, V2) \
-    MT_ROWS(NAME, TILE, 3, V3) MT_ROWS(NAME, TILE, 4, V4) \
-    static const mt_rows_f NAME[MT_R] = {NAME##1, NAME##2, NAME##3, NAME##4};
+#define TILES_KIND(NAME, TILE, V1, V2, V3, V4) \
+    TILES_ROWS(NAME, TILE, 1, V1) TILES_ROWS(NAME, TILE, 2, V2) \
+    TILES_ROWS(NAME, TILE, 3, V3) TILES_ROWS(NAME, TILE, 4, V4) \
+    static const tiles_rows_f NAME[TILES_R] = \
+        {NAME##1, NAME##2, NAME##3, NAME##4};
 
 /* vectors of columns per tile for 1, 2, 3, 4 rows */
 #if VMU_VL == 8
-MT_KIND(mt_u32_rows, mt_u32_tile, 8, 8, 6, 6)
-MT_KIND(mt_fp_rows, mt_fp_tile, 4, 4, 4, 3)
-MT_KIND(mt_d2_rows, mt_d2_tile, 4, 4, 3, 2)
+TILES_KIND(tiles_u32_rows, tiles_u32_tile, 8, 8, 6, 6)
+TILES_KIND(tiles_fp_rows, tiles_fp_tile, 4, 4, 4, 3)
+TILES_KIND(tiles_d2_rows, tiles_d2_tile, 4, 4, 3, 2)
 #elif VMU_VL == 4
-MT_KIND(mt_u32_rows, mt_u32_tile, 8, 4, 2, 2)
-MT_KIND(mt_fp_rows, mt_fp_tile, 4, 2, 1, 1)
-MT_KIND(mt_d2_rows, mt_d2_tile, 3, 1, 1, 1)
+TILES_KIND(tiles_u32_rows, tiles_u32_tile, 8, 4, 2, 2)
+TILES_KIND(tiles_fp_rows, tiles_fp_tile, 4, 2, 1, 1)
+TILES_KIND(tiles_d2_rows, tiles_d2_tile, 3, 1, 1, 1)
 #else
-MT_KIND(mt_u32_rows, mt_u32_tile, 8, 8, 6, 5)
-MT_KIND(mt_fp_rows, mt_fp_tile, 4, 4, 3, 2)
-MT_KIND(mt_d2_rows, mt_d2_tile, 4, 4, 2, 2)
+TILES_KIND(tiles_u32_rows, tiles_u32_tile, 8, 8, 6, 5)
+TILES_KIND(tiles_fp_rows, tiles_fp_tile, 4, 4, 3, 2)
+TILES_KIND(tiles_d2_rows, tiles_d2_tile, 4, 4, 2, 2)
 #endif
 #if !NMOD_MAT_HAVE_MUL_U52
 # if VMU_VL == 8
-MT_KIND(mt_d3_rows, mt_d3_tile, 4, 2, 1, 1)
+TILES_KIND(tiles_d3_rows, tiles_d3_tile, 4, 2, 1, 1)
 # elif VMU_VL == 4
-MT_ROWS(mt_d3_rows, mt_d3_tile, 1, 2)
-MT_ROWS(mt_d3_rows, mt_d3_tile, 2, 1)
-static const mt_rows_f mt_d3_rows[MT_ROWS_MAX(NMOD_MAT_TILES_D3)]
-    = {mt_d3_rows1, mt_d3_rows2};
+TILES_ROWS(tiles_d3_rows, tiles_d3_tile, 1, 2)
+TILES_ROWS(tiles_d3_rows, tiles_d3_tile, 2, 1)
+static const tiles_rows_f tiles_d3_rows[TILES_ROWS_MAX(NMOD_MAT_TILES_D3)]
+    = {tiles_d3_rows1, tiles_d3_rows2};
 # else
-MT_KIND(mt_d3_rows, mt_d3_tile, 4, 2, 1, 1)
+TILES_KIND(tiles_d3_rows, tiles_d3_tile, 4, 2, 1, 1)
 # endif
 #endif
 #if NMOD_MAT_HAVE_MUL_U52
-MT_KIND(mt_lo26_rows, mt_lo26_tile, 8, 8, 6, 6)
-MT_KIND(mt_u52_rows, mt_u52_tile, 8, 6, 4, 3)
-MT_KIND(mt_i64_rows, mt_i64_tile, 6, 4, 2, 2)
+TILES_KIND(tiles_lo26_rows, tiles_lo26_tile, 8, 8, 6, 6)
+TILES_KIND(tiles_u52_rows, tiles_u52_tile, 8, 6, 4, 3)
+TILES_KIND(tiles_i64_rows, tiles_i64_tile, 6, 4, 2, 2)
 #endif
 
 /* parameters *****************************************************************/
 
 /* the least e with x <= 2^e */
 static int
-mt_clog2(ulong x)
+tiles_clog2(ulong x)
 {
     return (x <= 1) ? 0 : FLINT_BIT_COUNT(x - 1);
 }
 
 /* ceil(x y / 2^e), for a result below 2^64 */
 static ulong
-mt_mul_ceil(ulong x, ulong y, int e)
+tiles_mul_ceil(ulong x, ulong y, int e)
 {
     ulong hi, lo;
 
@@ -916,7 +922,7 @@ mt_mul_ceil(ulong x, ulong y, int e)
 
 /* whether kind can be used for n */
 static int
-mt_kind_suits(int kind, ulong n)
+tiles_kind_suits(int kind, ulong n)
 {
     if (n < 2)
         return 0;
@@ -974,7 +980,7 @@ _nmod_mat_mul_tiles_kind(slong k, ulong n)
         kind = NMOD_MAT_TILES_D3;
 #endif
 
-    return mt_kind_suits(kind, n) ? kind : 0;
+    return tiles_kind_suits(kind, n) ? kind : 0;
 }
 
 /*
@@ -1000,21 +1006,21 @@ _nmod_mat_mul_tiles_kind(slong k, ulong n)
 
     - to the dot products of the few-columns path and of the classical code,
       and to the rows path by blocks, for few columns and large k
-      (mt_too_long). From 8 columns this depends on the modulus: without
+      (tiles_too_long). From 8 columns this depends on the modulus: without
       IFMA they took 0.51 to 0.84 of the time of these routes on average at
       20, 26, 40 and 50 bits (k = 128 to 1024), but there was no gain at 31
       bits (0.94 to 1.04, up to 1.46);
-    - to the rows path, with few rows (mt_few_rows), when B is out of the
+    - to the rows path, with few rows (tiles_few_rows), when B is out of the
       caches;
     - to the packed kernels when m k is large, where the sums of the tiles
       take more operations per product: folds of the one-word sums, sooner
-      for the last bits below 2^31, two words or two doubles (mt_too_large);
-    - when the output has few entries (mt_too_small): the setup is not paid
+      for the last bits below 2^31, two words or two doubles (tiles_too_large);
+    - when the output has few entries (tiles_too_small): the setup is not paid
       for. The unit is the vector with IFMA, whose alternatives have the
       same speed for 1 to 8 columns, and the entry otherwise.
 */
 static int
-mt_too_long(slong m, slong k, slong n, int bits)
+tiles_too_long(slong m, slong k, slong n, int bits)
 {
     if (n >= 24 || k <= 8 * n)
         return 0;
@@ -1048,7 +1054,7 @@ mt_too_long(slong m, slong k, slong n, int bits)
         62 to 64 bits (D3), e >= 2^17:        0.8 to 0.96 for 4 rows
 */
 static int
-mt_few_rows(slong e, int bits)
+tiles_few_rows(slong e, int bits)
 {
     if (NMOD_MAT_HAVE_MUL_U52)
         return bits <= 52 ? NMOD_MAT_MUL_ROWS_MAX : 4;
@@ -1060,14 +1066,14 @@ mt_few_rows(slong e, int bits)
 }
 
 static int
-mt_too_large(slong m, slong k, slong n, int bits)
+tiles_too_large(slong m, slong k, slong n, int bits)
 {
     slong mk;
 
 #if !NMOD_MAT_HAVE_VECMAT_NEON
     /* for k <= 32, the tiles took 0.3 to 0.6 of the time of the rows path on
        average, whatever the size of B */
-    if (m <= mt_few_rows(k * n, bits) && k > 32
+    if (m <= tiles_few_rows(k * n, bits) && k > 32
             && k * n >= (WORD(1) << (NMOD_MAT_HAVE_MUL_U52 ? 20
                                      : bits <= 61 ? 17 : 16)))
         return 1;
@@ -1121,7 +1127,7 @@ mt_too_large(slong m, slong k, slong n, int bits)
 }
 
 static int
-mt_too_small(slong m, slong k, slong n, int bits, int acc)
+tiles_too_small(slong m, slong k, slong n, int bits, int acc)
 {
 #if !NMOD_MAT_HAVE_MUL_U52
     /* D3 only, against the classical code and the rows path; one row was not
@@ -1208,14 +1214,14 @@ _nmod_mat_mul_tiles_route(slong m, slong k, slong n, ulong modn, int acc)
     const slong copy_min = FLINT_NMOD_MAT_MUL_TILES_COPY_MIN_ENTRIES;
     const int bits = FLINT_BIT_COUNT(modn);
 
-    if (k < 2 || n < 2 || mt_too_long(m, k, n, bits)
-            || mt_too_large(m, k, n, bits)
-            || mt_too_small(m, k, n, bits, acc))
+    if (k < 2 || n < 2 || tiles_too_long(m, k, n, bits)
+            || tiles_too_large(m, k, n, bits)
+            || tiles_too_small(m, k, n, bits, acc))
         return 0;
 
     /* copies of B: the more rows, the better they share their cost (for
        k = 16 to 32, they took longer than B in place up to 20 rows) */
-    if (copy_min > 0 && m > mt_few_rows(k * n, bits)
+    if (copy_min > 0 && m > tiles_few_rows(k * n, bits)
             && k > (m >= 32 ? 15 : 32)
             && 8 * (k * n) >= copy_min * (m >= 32 ? 1 : m >= 12 ? 8
                                           : NMOD_MAT_HAVE_MUL_U52 ? 32 : 16))
@@ -1226,7 +1232,7 @@ _nmod_mat_mul_tiles_route(slong m, slong k, slong n, ulong modn, int acc)
 
 /* returns the power R of 2 modulo n that multiplies A (except for FP) */
 static ulong
-mt_ctx_init0(mt_ctx_struct * K, slong k, int kind, nmod_t mod)
+tiles_ctx_init0(tiles_ctx_struct * K, slong k, int kind, nmod_t mod)
 {
     const ulong n = mod.n;
     const int bits = FLINT_BIT_COUNT(n);
@@ -1261,7 +1267,7 @@ mt_ctx_init0(mt_ctx_struct * K, slong k, int kind, nmod_t mod)
         /* from lo at most to below N */
         while (lo >> K->nf >= N)
             K->nf++;
-        FLINT_ASSERT(K->nf <= MT_NC);
+        FLINT_ASSERT(K->nf <= TILES_NC);
         for (i = 0; i < K->nf; i++)
             K->fs[i] = vmu_set1(N << (K->nf - 1 - i));
 
@@ -1301,9 +1307,9 @@ mt_ctx_init0(mt_ctx_struct * K, slong k, int kind, nmod_t mod)
         FLINT_ASSERT(K->F >= 1);
 
         /* with R = 2^(2s), the result is below (1 + c) n */
-        c = mt_mul_ceil(k, n, 2 * s);
+        c = tiles_mul_ceil(k, n, 2 * s);
         K->more = (k > K->F || c > 3);
-        K->nc = K->more ? 1 : mt_clog2(1 + c);
+        K->nc = K->more ? 1 : tiles_clog2(1 + c);
         for (i = 0; i < K->nc; i++)
             K->cs[i] = vmu_set1(n << (K->nc - 1 - i));
 
@@ -1340,11 +1346,11 @@ mt_ctx_init0(mt_ctx_struct * K, slong k, int kind, nmod_t mod)
 #if NMOD_MAT_HAVE_MUL_U52
     if (kind == NMOD_MAT_TILES_U52)
     {
-        const ulong c = mt_mul_ceil(k, n, 52);
+        const ulong c = tiles_mul_ceil(k, n, 52);
 
         K->more = (c > 4);
-        K->nc = K->more ? 0 : mt_clog2(c);
-        FLINT_ASSERT(K->nc <= MT_NC);
+        K->nc = K->more ? 0 : tiles_clog2(c);
+        FLINT_ASSERT(K->nc <= TILES_NC);
         for (i = 0; i < K->nc; i++)
             K->cs[i] = vmu_set1(n << (K->nc - 1 - i));
         K->ninv = vmu_set1(ninv);
@@ -1369,9 +1375,9 @@ mt_ctx_init0(mt_ctx_struct * K, slong k, int kind, nmod_t mod)
 /* the constant that multiplies A: R, and for even n = 2^e np, the constant
    that is R modulo np and 1 modulo 2^e */
 static ulong
-mt_ctx_init(mt_ctx_struct * K, slong k, int kind, nmod_t mod)
+tiles_ctx_init(tiles_ctx_struct * K, slong k, int kind, nmod_t mod)
 {
-    ulong R = mt_ctx_init0(K, k, kind, mod);
+    ulong R = tiles_ctx_init0(K, k, kind, mod);
 
     if (K->e)
     {
@@ -1385,8 +1391,8 @@ mt_ctx_init(mt_ctx_struct * K, slong k, int kind, nmod_t mod)
 
 /* the prepared entries of m rows of A */
 static void
-mt_prepare(ulong * at, double * aux, const ulong * A, slong stride, slong m,
-           slong k, ulong R, int neg, const mt_ctx_struct * K, nmod_t mod)
+tiles_prepare(ulong * at, double * aux, const ulong * A, slong stride, slong m,
+              slong k, ulong R, int neg, const tiles_ctx_struct * K, nmod_t mod)
 {
     const ulong n = mod.n;
     const slong N = m * k;
@@ -1418,7 +1424,7 @@ mt_prepare(ulong * at, double * aux, const ulong * A, slong stride, slong m,
     }
 
     /* several words per entry: first in the last N words of the space */
-    ulong * t = at + (MT_WORDS(K->kind) - 1) * N;
+    ulong * t = at + (TILES_WORDS(K->kind) - 1) * N;
 
     if (stride != k && m > 1)
     {
@@ -1460,35 +1466,36 @@ mt_prepare(ulong * at, double * aux, const ulong * A, slong stride, slong m,
     }
 }
 
-/* k <= MT_K rows of B, at b */
+/* k <= TILES_K rows of B, at b */
 static void
-mt_mul(ulong * D, slong dstride, const ulong * C, slong cstride,
-       const ulong * A, slong astride, slong m, slong k,
-       const ulong * B, slong bstride, slong n, nmod_t mod, int neg,
-       int kind, int copy, const mt_rows_f * rows)
+tiles_mul(ulong * D, slong dstride, const ulong * C, slong cstride,
+          const ulong * A, slong astride, slong m, slong k,
+          const ulong * B, slong bstride, slong n, nmod_t mod, int neg,
+          int kind, int copy, const tiles_rows_f * rows)
 {
     /* words per prepared entry, rows per block, columns per block (with no
        division for small shapes) */
-    const slong w = MT_WORDS(kind), rm = MT_ROWS_MAX(kind);
-    const slong mb = (m <= rm || 2 * rm * w * k > MT_BUF) ? rm
-                         : MT_BUF / (rm * w * k) * rm;
+    const slong w = TILES_WORDS(kind), rm = TILES_ROWS_MAX(kind);
+    const slong mb = (m <= rm || 2 * rm * w * k > TILES_BUF) ? rm
+                         : TILES_BUF / (rm * w * k) * rm;
     slong nb;
-    /* few columns, B ending just before the end of a page: see MT_PAGE_CROSS */
+    /* few columns, B ending just before the end of a page: see
+       TILES_PAGE_CROSS */
     if (n <= 4 * VMU_VL && n % VMU_VL != 0
-            && MT_PAGE_CROSS(B + (k - 1) * bstride + n - n % VMU_VL))
+            && TILES_PAGE_CROSS(B + (k - 1) * bstride + n - n % VMU_VL))
         copy = 1;
     nb = copy
-        ? FLINT_MAX(MT_BLOCK_COPY_COLS,
-                    MT_BLOCK_COPY / (6 * VMU_VL * k) * (6 * VMU_VL))
-        : (n < 2 * MT_BLOCK_COLS) ? MT_BLOCK_COLS
-        : FLINT_MAX(MT_BLOCK_COLS,
-                    MT_BLOCK / (6 * VMU_VL * k) * (6 * VMU_VL));
-    ulong at[MT_AT_LEN], R, * P = NULL;
-    double aux[MT_BUF];
+        ? FLINT_MAX(TILES_BLOCK_COPY_COLS,
+                    TILES_BLOCK_COPY / (6 * VMU_VL * k) * (6 * VMU_VL))
+        : (n < 2 * TILES_BLOCK_COLS) ? TILES_BLOCK_COLS
+        : FLINT_MAX(TILES_BLOCK_COLS,
+                    TILES_BLOCK / (6 * VMU_VL * k) * (6 * VMU_VL));
+    ulong at[TILES_AT_LEN], R, * P = NULL;
+    double aux[TILES_BUF];
     slong i, i0, i1, j, j0, j1, r, l;
-    mt_ctx_struct K;
+    tiles_ctx_struct K;
 
-    R = mt_ctx_init(&K, k, kind, mod);
+    R = tiles_ctx_init(&K, k, kind, mod);
     if (neg)
         R = nmod_neg(R, mod);
 
@@ -1517,8 +1524,8 @@ mt_mul(ulong * D, slong dstride, const ulong * C, slong cstride,
         for (i0 = 0; i0 < m; i0 = i1)
         {
             i1 = FLINT_MIN(m, i0 + mb);
-            mt_prepare(at, aux, A + i0 * astride, astride, i1 - i0, k, R,
-                       neg, &K, mod);
+            tiles_prepare(at, aux, A + i0 * astride, astride, i1 - i0, k, R,
+                          neg, &K, mod);
 
             for (j = 0; j < j1 - j0; j += l)
             {
@@ -1528,8 +1535,8 @@ mt_mul(ulong * D, slong dstride, const ulong * C, slong cstride,
 
                 for (i = i0; i < i1; i += r)
                 {
-                    ulong * d[MT_R];
-                    const ulong * c[MT_R];
+                    ulong * d[TILES_R];
+                    const ulong * c[TILES_R];
                     slong t;
 
                     r = FLINT_MIN(rm, i1 - i);
@@ -1556,24 +1563,24 @@ _nmod_mat_mul_tiles(ulong * D, slong dstride, const ulong * C, slong cstride,
                     const ulong * A, slong astride, slong m, slong k,
                     const nmod_mat_t B, int neg, int kind, int copy)
 {
-    const mt_rows_f * rows;
+    const tiles_rows_f * rows;
     slong l, kl;
 
-    if (k < 1 || !mt_kind_suits(kind, B->mod.n))
+    if (k < 1 || !tiles_kind_suits(kind, B->mod.n))
         return 0;
 
     switch (kind)
     {
-        case NMOD_MAT_TILES_U32: rows = mt_u32_rows; break;
-        case NMOD_MAT_TILES_FP: rows = mt_fp_rows; break;
-        case NMOD_MAT_TILES_D2: rows = mt_d2_rows; break;
+        case NMOD_MAT_TILES_U32: rows = tiles_u32_rows; break;
+        case NMOD_MAT_TILES_FP: rows = tiles_fp_rows; break;
+        case NMOD_MAT_TILES_D2: rows = tiles_d2_rows; break;
 #if !NMOD_MAT_HAVE_MUL_U52
-        case NMOD_MAT_TILES_D3: rows = mt_d3_rows; break;
+        case NMOD_MAT_TILES_D3: rows = tiles_d3_rows; break;
 #endif
 #if NMOD_MAT_HAVE_MUL_U52
-        case NMOD_MAT_TILES_LO26: rows = mt_lo26_rows; break;
-        case NMOD_MAT_TILES_U52: rows = mt_u52_rows; break;
-        case NMOD_MAT_TILES_I64: rows = mt_i64_rows; break;
+        case NMOD_MAT_TILES_LO26: rows = tiles_lo26_rows; break;
+        case NMOD_MAT_TILES_U52: rows = tiles_u52_rows; break;
+        case NMOD_MAT_TILES_I64: rows = tiles_i64_rows; break;
 #endif
         default: return 0;
     }
@@ -1583,10 +1590,10 @@ _nmod_mat_mul_tiles(ulong * D, slong dstride, const ulong * C, slong cstride,
 
     for (l = 0; l < k; l += kl)
     {
-        kl = FLINT_MIN(MT_K, k - l);
-        mt_mul(D, dstride, C, cstride, A + l, astride, m, kl,
-               nmod_mat_entry_ptr(B, l, 0), B->stride, B->c, B->mod, neg,
-               kind, copy, rows);
+        kl = FLINT_MIN(TILES_K, k - l);
+        tiles_mul(D, dstride, C, cstride, A + l, astride, m, kl,
+                  nmod_mat_entry_ptr(B, l, 0), B->stride, B->c, B->mod, neg,
+                  kind, copy, rows);
         C = D;
         cstride = dstride;
     }
