@@ -1261,6 +1261,8 @@ _gr_series_arb_wrapper_c2_flag(gr_series_t res, const gr_series_t s, const gr_se
 
     xlen = GR_SERIES_POLY(x)->length;
     xerr = GR_SERIES_ERROR(x);
+    xlen = FLINT_MAX(xlen, GR_SERIES_POLY(s)->length);
+    xerr = FLINT_MIN(xerr, GR_SERIES_ERROR(s));
     err = xerr;
 
     len = FLINT_MIN(GR_SERIES_PREC(ctx), err);
@@ -1524,6 +1526,10 @@ gr_series_beta_lower(gr_series_t res, const gr_series_t a, const gr_series_t b, 
 
     xlen = GR_SERIES_POLY(x)->length;
     xerr = GR_SERIES_ERROR(x);
+    xlen = FLINT_MAX(xlen, GR_SERIES_POLY(a)->length);
+    xerr = FLINT_MIN(xerr, GR_SERIES_ERROR(a));
+    xlen = FLINT_MAX(xlen, GR_SERIES_POLY(b)->length);
+    xerr = FLINT_MIN(xerr, GR_SERIES_ERROR(b));
     err = xerr;
 
     len = FLINT_MIN(GR_SERIES_PREC(ctx), err);
@@ -1585,6 +1591,8 @@ gr_series_polylog(gr_series_t res, const gr_series_t s, const gr_series_t z, gr_
 
     xlen = GR_SERIES_POLY(s)->length;
     xerr = GR_SERIES_ERROR(s);
+    xlen = FLINT_MAX(xlen, GR_SERIES_POLY(z)->length);
+    xerr = FLINT_MIN(xerr, GR_SERIES_ERROR(z));
     err = xerr;
 
     len = FLINT_MIN(GR_SERIES_PREC(ctx), err);
@@ -1628,6 +1636,8 @@ gr_series_hurwitz_zeta(gr_series_t res, const gr_series_t s, const gr_series_t z
 
     xlen = GR_SERIES_POLY(s)->length;
     xerr = GR_SERIES_ERROR(s);
+    xlen = FLINT_MAX(xlen, GR_SERIES_POLY(z)->length);
+    xerr = FLINT_MIN(xerr, GR_SERIES_ERROR(z));
     err = xerr;
 
     len = FLINT_MIN(GR_SERIES_PREC(ctx), err);
@@ -1730,6 +1740,8 @@ gr_series_jacobi_theta(gr_series_t res1, gr_series_t res2, gr_series_t res3, gr_
 
     xlen = GR_SERIES_POLY(x)->length;
     xerr = GR_SERIES_ERROR(x);
+    xlen = FLINT_MAX(xlen, GR_SERIES_POLY(tau)->length);
+    xerr = FLINT_MIN(xerr, GR_SERIES_ERROR(tau));
     err = xerr;
 
     len = FLINT_MIN(GR_SERIES_PREC(ctx), err);
@@ -1879,6 +1891,8 @@ gr_series_weierstrass_p(gr_series_t res, const gr_series_t x, const gr_series_t 
 
     xlen = GR_SERIES_POLY(x)->length;
     xerr = GR_SERIES_ERROR(x);
+    xlen = FLINT_MAX(xlen, GR_SERIES_POLY(tau)->length);
+    xerr = FLINT_MIN(xerr, GR_SERIES_ERROR(tau));
     err = xerr;
 
     len = FLINT_MIN(GR_SERIES_PREC(ctx), err);
