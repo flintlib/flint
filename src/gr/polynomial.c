@@ -627,9 +627,54 @@ polynomial_other_mul(gr_poly_t res, gr_srcptr x, gr_ctx_t x_ctx, const gr_poly_t
     }
 }
 
+/* Whether c is not a zero divisor (c / c is unique); T_UNKNOWN if this
+   cannot be decided. */
+static truth_t
+_polynomial_coeff_is_not_zero_divisor(gr_srcptr c, gr_ctx_t R)
+{
+    gr_ptr t;
+    int status;
+
+    if (gr_ctx_is_integral_domain(R) == T_TRUE)
+        return truth_not(gr_is_zero(c, R));
+
+    GR_TMP_INIT(t, R);
+    status = gr_div(t, c, c, R);
+    GR_TMP_CLEAR(t, R);
+
+    return (status == GR_SUCCESS) ? T_TRUE : T_UNKNOWN;
+}
+
 static int
 polynomial_div(gr_poly_t res, const gr_poly_t x, const gr_poly_t y, const gr_ctx_t ctx)
 {
+    if (y->length == 0)
+    {
+        /* 0 / 0 = 0 in the zero ring */
+        truth_t is_zero = gr_ctx_is_zero_ring(POLYNOMIAL_ELEM_CTX(ctx));
+
+        if (is_zero == T_TRUE)
+            return gr_poly_zero(res, POLYNOMIAL_ELEM_CTX(ctx));
+
+        return (is_zero == T_FALSE) ? GR_DOMAIN : GR_UNABLE;
+    }
+
+    if (y->length == 1 && x->length == 0)
+    {
+        /* 0 / c is unique only if c is not a zero divisor */
+        gr_ptr t;
+        int status;
+
+        GR_TMP_INIT(t, POLYNOMIAL_ELEM_CTX(ctx));
+        status = gr_div(t, t, y->coeffs, POLYNOMIAL_ELEM_CTX(ctx));
+        GR_TMP_CLEAR(t, POLYNOMIAL_ELEM_CTX(ctx));
+
+        if (status == GR_SUCCESS)
+            status = gr_poly_zero(res, POLYNOMIAL_ELEM_CTX(ctx));
+
+        return status;
+    }
+
     if (y->length == 1)
     {
         if (res == y)
@@ -651,6 +696,19 @@ polynomial_div(gr_poly_t res, const gr_poly_t x, const gr_poly_t y, const gr_ctx
     {
         gr_poly_t r;
         int status;
+        int x_shorter = (x->length < y->length);
+        truth_t lc_regular = T_UNKNOWN;
+
+        /* Long division gives the unique quotient, or proves that there
+           is none, when lc(y) is not a zero divisor. Otherwise, a
+           quotient may exist although long division fails (3 / (3 + 2x)
+           = 3 over Z/6Z), and a quotient found when x is shorter than y
+           (x = 0) need not be unique (0 / (4x) over Z/6Z). This is
+           checked after the division unless res aliases y. */
+        if (res == y)
+            lc_regular = _polynomial_coeff_is_not_zero_divisor(gr_poly_coeff_srcptr(y,
+                y->length - 1, POLYNOMIAL_ELEM_CTX(ctx)), POLYNOMIAL_ELEM_CTX(ctx));
+
         gr_poly_init(r, POLYNOMIAL_ELEM_CTX(ctx));
         /* todo: gr_poly_divides */
         status = gr_poly_divrem(res, r, x, y, POLYNOMIAL_ELEM_CTX(ctx));
@@ -665,6 +723,16 @@ polynomial_div(gr_poly_t res, const gr_poly_t x, const gr_poly_t y, const gr_ctx
                 status = GR_UNABLE;
         }
 
+        if (status == GR_DOMAIN || (status == GR_SUCCESS && x_shorter))
+        {
+            if (res != y)
+                lc_regular = _polynomial_coeff_is_not_zero_divisor(gr_poly_coeff_srcptr(y,
+                    y->length - 1, POLYNOMIAL_ELEM_CTX(ctx)), POLYNOMIAL_ELEM_CTX(ctx));
+
+            if (lc_regular != T_TRUE)
+                status = GR_UNABLE;
+        }
+
         gr_poly_clear(r, POLYNOMIAL_ELEM_CTX(ctx));
         return status;
     }
@@ -673,6 +741,17 @@ polynomial_div(gr_poly_t res, const gr_poly_t x, const gr_poly_t y, const gr_ctx
 static int
 polynomial_divexact(gr_poly_t res, const gr_poly_t x, const gr_poly_t y, const gr_ctx_t ctx)
 {
+    if (y->length == 0)
+    {
+        /* 0 / 0 = 0 in the zero ring */
+        truth_t is_zero = gr_ctx_is_zero_ring(POLYNOMIAL_ELEM_CTX(ctx));
+
+        if (is_zero == T_TRUE)
+            return gr_poly_zero(res, POLYNOMIAL_ELEM_CTX(ctx));
+
+        return (is_zero == T_FALSE) ? GR_DOMAIN : GR_UNABLE;
+    }
+
     return gr_poly_divexact(res, x, y, POLYNOMIAL_ELEM_CTX(ctx));
 }
 

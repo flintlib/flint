@@ -10,6 +10,7 @@
 */
 
 #include "fmpz_poly.h"
+#include "mpoly.h"
 #include "fmpz_mpoly.h"
 #include "gr_generic.h"
 
@@ -19,6 +20,7 @@
 #include "t-fmpz_poly_evaluate.c"
 #include "t-poly_factor.c"
 #include "t-pow.c"
+#include "t-zero_ring.c"
 
 /* Array of test functions ***************************************************/
 
@@ -27,7 +29,8 @@ test_struct tests[] =
     TEST_FUNCTION(gr_generic_fmpz_mpoly_evaluate),
     TEST_FUNCTION(gr_generic_fmpz_poly_evaluate),
     TEST_FUNCTION(gr_generic_poly_factor),
-    TEST_FUNCTION(gr_generic_pow)
+    TEST_FUNCTION(gr_generic_pow),
+    TEST_FUNCTION(gr_generic_zero_ring)
 };
 
 /* main function *************************************************************/

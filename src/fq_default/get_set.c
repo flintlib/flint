@@ -60,7 +60,7 @@ void fq_default_get_fmpz_poly(fmpz_poly_t poly,
         ulong mod = fq_zech_ctx_prime(FQ_DEFAULT_CTX_FQ_ZECH(ctx));
         nmod_poly_init(p, mod);
         fq_zech_get_nmod_poly(p, op->fq_zech, FQ_DEFAULT_CTX_FQ_ZECH(ctx));
-        fmpz_poly_set_nmod_poly(poly, p);
+        fmpz_poly_set_nmod_poly_unsigned(poly, p);
         nmod_poly_clear(p);
     }
     else if (_FQ_DEFAULT_TYPE(ctx) == _FQ_DEFAULT_FQ_NMOD)
@@ -69,7 +69,7 @@ void fq_default_get_fmpz_poly(fmpz_poly_t poly,
         ulong mod = fq_nmod_ctx_prime(FQ_DEFAULT_CTX_FQ_NMOD(ctx));
         nmod_poly_init(p, mod);
         fq_nmod_get_nmod_poly(p, op->fq_nmod, FQ_DEFAULT_CTX_FQ_NMOD(ctx));
-        fmpz_poly_set_nmod_poly(poly, p);
+        fmpz_poly_set_nmod_poly_unsigned(poly, p);
         nmod_poly_clear(p);
     }
     else if (_FQ_DEFAULT_TYPE(ctx) == _FQ_DEFAULT_NMOD)

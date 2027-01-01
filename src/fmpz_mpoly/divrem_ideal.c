@@ -696,7 +696,28 @@ exp_overflow:
 
 }
 
-/* Assumes divisor polys don't alias any output polys */
+/* whether an output aliases an input in a way the division below does not
+   handle (the remainder may alias the dividend) */
+static int
+_fmpz_mpoly_divrem_ideal_aliased(fmpz_mpoly_struct * const * q,
+        const fmpz_mpoly_struct * r, const fmpz_mpoly_struct * poly2,
+        fmpz_mpoly_struct * const * poly3, slong len)
+{
+    slong i, j;
+
+    for (i = 0; i < len; i++)
+    {
+        if (r == poly3[i] || q[i] == poly2)
+            return 1;
+
+        for (j = 0; j < len; j++)
+            if (q[i] == poly3[j])
+                return 1;
+    }
+
+    return 0;
+}
+
 void fmpz_mpoly_divrem_ideal_monagan_pearce(fmpz_mpoly_struct ** q, fmpz_mpoly_t r,
     const fmpz_mpoly_t poly2, fmpz_mpoly_struct * const * poly3, slong len,
                                                     const fmpz_mpoly_ctx_t ctx)
@@ -712,6 +733,34 @@ void fmpz_mpoly_divrem_ideal_monagan_pearce(fmpz_mpoly_struct ** q, fmpz_mpoly_t
    fmpz_mpoly_t temp2;
    fmpz_mpoly_struct * tr;
    TMP_INIT;
+
+   if (_fmpz_mpoly_divrem_ideal_aliased(q, r, poly2, poly3, len))
+   {
+       fmpz_mpoly_struct * TQ, ** TQarr;
+       fmpz_mpoly_t TR2;
+
+       TQ = (fmpz_mpoly_struct *) flint_malloc(len*sizeof(fmpz_mpoly_struct));
+       TQarr = (fmpz_mpoly_struct **) flint_malloc(len*sizeof(fmpz_mpoly_struct *));
+       for (i = 0; i < len; i++)
+       {
+           fmpz_mpoly_init(TQ + i, ctx);
+           TQarr[i] = TQ + i;
+       }
+       fmpz_mpoly_init(TR2, ctx);
+
+       fmpz_mpoly_divrem_ideal_monagan_pearce(TQarr, TR2, poly2, poly3, len, ctx);
+
+       for (i = 0; i < len; i++)
+       {
+           fmpz_mpoly_swap(q[i], TQ + i, ctx);
+           fmpz_mpoly_clear(TQ + i, ctx);
+       }
+       fmpz_mpoly_swap(r, TR2, ctx);
+       fmpz_mpoly_clear(TR2, ctx);
+       flint_free(TQ);
+       flint_free(TQarr);
+       return;
+   }
 
    /* check none of the divisor polynomials is zero */
    for (i = 0; i < len; i++)

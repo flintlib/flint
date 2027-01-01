@@ -89,5 +89,66 @@ TEST_FUNCTION_START(fmpz_poly_CRT_ui, state)
         fmpz_clear(mod);
     }
 
+    /* Output not aliased with poly1, inputs of different lengths */
+    for (i = 0; i < 1000 * flint_test_multiplier(); i++)
+    {
+        fmpz_poly_t A, B, C, D;
+        nmod_poly_t Amod, Bmod;
+        fmpz_t m1;
+        ulong p;
+        int sign;
+
+        fmpz_poly_init(A);
+        fmpz_poly_init(B);
+        fmpz_poly_init(C);
+        fmpz_poly_init(D);
+        fmpz_init(m1);
+
+        sign = n_randint(state, 2);
+        p = n_randtest_prime(state, 0);
+
+        do {
+            fmpz_randtest_unsigned(m1, state, 1 + n_randint(state, 200));
+            fmpz_add_ui(m1, m1, 1);
+        } while (fmpz_fdiv_ui(m1, p) == 0);
+
+        fmpz_poly_randtest(A, state, n_randint(state, 20), 300);
+        fmpz_poly_scalar_mod_fmpz(A, A, m1);
+
+        nmod_poly_init(Amod, p);
+        nmod_poly_init(Bmod, p);
+        nmod_poly_randtest(Amod, state, n_randint(state, 20));
+
+        fmpz_poly_randtest(C, state, n_randint(state, 20), 100);
+        fmpz_poly_CRT_ui(C, A, m1, Amod, sign);
+
+        fmpz_poly_set(D, A);
+        fmpz_poly_CRT_ui(D, D, m1, Amod, sign);
+
+        /* check the congruences */
+        fmpz_poly_scalar_mod_fmpz(B, C, m1);
+        fmpz_poly_get_nmod_poly(Bmod, C);
+
+        if (!fmpz_poly_equal(C, D) || !fmpz_poly_equal(B, A)
+                || !nmod_poly_equal(Bmod, Amod))
+        {
+            flint_printf("FAIL (no aliasing):\n");
+            flint_printf("A = "), fmpz_poly_print(A), flint_printf("\n");
+            flint_printf("Amod = "), nmod_poly_print(Amod), flint_printf("\n");
+            flint_printf("C = "), fmpz_poly_print(C), flint_printf("\n");
+            flint_printf("D = "), fmpz_poly_print(D), flint_printf("\n");
+            fflush(stdout);
+            flint_abort();
+        }
+
+        nmod_poly_clear(Amod);
+        nmod_poly_clear(Bmod);
+        fmpz_poly_clear(A);
+        fmpz_poly_clear(B);
+        fmpz_poly_clear(C);
+        fmpz_poly_clear(D);
+        fmpz_clear(m1);
+    }
+
     TEST_FUNCTION_END(state);
 }

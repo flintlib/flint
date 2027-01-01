@@ -45,7 +45,10 @@ void acb_hypgeom_beta_lower(acb_t res,
         return;
     }
 
-    if (acb_is_one(z) && arb_is_positive(acb_realref(b)))
+    /* (for nonpositive integer a, B(a,b;1) is only defined as the
+       terminating series: the gamma functions have poles) */
+    if (acb_is_one(z) && arb_is_positive(acb_realref(b)) &&
+        (regularized || !acb_is_int(a) || arf_sgn(arb_midref(acb_realref(a))) > 0))
     {
         if (regularized)
             acb_one(res);

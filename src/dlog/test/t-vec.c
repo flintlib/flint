@@ -47,6 +47,30 @@ TEST_FUNCTION_START(dlog_vec, state)
         dlog_vec_sieve };
     char * n[4] = { "trivial", "loop", "eratos", "sieve" };
 
+    /* very short vectors (checked for out-of-bounds writes by ASan) */
+    for (nv = 0; nv <= 3; nv++)
+    {
+        ulong p, a, *v;
+        nmod_t mod, order;
+
+        for (f = 1; f < nf; f++)
+        {
+            p = n_randprime(state, 2 + n_randint(state, 20), 0);
+            a = n_primitive_root_prime(p);
+            nmod_init(&mod, p);
+            nmod_init(&order, p - 1);
+            v = flint_malloc(FLINT_MAX(nv, 1) * sizeof(ulong));
+            dlog_vec_fill(v, nv, 0);
+            (func[f])(v, nv, a, 1, mod, p - 1, order);
+            if (nv >= 2 && v[1] != 0)
+            {
+                flint_printf("FAIL: log(1) != 0 with nv = %wd (%s)\n", nv, n[f]);
+                flint_abort();
+            }
+            flint_free(v);
+        }
+    }
+
     for (bits = 10; bits <= FLINT_MIN(35, FLINT_BITS); bits += 5)
     {
 

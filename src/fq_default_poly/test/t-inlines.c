@@ -147,5 +147,26 @@ TEST_FUNCTION_START(fq_default_poly_inlines, state)
         fmpz_clear(p);
     }
 
+    /* make_monic maps zero to zero, for every representation */
+    for (i = 0; i < 5; i++)
+    {
+        fmpz_t p;
+        fq_default_ctx_t ctx;
+        fq_default_poly_t a;
+
+        fmpz_init_set_ui(p, 7);
+        fq_default_ctx_init_type(ctx, p, i < 3 ? 2 : 1, "a", i + 1);
+        fq_default_poly_init(a, ctx);
+
+        fq_default_poly_randtest_not_zero(a, state, 5, ctx);
+        fq_default_poly_zero(a, ctx);
+        fq_default_poly_make_monic(a, a, ctx);
+        FLINT_TEST(fq_default_poly_is_zero(a, ctx));
+
+        fq_default_poly_clear(a, ctx);
+        fq_default_ctx_clear(ctx);
+        fmpz_clear(p);
+    }
+
     TEST_FUNCTION_END(state);
 }

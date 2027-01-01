@@ -13,6 +13,7 @@
 
 #include "t-add.c"
 #include "t-assign.c"
+#include "t-ctx_fprint.c"
 #include "t-ctx_init.c"
 #include "t-div.c"
 #include "t-frobenius.c"
@@ -44,6 +45,7 @@ test_struct tests[] =
 {
     TEST_FUNCTION(fq_nmod_add),
     TEST_FUNCTION(fq_nmod_assign),
+    TEST_FUNCTION(fq_nmod_ctx_fprint),
     TEST_FUNCTION(fq_nmod_ctx_init),
     TEST_FUNCTION(fq_nmod_div),
     TEST_FUNCTION(fq_nmod_frobenius),

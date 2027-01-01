@@ -56,6 +56,7 @@
 #include "t-invmod.c"
 #include "t-inv_series.c"
 #include "t-invsqrt_series.c"
+#include "t-make_monic_f.c"
 #include "t-minpoly.c"
 #include "t-mul.c"
 #include "t-mulhigh.c"
@@ -131,6 +132,7 @@ test_struct tests[] =
     TEST_FUNCTION(fmpz_mod_poly_invmod),
     TEST_FUNCTION(fmpz_mod_poly_inv_series),
     TEST_FUNCTION(fmpz_mod_poly_invsqrt_series),
+    TEST_FUNCTION(fmpz_mod_poly_make_monic_f),
     TEST_FUNCTION(fmpz_mod_poly_minpoly),
     TEST_FUNCTION(fmpz_mod_poly_mul),
     TEST_FUNCTION(fmpz_mod_poly_mulhigh),

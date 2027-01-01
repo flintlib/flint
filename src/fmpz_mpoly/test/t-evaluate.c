@@ -438,5 +438,47 @@ TEST_FUNCTION_START(fmpz_mpoly_evaluate, state)
         fmpz_clear(t);
     }
 
+    /* Check that evalone fails rather than throws for huge powers */
+    for (i = 0; i < 10 * flint_test_multiplier(); i++)
+    {
+        fmpz_mpoly_ctx_t ctx;
+        fmpz_mpoly_t f, g;
+        fmpz_t v;
+        ulong e;
+        slong var;
+
+        fmpz_mpoly_ctx_init_rand(ctx, state, 4);
+        if (ctx->minfo->nvars < 1)
+        {
+            fmpz_mpoly_ctx_clear(ctx);
+            continue;
+        }
+
+        fmpz_mpoly_init(f, ctx);
+        fmpz_mpoly_init(g, ctx);
+        fmpz_init(v);
+
+        var = n_randint(state, ctx->minfo->nvars);
+        e = (UWORD(1) << (FLINT_BITS - 3)) + n_randint(state, UWORD(1) << (FLINT_BITS - 3));
+        fmpz_mpoly_gen(f, var, ctx);
+        fmpz_mpoly_pow_ui(f, f, e, ctx);
+        fmpz_mpoly_add_ui(f, f, 1, ctx);
+        fmpz_randtest_not_zero(v, state, 100);
+        if (fmpz_is_pm1(v))
+            fmpz_set_ui(v, 2);
+
+        if (fmpz_mpoly_evaluate_one_fmpz(g, f, var, v, ctx))
+        {
+            flint_printf("FAIL: Check evalone fails for huge powers\ni: %wd\n", i);
+            fflush(stdout);
+            flint_abort();
+        }
+
+        fmpz_mpoly_clear(f, ctx);
+        fmpz_mpoly_clear(g, ctx);
+        fmpz_clear(v);
+        fmpz_mpoly_ctx_clear(ctx);
+    }
+
     TEST_FUNCTION_END(state);
 }

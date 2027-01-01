@@ -55,5 +55,30 @@ TEST_FUNCTION_START(fmpz_mpoly_get_set_str_pretty, state)
         }
     }
 
+    /* a division by zero is a parse error */
+    {
+        fmpz_mpoly_ctx_t ctx;
+        fmpz_mpoly_t f;
+        const char * vars[] = {"x", "y"};
+        const char * strs[] = {"1/0", "x/(y - y)", "0/0", "(x + 1)/(0*y)"};
+        slong j;
+
+        fmpz_mpoly_ctx_init(ctx, 2, ORD_DEGLEX);
+        fmpz_mpoly_init(f, ctx);
+
+        for (j = 0; j < 4; j++)
+        {
+            if (fmpz_mpoly_set_str_pretty(f, strs[j], vars, ctx) != -1)
+            {
+                flint_printf("FAIL: division by zero\n%s\n", strs[j]);
+                fflush(stdout);
+                flint_abort();
+            }
+        }
+
+        fmpz_mpoly_clear(f, ctx);
+        fmpz_mpoly_ctx_clear(ctx);
+    }
+
     TEST_FUNCTION_END(state);
 }

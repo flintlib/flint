@@ -64,6 +64,7 @@ fmpz_mat_det_modular_given_divisor(fmpz_t det, const fmpz_mat_t A,
     fmpz_mat_det_bound(bound, A);
     fmpz_mul_ui(bound, bound, UWORD(2));  /* accommodate sign */
     fmpz_cdiv_q(bound, bound, d);
+    fmpz_abs(bound, bound);  /* d may be negative */
 
     nmod_mat_init(Amod, n, n, 2);
     fmpz_zero(x);

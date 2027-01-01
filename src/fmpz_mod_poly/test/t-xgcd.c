@@ -205,6 +205,88 @@ TEST_FUNCTION_START(fmpz_mod_poly_xgcd, state)
         fmpz_clear(f);
     }
 
+    /* Outputs with old contents, often a constant input *********************/
+
+    for (i = 0; i < 200 * flint_test_multiplier(); i++)
+    {
+        fmpz_t p, f;
+        fmpz_mod_poly_t a, b, g, s, t, g2, s2, t2;
+
+        fmpz_init(p);
+        fmpz_init(f);
+        fmpz_randprime(p, state, 2 + n_randint(state, 100), 0);
+        fmpz_mod_ctx_set_modulus(ctx, p);
+
+        fmpz_mod_poly_init(a, ctx);
+        fmpz_mod_poly_init(b, ctx);
+        fmpz_mod_poly_init(g, ctx);
+        fmpz_mod_poly_init(s, ctx);
+        fmpz_mod_poly_init(t, ctx);
+        fmpz_mod_poly_init(g2, ctx);
+        fmpz_mod_poly_init(s2, ctx);
+        fmpz_mod_poly_init(t2, ctx);
+
+        fmpz_mod_poly_randtest(a, state, n_randint(state, 3), ctx);
+        fmpz_mod_poly_randtest(b, state, n_randint(state, 20), ctx);
+        if (n_randint(state, 2))
+            fmpz_mod_poly_swap(a, b, ctx);
+
+        fmpz_mod_poly_xgcd(g, s, t, a, b, ctx);
+
+        fmpz_mod_poly_randtest_not_zero(g2, state, 1 + n_randint(state, 20), ctx);
+        fmpz_mod_poly_randtest_not_zero(s2, state, 1 + n_randint(state, 20), ctx);
+        fmpz_mod_poly_randtest_not_zero(t2, state, 1 + n_randint(state, 20), ctx);
+
+        if (n_randint(state, 2))
+            fmpz_mod_poly_xgcd(g2, s2, t2, a, b, ctx);
+        else
+            fmpz_mod_poly_xgcd_euclidean_f(f, g2, s2, t2, a, b, ctx);
+
+        if (!fmpz_mod_poly_equal(g, g2, ctx) ||
+            !fmpz_mod_poly_equal(s, s2, ctx) ||
+            !fmpz_mod_poly_equal(t, t2, ctx))
+        {
+            flint_printf("FAIL (old contents):\n");
+            fmpz_mod_poly_print(a, ctx), flint_printf("\n\n");
+            fmpz_mod_poly_print(b, ctx), flint_printf("\n\n");
+            fmpz_mod_poly_print(g, ctx), flint_printf("\n\n");
+            fmpz_mod_poly_print(s, ctx), flint_printf("\n\n");
+            fmpz_mod_poly_print(t, ctx), flint_printf("\n\n");
+            fmpz_mod_poly_print(g2, ctx), flint_printf("\n\n");
+            fmpz_mod_poly_print(s2, ctx), flint_printf("\n\n");
+            fmpz_mod_poly_print(t2, ctx), flint_printf("\n\n");
+            fflush(stdout);
+            flint_abort();
+        }
+
+        fmpz_mod_poly_mul(s2, s2, a, ctx);
+        fmpz_mod_poly_mul(t2, t2, b, ctx);
+        fmpz_mod_poly_add(s2, s2, t2, ctx);
+
+        if (!fmpz_mod_poly_equal(s2, g, ctx))
+        {
+            flint_printf("FAIL (S*A + T*B != G):\n");
+            fmpz_mod_poly_print(a, ctx), flint_printf("\n\n");
+            fmpz_mod_poly_print(b, ctx), flint_printf("\n\n");
+            fmpz_mod_poly_print(g, ctx), flint_printf("\n\n");
+            fmpz_mod_poly_print(s2, ctx), flint_printf("\n\n");
+            fflush(stdout);
+            flint_abort();
+        }
+
+        fmpz_mod_poly_clear(a, ctx);
+        fmpz_mod_poly_clear(b, ctx);
+        fmpz_mod_poly_clear(g, ctx);
+        fmpz_mod_poly_clear(s, ctx);
+        fmpz_mod_poly_clear(t, ctx);
+        fmpz_mod_poly_clear(g2, ctx);
+        fmpz_mod_poly_clear(s2, ctx);
+        fmpz_mod_poly_clear(t2, ctx);
+
+        fmpz_clear(p);
+        fmpz_clear(f);
+    }
+
     fmpz_mod_ctx_clear(ctx);
 
     TEST_FUNCTION_END(state);

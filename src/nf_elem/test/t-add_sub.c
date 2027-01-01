@@ -215,5 +215,70 @@ TEST_FUNCTION_START(nf_elem_add_sub, state)
         nf_clear(nf);
     }
 
+    /* test _nf_elem_add and _nf_elem_sub against nf_elem_add and nf_elem_sub */
+    for (i = 0; i < 100 * flint_test_multiplier(); i++)
+    {
+        nf_t nf;
+        nf_elem_t a, b, c, t;
+        int sub, alias;
+
+        nf_init_randtest(nf, state, 2 + n_randint(state, 3) * 19, 200);
+
+        nf_elem_init(a, nf);
+        nf_elem_init(b, nf);
+        nf_elem_init(c, nf);
+        nf_elem_init(t, nf);
+
+        nf_elem_randtest(b, state, 200, nf);
+        nf_elem_randtest(c, state, 200, nf);
+
+        sub = n_randint(state, 2);
+        alias = n_randint(state, 2);
+
+        if (sub)
+        {
+            nf_elem_sub(t, b, c, nf);
+            if (alias)
+            {
+                nf_elem_set(a, b, nf);
+                _nf_elem_sub(a, a, c, nf);
+            }
+            else
+                _nf_elem_sub(a, b, c, nf);
+        }
+        else
+        {
+            nf_elem_add(t, b, c, nf);
+            if (alias)
+            {
+                nf_elem_set(a, b, nf);
+                _nf_elem_add(a, a, c, nf);
+            }
+            else
+                _nf_elem_add(a, b, c, nf);
+        }
+
+        nf_elem_canonicalise(a, nf);
+
+        result = (nf_elem_equal(a, t, nf));
+        if (!result)
+        {
+           printf("FAIL (_nf_elem_add, _nf_elem_sub):\n");
+           printf("sub = %d, alias = %d\n", sub, alias);
+           printf("a = "); nf_elem_print_pretty(a, nf, "x"); printf("\n");
+           printf("t = "); nf_elem_print_pretty(t, nf, "x"); printf("\n");
+           printf("b = "); nf_elem_print_pretty(b, nf, "x"); printf("\n");
+           printf("c = "); nf_elem_print_pretty(c, nf, "x"); printf("\n");
+           flint_abort();
+        }
+
+        nf_elem_clear(a, nf);
+        nf_elem_clear(b, nf);
+        nf_elem_clear(c, nf);
+        nf_elem_clear(t, nf);
+
+        nf_clear(nf);
+    }
+
     TEST_FUNCTION_END(state);
 }

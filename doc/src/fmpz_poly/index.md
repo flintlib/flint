@@ -1610,9 +1610,12 @@ cofactors by the Chinese remainder theorem until the identity is
 proved by a size bound.
 
 ::: details
-If both $f$ and $g$ are nonzero, $s$ and $t$ are unique and their
-coefficients are minors of the Sylvester matrix, so they are integers.
-$f$ and $g$ need not be primitive.
+If both $f$ and $g$ are nonzero and not both constant, $s$ and $t$ are
+unique and their coefficients are minors of the Sylvester matrix, so
+they are integers. $f$ and $g$ need not be primitive. If $f$ and $g$
+are both nonzero constants, $r = 1$ and no $s$, $t$ satisfy the degree
+bounds; $s$ and $t$ are then set to constants with $sf + tg = 1$ if
+$\gcd(f, g) = 1$, and to zero otherwise.
 
 The underscore versions require $\mathit{len1} \ge \mathit{len2} > 0$,
 write $\mathit{len2}$ coefficients to $s$ and $\mathit{len1}$ to $t$
@@ -2436,7 +2439,7 @@ void fmpz_poly_set_nmod_poly(fmpz_poly_t res, const nmod_poly_t poly)
 void fmpz_poly_set_nmod_poly_unsigned(fmpz_poly_t res, const nmod_poly_t poly)
 
 Set `res` to the lift of `poly` with coefficients in the symmetric
-range $[-m/2, m/2)$, respectively in $[0, m)$, where $m$ is the
+range $(-m/2, m/2]$, respectively in $[0, m)$, where $m$ is the
 modulus of `poly`.
 :::
 
@@ -2446,7 +2449,7 @@ void _fmpz_poly_CRT_ui(fmpz * res, const fmpz * poly1, slong len1, const fmpz_t 
 
 Set `res` to the polynomial congruent to `(poly1, len1)` modulo $m_1$
 and to `(poly2, len2)` modulo the word-size $m_2$, with coefficients in
-$[0, m_1 m_2)$ if `sign` = 0 and in $[-m_1 m_2/2, m_1 m_2/2)$ if
+$[0, m_1 m_2)$ if `sign` = 0 and in $(-m_1 m_2/2, m_1 m_2/2]$ if
 `sign` = 1, writing $\max(\mathit{len1}, \mathit{len2})$ coefficients.
 The moduli must be coprime. `m2inv` is `n_preinvert_limb(m2)`; the
 `precomp` version also takes $m_1 m_2$ and $c = m_1^{-1} \bmod m_2$,
@@ -2459,7 +2462,8 @@ void fmpz_poly_CRT_ui(fmpz_poly_t res, const fmpz_poly_t poly1, const fmpz_t m1,
 
 Sets `res` to the CRT combination of `poly1` modulo $m_1$ and `poly2`
 modulo its modulus $m_2$, coprime to $m_1$, with coefficients in $[0,
-m_1 m_2)$ if `sign` = 0 and in $[-m_1 m_2/2, m_1 m_2/2)$ if `sign` = 1.
+m_1 m_2)$ if `sign` = 0 and in $(-m_1 m_2/2, m_1 m_2/2]$ if `sign` = 1,
+as for `fmpz_CRT_ui`.
 :::
 
 ## Hensel lifting {#hensel}

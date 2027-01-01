@@ -76,6 +76,25 @@ TEST_FUNCTION_START(acb_mat_solve_triu, state)
             flint_abort();
         }
 
+        /* Check aliasing of the output with the triangular matrix */
+        if (rows == cols)
+        {
+            acb_mat_t T;
+            acb_mat_init(T, rows, rows);
+            acb_mat_set(T, A);
+            acb_mat_solve_triu(T, T, B, unit, prec);
+            if (!acb_mat_equal(T, Y))
+            {
+                flint_printf("FAIL (aliasing with A)\n");
+                flint_printf("A = \n"); acb_mat_printd(A, 10); flint_printf("\n\n");
+                flint_printf("B = \n"); acb_mat_printd(B, 10); flint_printf("\n\n");
+                flint_printf("T = \n"); acb_mat_printd(T, 10); flint_printf("\n\n");
+                flint_printf("Y = \n"); acb_mat_printd(Y, 10); flint_printf("\n\n");
+                flint_abort();
+            }
+            acb_mat_clear(T);
+        }
+
         /* Check aliasing */
         acb_mat_solve_triu(B, A, B, unit, prec);
         if (!acb_mat_equal(B, Y))

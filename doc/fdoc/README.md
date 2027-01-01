@@ -89,6 +89,7 @@ page; it is not included in the PDF. Remove the line to remove the box.
 | `fdoc/static/` | CSS (light/dark), JS (search, theme, mobile nav, citation box, bundles) |
 | `fdoc/stubs/` | Header stubs used when expanding FLINT's headers under other architectures' flags |
 | `fdoc/vendor/katex/` | KaTeX 0.16.29: JS and CSS (MIT, see `LICENSE`), woff2 fonts (SIL Open Font License 1.1, see `fonts/OFL.txt`) |
+| `fdoc/vendor/fonts/` | Text fonts of the HTML pages (SIL Open Font License 1.1, see the `LICENSE` files): IBM Plex Mono, IBM Plex Sans, Source Serif 4. The woff2 files are those published by IBM (npm packages `@ibm/plex-mono` 2.5.0 and `@ibm/plex-sans` 2.0.0) and Adobe (`source-serif` 4.5.1), unchanged: a modified font could not keep its name |
 | `src/index.md` | Home page |
 | `src/<module>/index.md` | Module overview: every prototype + an essentials-only description |
 | `src/<module>/<page>.md` | Hand-written function page (claims functions via `functions:`, all from one section of the overview) or, without `functions:`, a module guide (`summary`, `order`) |
@@ -158,6 +159,8 @@ summary: One sentence.                 (shown only on the cards linking to the p
 `n_mulmod2_preinv`        code; auto-linked when it names a documented symbol
 $ab \bmod n$              inline math;   $$ ... $$ display math
 [](algorithms/shoup)      link with automatic text (page title / "Theorem 2" / symbol)
+[](fmpz_factor)           link to a module, even if there is a symbol of this name
+                          (for the symbol: `fmpz_factor`)
 [text](#thm-correct)      link to a numbered block on this page
 [@GraMol2010]             citation;  [@GraMon1994, §9]  with a locator
 

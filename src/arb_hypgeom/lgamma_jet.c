@@ -314,8 +314,8 @@ _arb_hypgeom_lgamma_jet_stirling(arb_ptr res, const arb_t x, slong j0, slong len
 
 static int _arb_hypgeom_exact_fmpq_use(fmpq_t q, const arb_t x, slong j0, slong len, slong prec);
 
-void
-arb_hypgeom_lgamma_jet(arb_ptr res, const arb_t x, slong j0, slong len, slong prec)
+static void
+_arb_hypgeom_lgamma_jet_noalias(arb_ptr res, const arb_t x, slong j0, slong len, slong prec)
 {
     if (len <= 0)
         return;
@@ -430,6 +430,22 @@ arb_hypgeom_lgamma_jet(arb_ptr res, const arb_t x, slong j0, slong len, slong pr
     }
 
     _arb_hypgeom_lgamma_jet_stirling(res, x, j0, len, prec);
+}
+
+void
+arb_hypgeom_lgamma_jet(arb_ptr res, const arb_t x, slong j0, slong len, slong prec)
+{
+    arb_t t;
+
+    if (len <= 0)
+        return;
+
+    /* (x may alias an entry of res, which is written before x is
+       read for the last time) */
+    arb_init(t);
+    arb_set(t, x);
+    _arb_hypgeom_lgamma_jet_noalias(res, t, j0, len, prec);
+    arb_clear(t);
 }
 
 /* exact x of moderate height as a fraction, if the factorial series

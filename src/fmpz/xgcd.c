@@ -55,7 +55,7 @@ fmpz_xgcd(fmpz_t d, fmpz_t a, fmpz_t b, const fmpz_t f, const fmpz_t g)
         fmpz_init(t2);
 
         /* support aliasing */
-        if (d == f || a == f || sign1 < 0)
+        if (d == f || a == f || b == f || sign1 < 0)
         {
             f1 = t1;
             if (sign1 < 0)
@@ -66,7 +66,7 @@ fmpz_xgcd(fmpz_t d, fmpz_t a, fmpz_t b, const fmpz_t f, const fmpz_t g)
         else
             f1 = (fmpz *) f;
 
-        if (d == g || a == g || sign2 < 0)
+        if (d == g || a == g || b == g || sign2 < 0)
         {
             g1 = t2;
             if (sign2 < 0)

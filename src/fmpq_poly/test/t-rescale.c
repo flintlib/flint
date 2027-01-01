@@ -88,5 +88,47 @@ TEST_FUNCTION_START(fmpq_poly_rescale, state)
         fmpq_clear(a);
     }
 
+    /* Compare with composition with a*x, including a = 0 */
+    for (i = 0; i < 100 * flint_test_multiplier(); i++)
+    {
+        fmpq_poly_t f, g, h;
+        fmpq_t a;
+
+        fmpq_poly_init(f);
+        fmpq_poly_init(g);
+        fmpq_poly_init(h);
+        fmpq_poly_randtest(f, state, n_randint(state, 30), 100);
+
+        fmpq_init(a);
+        if (n_randint(state, 4) == 0)
+            fmpq_zero(a);
+        else
+            fmpq_randtest(a, state, 100);
+
+        fmpq_poly_rescale(g, f, a);
+        fmpq_poly_zero(h);
+        fmpq_poly_set_coeff_fmpq(h, 1, a);
+        fmpq_poly_compose(h, f, h);
+
+        cflags |= fmpq_poly_is_canonical(g) ? 0 : 1;
+        result = (fmpq_poly_equal(g, h) && !cflags);
+        if (!result)
+        {
+            flint_printf("FAIL (comparison with compose):\n");
+            fmpq_poly_debug(f), flint_printf("\n\n");
+            fmpq_poly_debug(g), flint_printf("\n\n");
+            fmpq_poly_debug(h), flint_printf("\n\n");
+            flint_printf("a = "), fmpq_print(a), flint_printf("\n\n");
+            flint_printf("cflags = %wu\n\n", cflags);
+            fflush(stdout);
+            flint_abort();
+        }
+
+        fmpq_poly_clear(f);
+        fmpq_poly_clear(g);
+        fmpq_poly_clear(h);
+        fmpq_clear(a);
+    }
+
     TEST_FUNCTION_END(state);
 }

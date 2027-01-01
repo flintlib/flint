@@ -82,6 +82,18 @@ ca_mat_diagonalization(ca_mat_t D, ca_mat_t P, const ca_mat_t A, ca_ctx_t ctx)
 
     n = ca_mat_nrows(A);
 
+    /* the output matrices are written before A has been read for the
+       last time */
+    if (D == A || P == A)
+    {
+        ca_mat_t T;
+        ca_mat_init(T, n, n, ctx);
+        ca_mat_set(T, A, ctx);
+        result = ca_mat_diagonalization(D, P, T, ctx);
+        ca_mat_clear(T, ctx);
+        return result;
+    }
+
     am = flint_malloc(sizeof(ulong) * n);
     ca_vec_init(eigenvalues, 0, ctx);
 

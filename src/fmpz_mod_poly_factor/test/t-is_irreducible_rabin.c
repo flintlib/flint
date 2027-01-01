@@ -17,8 +17,21 @@
 #include "fmpz_mod_poly.h"
 #include "fmpz_mod_poly_factor.h"
 
+/* fill the stack below the caller with garbage, to expose reads of
+   uninitialised local variables in the functions called next */
+static void
+dirty_stack(void)
+{
+    volatile unsigned char buf[8192];
+    slong i;
+
+    for (i = 0; i < 8192; i++)
+        buf[i] = 0x55;
+}
+
 TEST_FUNCTION_START(fmpz_mod_poly_factor_is_irreducible_rabin, state)
 {
+    void (* volatile flint_dirty_stack)(void) = dirty_stack;
     int iter;
     fmpz_mod_ctx_t ctx;
 
@@ -74,6 +87,50 @@ TEST_FUNCTION_START(fmpz_mod_poly_factor_is_irreducible_rabin, state)
         fmpz_clear(modulus);
         fmpz_mod_poly_clear(poly1, ctx);
         fmpz_mod_poly_clear(poly2, ctx);
+    }
+
+    /* composite modulus, non-invertible leading coefficient */
+    for (iter = 0; iter < 10 * flint_test_multiplier(); iter++)
+    {
+        fmpz_mod_poly_t poly;
+        fmpz_t p, q, modulus, fac, r;
+
+        fmpz_init(p);
+        fmpz_init(q);
+        fmpz_init(modulus);
+        fmpz_init(fac);
+        fmpz_init(r);
+
+        fmpz_set_ui(p, n_randtest_prime(state, 0));
+        fmpz_set_ui(q, n_randtest_prime(state, 0));
+        fmpz_mul(modulus, p, q);
+        fmpz_mod_ctx_set_modulus(ctx, modulus);
+
+        fmpz_mod_poly_init(poly, ctx);
+        fmpz_mod_poly_randtest(poly, state, 3 + n_randint(state, 10), ctx);
+        fmpz_mod_poly_set_coeff_fmpz(poly, FLINT_MAX(poly->length, 3) + n_randint(state, 3), p, ctx);
+
+        /* the bug was a read of uninitialised memory on the stack */
+        flint_dirty_stack();
+
+        fmpz_mod_poly_is_irreducible_rabin_f(fac, poly, ctx);
+
+        fmpz_mod(r, modulus, fac);
+        if (fmpz_is_one(fac) || fmpz_equal(fac, modulus) || !fmpz_is_zero(r))
+        {
+            flint_printf("FAIL (composite modulus):\n");
+            fmpz_mod_poly_print(poly, ctx); flint_printf("\n");
+            flint_printf("fac = "); fmpz_print(fac); flint_printf("\n");
+            fflush(stdout);
+            flint_abort();
+        }
+
+        fmpz_mod_poly_clear(poly, ctx);
+        fmpz_clear(p);
+        fmpz_clear(q);
+        fmpz_clear(modulus);
+        fmpz_clear(fac);
+        fmpz_clear(r);
     }
 
     fmpz_mod_ctx_clear(ctx);

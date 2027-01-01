@@ -225,6 +225,60 @@ TEST_FUNCTION_START(nmod_poly_hgcd, state)
         nmod_poly_clear(t);
     }
 
+    /* an output aliased with an input */
+    for (i = 0; i < 200 * flint_test_multiplier(); i++)
+    {
+        ulong p;
+        slong sgnM, sgnM2;
+        nmod_poly_t a, b;
+        nmod_poly_struct out[6], out2[6];
+        nmod_poly_struct * r[6];
+        int j, k;
+
+        p = n_randtest_prime(state, 0);
+        nmod_poly_init(a, p);
+        nmod_poly_init(b, p);
+        for (j = 0; j < 6; j++)
+        {
+            nmod_poly_init(out + j, p);
+            nmod_poly_init(out2 + j, p);
+            r[j] = out2 + j;
+        }
+
+        nmod_poly_randtest_not_zero(a, state, 2 + n_randint(state, 100));
+        nmod_poly_randtest(b, state, n_randint(state, a->length));
+
+        sgnM = nmod_poly_hgcd(out + 0, out + 1, out + 2, out + 3,
+                              out + 4, out + 5, a, b);
+
+        j = n_randint(state, 6);
+        k = n_randint(state, 2);
+        nmod_poly_set(r[j], k ? b : a);
+
+        if (k)
+            sgnM2 = nmod_poly_hgcd(r[0], r[1], r[2], r[3], r[4], r[5], a, r[j]);
+        else
+            sgnM2 = nmod_poly_hgcd(r[0], r[1], r[2], r[3], r[4], r[5], r[j], b);
+
+        for (k = 0; k < 6; k++)
+        {
+            if (sgnM != sgnM2 || !nmod_poly_equal(out + k, out2 + k))
+            {
+                flint_printf("FAIL (aliasing)\n i = %wd, j = %d, k = %d\n", i, j, k);
+                fflush(stdout);
+                flint_abort();
+            }
+        }
+
+        nmod_poly_clear(a);
+        nmod_poly_clear(b);
+        for (j = 0; j < 6; j++)
+        {
+            nmod_poly_clear(out + j);
+            nmod_poly_clear(out2 + j);
+        }
+    }
+
     TEST_FUNCTION_END(state);
 }
 

@@ -179,6 +179,7 @@ arb_fmpz_poly_complex_roots(acb_ptr roots, const fmpz_poly_t poly, int flags, sl
     fmpz_poly_t poly_deflated;
     acb_ptr roots_deflated;
     int removed_zero;
+    int initial_isolated = 0;
 
     if (fmpz_poly_degree(poly) < 1)
         return;
@@ -256,8 +257,9 @@ arb_fmpz_poly_complex_roots(acb_ptr roots, const fmpz_poly_t poly, int flags, sl
 
         maxiter = FLINT_MIN(4 * deg_deflated + 64, prec);
 
-        /* don't reuse the roots computed with double in case of failure */
-        int new_initial = (prec == initial_prec) || (prec  == 128);
+        /* the roots of the first pass are reused only if it isolated all of
+           them */
+        int new_initial = (prec == initial_prec) || (prec == 128 && !initial_isolated);
 
         if (flags & ARB_FMPZ_POLY_ROOTS_VERBOSE)
         {
@@ -319,6 +321,9 @@ arb_fmpz_poly_complex_roots(acb_ptr roots, const fmpz_poly_t poly, int flags, sl
                 flint_printf("%wd isolated roots | ", isolated);
             timeit_print(timer, 1);
         }
+
+        if (prec == initial_prec)
+            initial_isolated = (isolated == deg_deflated);
 
         if (isolated == deg_deflated)
         {

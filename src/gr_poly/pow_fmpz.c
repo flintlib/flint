@@ -23,7 +23,15 @@ gr_poly_pow_fmpz(gr_poly_t res,
     else if (poly->length == 0)
     {
         if (fmpz_sgn(exp) < 0)
-            return GR_DOMAIN;
+        {
+            /* 0^(-1) = 0 in the zero ring */
+            truth_t is_zero = gr_ctx_is_zero_ring(ctx);
+
+            if (is_zero == T_TRUE)
+                return gr_poly_zero(res, ctx);
+
+            return (is_zero == T_FALSE) ? GR_DOMAIN : GR_UNABLE;
+        }
         else
             return gr_poly_zero(res, ctx);
     }

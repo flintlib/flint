@@ -59,7 +59,7 @@ TEST_FUNCTION_START(arb_hypgeom_lgamma_jet, state)
     {
         arb_t x, y, t;
         arb_ptr r1, r2;
-        slong prec, j0, len, i;
+        slong prec, j0, len, i, k;
 
         prec = 2 + n_randint(state, n_randint(state, 10) == 0 ? 2000 : 300);
         j0 = n_randint(state, 6);
@@ -120,6 +120,21 @@ TEST_FUNCTION_START(arb_hypgeom_lgamma_jet, state)
             flint_printf("x = "); arb_printn(x, 100, 0); flint_printf("\n\n");
             flint_printf("r1 = "); arb_printn(r1 + i, 100, 0); flint_printf("\n\n");
             flint_printf("r2 = "); arb_printn(r2, 100, 0); flint_printf("\n\n");
+            flint_abort();
+        }
+
+        /* aliasing of x with an entry of the output */
+        i = n_randint(state, len);
+        for (k = 0; k < len; k++)
+            arb_randtest(r2 + k, state, 1 + n_randint(state, 100), 10);
+        arb_set(r2 + i, x);
+        arb_hypgeom_lgamma_jet(r2, r2 + i, j0, len, prec);
+
+        if (!_arb_vec_equal(r1, r2, len))
+        {
+            flint_printf("FAIL: aliasing\n\n");
+            flint_printf("prec = %wd, j0 = %wd, len = %wd, i = %wd\n\n", prec, j0, len, i);
+            flint_printf("x = "); arb_printn(x, 100, 0); flint_printf("\n\n");
             flint_abort();
         }
 

@@ -224,6 +224,7 @@ a.c-fn { color: var(--accent); } a.c-ty { color: var(--hl-ty); text-decoration: 
 .p-name a { color: var(--ink); }
 .p-name a:hover { color: var(--accent); }
 .p-arg { white-space: nowrap; }
+.p-fun { white-space: normal; }
 .p-var { color: var(--ink-2); font-style: italic; }
 .p-src { flex: none; font: 0.74rem var(--font-ui); color: var(--muted); }
 .p-src::after { content: " ↗"; }

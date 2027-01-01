@@ -58,7 +58,7 @@ _nf_elem_sub_lf(nf_elem_t a, const nf_elem_t b,
             fmpz_init(t);
 
             fmpz_mul(t, r, q);
-            fmpz_sub(rnum, t, p);
+            fmpz_sub(rnum, p, t);
             fmpz_set(rden, q);
 
             fmpz_clear(t);

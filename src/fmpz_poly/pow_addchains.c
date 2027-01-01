@@ -51,14 +51,14 @@ void _fmpz_poly_pow_addchains(fmpz * res, const fmpz * poly, slong len,
             if (d == 1)
             {
                 _fmpz_poly_mul(v + lenm1 * b[i] + (i),
-                               v + lenm1 * b[i-1], lenm1 * a[i] + 1,
+                               v + lenm1 * b[i-1] + (i-1), lenm1 * a[i] + 1,
                                poly, len);
             }
             else
             {
                 for (j = i; a[j] != d; j--) ;
                 _fmpz_poly_mul(v + lenm1 * b[i] + (i),
-                               v + lenm1 * b[i-1], lenm1 * a[i] + 1,
+                               v + lenm1 * b[i-1] + (i-1), lenm1 * a[i] + 1,
                                v + lenm1 * b[j-1] + (j-1), lenm1 * a[j] + 1);
             }
         }
@@ -71,14 +71,14 @@ void _fmpz_poly_pow_addchains(fmpz * res, const fmpz * poly, slong len,
             if (d == 1)
             {
                 _fmpz_poly_mul(res,
-                               v + lenm1 * b[i-1], lenm1 * a[i] + 1,
+                               v + lenm1 * b[i-1] + (i-1), lenm1 * a[i] + 1,
                                poly, len);
             }
             else
             {
                 for (j = i; a[j] != d; j--) ;
                 _fmpz_poly_mul(res,
-                               v + lenm1 * b[i-1], lenm1 * a[i] + 1,
+                               v + lenm1 * b[i-1] + (i-1), lenm1 * a[i] + 1,
                                v + lenm1 * b[j-1] + (j-1), lenm1 * a[j] + 1);
             }
         }

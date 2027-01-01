@@ -123,5 +123,52 @@ TEST_FUNCTION_START(qadic_exp_rectangular, state)
         qadic_ctx_clear(ctx);
     }
 
+    /* Compare with exp_balanced, for an output precision lower than
+       that of the input */
+    for (i = 0; i < 500 * flint_test_multiplier(); i++)
+    {
+        fmpz_t p;
+        slong d, N, M;
+        qadic_ctx_t ctx;
+
+        qadic_t a, b, c;
+        int ans1, ans2;
+
+        fmpz_init_set_ui(p, n_randprime(state, 2 + n_randint(state, 3), 1));
+        d = n_randint(state, 5) + 1;
+        N = n_randint(state, 50) + 1;
+        M = n_randint(state, N) + 1;
+        qadic_ctx_init_conway(ctx, p, d, 0, 60, "a", PADIC_SERIES);
+
+        qadic_init2(a, N);
+        qadic_init2(b, M);
+        qadic_init2(c, M);
+
+        qadic_randtest_val(a, state, (*p == WORD(2)) + 1 + n_randint(state, 3), ctx);
+
+        ans1 = qadic_exp_rectangular(b, a, ctx);
+        ans2 = qadic_exp_balanced(c, a, ctx);
+
+        result = (ans1 == ans2 && (!ans1 || (qadic_equal(b, c)
+                    && padic_poly_is_reduced(b, &ctx->pctx))));
+        if (!result)
+        {
+            flint_printf("FAIL (comparison with exp_balanced):\n\n");
+            flint_printf("a = "), qadic_print_pretty(a, ctx), flint_printf("\n");
+            flint_printf("b = "), padic_poly_debug(b), flint_printf("\n");
+            flint_printf("c = "), padic_poly_debug(c), flint_printf("\n");
+            flint_printf("N = %wd, M = %wd\n", N, M);
+            fflush(stdout);
+            flint_abort();
+        }
+
+        qadic_clear(a);
+        qadic_clear(b);
+        qadic_clear(c);
+
+        fmpz_clear(p);
+        qadic_ctx_clear(ctx);
+    }
+
     TEST_FUNCTION_END(state);
 }

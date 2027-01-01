@@ -33,7 +33,10 @@ TEST_FUNCTION_START(fmpz_mod_poly_product_roots_fmpz_vec, state)
 
         fmpz_init(mod);
         fmpz_randtest_unsigned(mod, state, bits);
-        fmpz_add_ui(mod, mod, 2);
+        if (n_randint(state, 10))
+            fmpz_add_ui(mod, mod, 2);
+        else
+            fmpz_one(mod);
         fmpz_mod_ctx_init(ctx, mod);
 
         x = _fmpz_vec_init(n);

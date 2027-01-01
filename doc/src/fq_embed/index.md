@@ -44,8 +44,7 @@ $k \to K$ that maps `gen_sub` to `gen_sup`.
 ::: details
 For $m = 1$ both generators are set to the generator of the prime field
 context ($-c_0/c_1$ for the defining polynomial $c_1 x + c_0$) and
-`minpoly` is not modified (it should be $x - \mathit{gen\_sub}$, which
-the caller must set before calling `fq_embed_matrices`); otherwise
+`minpoly` is set to the defining polynomial of `sub_ctx`; otherwise
 `_fq_embed_gens_naive` is called. Different roots give different
 embeddings, which differ by a power of the Frobenius map; the one
 returned is not in general compatible with the Conway polynomials of

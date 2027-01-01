@@ -157,5 +157,19 @@ int
 gr_mat_nonsingular_solve_tril(gr_mat_t X, const gr_mat_t L,
                                     const gr_mat_t B, int unit, gr_ctx_t ctx)
 {
+    /* the implementations allow aliasing X with B but not with L */
+    if (X == L)
+    {
+        gr_mat_t T;
+        int status;
+
+        gr_mat_init(T, X->r, X->c, ctx);
+        status = GR_MAT_BINARY_OP_WITH_FLAG(ctx, MAT_NONSINGULAR_SOLVE_TRIL)(T, L, B, unit, ctx);
+        if (status == GR_SUCCESS)
+            status = gr_mat_set(X, T, ctx);
+        gr_mat_clear(T, ctx);
+        return status;
+    }
+
     return GR_MAT_BINARY_OP_WITH_FLAG(ctx, MAT_NONSINGULAR_SOLVE_TRIL)(X, L, B, unit, ctx);
 }

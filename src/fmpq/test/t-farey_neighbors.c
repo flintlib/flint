@@ -85,5 +85,57 @@ TEST_FUNCTION_START(fmpq_farey_neighbors, state)
         fmpq_clear(right);
     }
 
+    /* aliasing of the output with the input */
+    for (i = 0; i < 1000 * flint_test_multiplier(); i++)
+    {
+        fmpq_t x, left, right, left2, right2;
+        fmpz_t Q;
+
+        fmpq_init(x);
+        fmpq_init(left);
+        fmpq_init(right);
+        fmpq_init(left2);
+        fmpq_init(right2);
+        fmpz_init(Q);
+
+        fmpq_randtest(x, state, 100);
+        fmpz_randtest_unsigned(Q, state, 100);
+        fmpz_add(Q, Q, fmpq_denref(x));
+
+        fmpq_farey_neighbors(left, right, x, Q);
+
+        if (n_randint(state, 2))
+        {
+            fmpq_set(left2, x);
+            fmpq_farey_neighbors(left2, right2, left2, Q);
+        }
+        else
+        {
+            fmpq_set(right2, x);
+            fmpq_farey_neighbors(left2, right2, right2, Q);
+        }
+
+        if (!fmpq_equal(left, left2) || !fmpq_equal(right, right2))
+        {
+            flint_printf("FAIL (aliasing):\n");
+            flint_printf("x = "); fmpq_print(x);
+            flint_printf("\nQ = "); fmpz_print(Q);
+            flint_printf("\nleft = "); fmpq_print(left);
+            flint_printf(", right = "); fmpq_print(right);
+            flint_printf("\nleft2 = "); fmpq_print(left2);
+            flint_printf(", right2 = "); fmpq_print(right2);
+            flint_printf("\n");
+            fflush(stdout);
+            flint_abort();
+        }
+
+        fmpq_clear(x);
+        fmpq_clear(left);
+        fmpq_clear(right);
+        fmpq_clear(left2);
+        fmpq_clear(right2);
+        fmpz_clear(Q);
+    }
+
     TEST_FUNCTION_END(state);
 }

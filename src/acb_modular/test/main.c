@@ -19,6 +19,7 @@
 #include "t-elliptic_p_zpx.c"
 #include "t-epsilon_arg.c"
 #include "t-eta.c"
+#include "t-eta_sum.c"
 #include "t-fundamental_domain_approx.c"
 #include "t-hilbert_class_poly.c"
 #include "t-j.c"
@@ -44,6 +45,7 @@ test_struct tests[] =
     TEST_FUNCTION(acb_modular_elliptic_p_zpx),
     TEST_FUNCTION(acb_modular_epsilon_arg),
     TEST_FUNCTION(acb_modular_eta),
+    TEST_FUNCTION(acb_modular_eta_sum),
     TEST_FUNCTION(acb_modular_fundamental_domain_approx),
     TEST_FUNCTION(acb_modular_hilbert_class_poly),
     TEST_FUNCTION(acb_modular_j),

@@ -310,7 +310,9 @@ again:
                   multiplications were to be delayed as the addition are,
                   then there would have to be more shenenigans here.
             */
-            if (!E->R->divides(E->tmp, E->estore + E->R->elem_size*n3,
+            /* a division by zero is an error, not an exception */
+            if (E->R->length(E->estore + E->R->elem_size*n1, E->R->ctx) == 0 ||
+                !E->R->divides(E->tmp, E->estore + E->R->elem_size*n3,
                                     E->estore + E->R->elem_size*n1, E->R->ctx))
             {
                 return -1;

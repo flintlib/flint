@@ -18,6 +18,7 @@ from .model import THEOREM_KINDS, COLLECTIONS, PROSE_KINDS, anchor_url
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 KATEX_DIR = os.path.join(HERE, "vendor", "katex")
+FONTS_DIR = os.path.join(HERE, "vendor", "fonts")
 
 esc = html.escape
 
@@ -207,7 +208,8 @@ class HtmlRenderer:
         if kind == "unresolved":
             self.site.warn("unresolved link target %r" % target, self.where())
             return '<span class="broken">%s</span>' % (self.inline(nd.children) or esc(target))
-        text = self.inline(nd.children) if nd.children else (self.inline(default) if default else esc(target))
+        # code in the text is not auto-linked: HTML has no nested links
+        text = self.plain_inline(nd.children or default) if nd.children or default else esc(target)
         if kind == "external":
             cls = ' class="ext"' if not nd.get("bare") else ' class="ext url"'
             return '<a%s href="%s">%s</a>' % (cls, esc(url), text)
@@ -354,7 +356,9 @@ class HtmlRenderer:
         if p.params is not None:
             params = []
             for prm in p.params:
-                params.append('<span class="p-arg">%s</span>' % self.param_html(prm))
+                # a function pointer is long: let it wrap
+                cls = "p-arg p-fun" if "(" in prm else "p-arg"
+                params.append('<span class="%s">%s</span>' % (cls, self.param_html(prm)))
             out.append('(<span class="p-args">%s</span>)' % ", ".join(params))
         idattr = ' id="%s"' % esc(p.name) if anchor else ""
         srcurl = self.site.source_url(p.name) if src else None
@@ -603,6 +607,7 @@ class HtmlBuilder:
             shutil.copy(os.path.join(KATEX_DIR, "katex.min.js"), os.path.join(st, "katex", "katex.min.js"))
         for fn in os.listdir(os.path.join(KATEX_DIR, "fonts")):
             shutil.copy(os.path.join(KATEX_DIR, "fonts", fn), os.path.join(st, "katex", "fonts", fn))
+        shutil.copytree(FONTS_DIR, os.path.join(st, "fonts"), dirs_exist_ok=True)
 
     def write_search_index(self):
         entries = []
@@ -1044,9 +1049,7 @@ TEMPLATE = """<!doctype html>
 <meta name="claude:viewport-fit-sides" content="cover">
 <title>{title}</title>
 <meta name="description" content="{description}">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:ital,wght@0,400;0,500;0,600;1,400&family=IBM+Plex+Sans:wght@400;500;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&display=swap">
+<link rel="stylesheet" href="{up}static/fonts/fonts.css">
 <link rel="stylesheet" href="{up}static/katex/katex.min.css">
 <link rel="stylesheet" href="{up}static/fdoc.css">
 <script>try{{var t=localStorage.getItem("fdoc-theme");if(t)document.documentElement.dataset.theme=t}}catch(e){{}}</script>

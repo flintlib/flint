@@ -146,7 +146,27 @@ gr_mpoly_divides(gr_mpoly_t Q,
     }
 
     if (A->length == 0)
+    {
+        /* The quotient 0 is only unique if B is not a zero divisor, which
+           holds if its leading coefficient is not (c / c is unique). */
+        if (gr_ctx_is_integral_domain(cctx) != T_TRUE)
+        {
+            gr_ptr t;
+            int status;
+
+            GR_TMP_INIT(t, cctx);
+            if (B->length == 1)
+                status = gr_div(t, t, B->coeffs, cctx);
+            else
+                status = (gr_div(t, B->coeffs, B->coeffs, cctx) == GR_SUCCESS) ? GR_SUCCESS : GR_UNABLE;
+            GR_TMP_CLEAR(t, cctx);
+
+            if (status != GR_SUCCESS)
+                return status;
+        }
+
         return gr_mpoly_zero(Q, ctx);
+    }
 
     /* scalar or monomial divisor: cheaper direct handling */
     if (B->length == 1)

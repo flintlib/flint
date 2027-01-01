@@ -369,9 +369,15 @@ _acb_hypgeom_coulomb_jet(acb_ptr F, acb_ptr G, acb_ptr Hpos, acb_ptr Hneg, const
 void
 acb_hypgeom_coulomb_jet(acb_ptr F, acb_ptr G, acb_ptr Hpos, acb_ptr Hneg, const acb_t l, const acb_t eta, const acb_t z, slong len, slong prec)
 {
-    acb_t t;  /* to allow aliasing with z */
+    acb_t t, u, v;  /* to allow aliasing with l, eta and z */
     acb_init(t);
+    acb_init(u);
+    acb_init(v);
     acb_set(t, z);
-    _acb_hypgeom_coulomb_jet(F, G, Hpos, Hneg, l, eta, t, len, prec);
+    acb_set(u, l);
+    acb_set(v, eta);
+    _acb_hypgeom_coulomb_jet(F, G, Hpos, Hneg, u, v, t, len, prec);
     acb_clear(t);
+    acb_clear(u);
+    acb_clear(v);
 }

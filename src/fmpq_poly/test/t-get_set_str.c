@@ -58,6 +58,11 @@ TEST_FUNCTION_START(fmpq_poly_get_set_str, state)
     check_invalid("2  -1 0 1");
     check_invalid("4  0 0");
 
+    /* zero denominators */
+    check_invalid("1  1/0");
+    check_invalid("2  1/0 3");
+    check_invalid("2  1 0/0");
+
     /* _fmpq_poly_set_str with len = 0: 0 on success, -1 on failure */
     {
         fmpz_t den;

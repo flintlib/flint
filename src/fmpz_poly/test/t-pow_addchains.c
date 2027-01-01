@@ -52,25 +52,27 @@ TEST_FUNCTION_START(fmpz_poly_pow_addchains, state)
     /* Compare with fmpz_poly_pow  */
     for (i = 0; i < 10 * flint_test_multiplier(); i++)
     {
-        fmpz_poly_t a, b;
+        fmpz_poly_t a, b, c;
         ulong exp;
 
         fmpz_poly_init(a);
         fmpz_poly_init(b);
+        fmpz_poly_init(c);
         fmpz_poly_randtest(b, state, n_randint(state, 10), 100);
 
         for (exp = UWORD(0); exp < UWORD(149); exp++)
         {
             fmpz_poly_pow_addchains(a, b, exp);
-            fmpz_poly_pow(b, b, exp);
+            fmpz_poly_pow(c, b, exp);
 
-            result = (fmpz_poly_equal(a, b));
+            result = (fmpz_poly_equal(a, c));
             if (!result)
             {
                 flint_printf("FAIL:\n");
                 flint_printf("exp = %wu\n", exp);
                 flint_printf("a = "), fmpz_poly_print(a), flint_printf("\n\n");
                 flint_printf("b = "), fmpz_poly_print(b), flint_printf("\n\n");
+                flint_printf("c = "), fmpz_poly_print(c), flint_printf("\n\n");
                 fflush(stdout);
                 flint_abort();
             }
@@ -78,6 +80,7 @@ TEST_FUNCTION_START(fmpz_poly_pow_addchains, state)
 
         fmpz_poly_clear(a);
         fmpz_poly_clear(b);
+        fmpz_poly_clear(c);
     }
 
     TEST_FUNCTION_END(state);

@@ -148,5 +148,84 @@ TEST_FUNCTION_START(acb_rsqrt, state)
         acb_clear(c);
     }
 
+    /* check enclosure of points in a box in the right half plane
+       straddling the real axis */
+    for (iter = 0; iter < 10000 * 0.1 * flint_test_multiplier(); iter++)
+    {
+        acb_t a, b, c, d;
+        slong prec;
+
+        acb_init(a);
+        acb_init(b);
+        acb_init(c);
+        acb_init(d);
+
+        prec = 2 + n_randint(state, 200);
+
+        arb_randtest(acb_realref(a), state, 1 + n_randint(state, 200), 4);
+        arb_abs(acb_realref(a), acb_realref(a));
+        mag_zero(arb_radref(acb_realref(a)));
+        arb_randtest(acb_imagref(a), state, 1 + n_randint(state, 200), 4);
+        arf_mul_2exp_si(arb_midref(acb_imagref(a)),
+            arb_midref(acb_imagref(a)), -(slong) n_randint(state, 100));
+        mag_set_ui_2exp_si(arb_radref(acb_imagref(a)),
+            1 + n_randint(state, 1000), -(slong) n_randint(state, 40));
+
+        /* the endpoint of the imaginary part farthest from the midpoint
+           (on the other side of the real axis) */
+        acb_set(b, a);
+        if (arf_sgn(arb_midref(acb_imagref(a))) > 0)
+            arb_get_lbound_arf(arb_midref(acb_imagref(b)), acb_imagref(a), ARF_PREC_EXACT);
+        else
+            arb_get_ubound_arf(arb_midref(acb_imagref(b)), acb_imagref(a), ARF_PREC_EXACT);
+        mag_zero(arb_radref(acb_imagref(b)));
+
+        acb_rsqrt(c, a, prec);
+        acb_rsqrt(d, b, 300);
+
+        if (!acb_overlaps(c, d))
+        {
+            flint_printf("FAIL: enclosure\n\n");
+            flint_printf("a = "); acb_printd(a, 30); flint_printf("\n\n");
+            flint_printf("b = "); acb_printd(b, 30); flint_printf("\n\n");
+            flint_printf("c = "); acb_printd(c, 30); flint_printf("\n\n");
+            flint_printf("d = "); acb_printd(d, 30); flint_printf("\n\n");
+            flint_abort();
+        }
+
+        acb_clear(a);
+        acb_clear(b);
+        acb_clear(c);
+        acb_clear(d);
+    }
+
+    /* check that the enclosure of a wide box in the left half plane is
+       not needlessly wide: for z = [-1.5, -0.5] + [0.5, 1.5]i,
+       Im(1/sqrt(z)) is in [-1.099, -0.634] */
+    {
+        acb_t a, c;
+
+        acb_init(a);
+        acb_init(c);
+
+        arb_set_si(acb_realref(a), -1);
+        mag_set_ui_2exp_si(arb_radref(acb_realref(a)), 1, -1);
+        arb_set_si(acb_imagref(a), 1);
+        mag_set_ui_2exp_si(arb_radref(acb_imagref(a)), 1, -1);
+
+        acb_rsqrt(c, a, 53);
+
+        arb_set_d(acb_realref(a), -0.5);
+        if (!arb_lt(acb_imagref(c), acb_realref(a)))
+        {
+            flint_printf("FAIL: wide enclosure\n\n");
+            flint_printf("c = "); acb_printd(c, 30); flint_printf("\n\n");
+            flint_abort();
+        }
+
+        acb_clear(a);
+        acb_clear(c);
+    }
+
     TEST_FUNCTION_END(state);
 }

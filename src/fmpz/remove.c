@@ -10,6 +10,7 @@
 */
 
 #include "gmpcompat.h"
+#include "mpn_extras.h"
 #include "fmpz.h"
 #include "ulong_extras.h"
 
@@ -98,12 +99,17 @@ slong _fmpz_remove(fmpz_t x, const fmpz_t f, double finv)
             }
             else
             {
-                slong e;
+                /* We do not use mpz_remove here: in GMP 6.3.0, it ignores
+                   the carry of a 2-adic division and can count a factor
+                   that does not divide when the top limb of a power of r
+                   is all ones, e.g. for (2^129 - 1)(2^128 - 1) and
+                   r = 2^128 - 1. */
+                ulong e;
+                mp_size_t zn = FLINT_ABS(z->_mp_size);
 
-                mpz_divexact(z, z, r);
-                e = 1 + mpz_remove(z, z, r);
-                if (z->_mp_alloc < MPZ_MIN_ALLOC)
-                    mpz_realloc(z, MPZ_MIN_ALLOC);
+                zn = flint_mpn_remove_power_ascending(z->_mp_d, zn,
+                                            r->_mp_d, r->_mp_size, &e);
+                z->_mp_size = (z->_mp_size < 0) ? -zn : zn;
                 _fmpz_demote_val(x);
                 return e;
             }

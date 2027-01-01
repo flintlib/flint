@@ -28,7 +28,12 @@ TEST_FUNCTION_START(_nmod_vec_dot_params, state)
         dot_params_t params;
         mpz_t t;
 
-        len = n_randint(state, 10000) + 1;
+        /* now and then any length, too long for a vector */
+        if (n_randint(state, 4) == 0)
+            len = n_randtest_not_zero(state) >> 1;
+        else
+            len = n_randint(state, 10000) + 1;
+        len = FLINT_MAX(len, 1);
         m = n_randtest_not_zero(state);
 
         nmod_init(&mod, m);
@@ -60,6 +65,15 @@ TEST_FUNCTION_START(_nmod_vec_dot_params, state)
                     "nlimbs3(mpz) = %d\n"
                     "bound: %{mpz}\n",
                     m, len, nlimbs2, nlimbs3, t);
+
+#if FLINT_BITS == 64
+        /* the kernels of these bands are wrong on longer vectors, which
+           take too much memory to be tested in t-dot.c */
+        if (len > (WORD(1) << 32)
+                && (params.method == _DOT2_SPLIT || params.method == _DOT2_HALF))
+            TEST_FUNCTION_FAIL("m = %wu, len = %wd: method %d needs len <= 2^32\n",
+                               m, len, (int) params.method);
+#endif
 
         mpz_clear(t);
     }

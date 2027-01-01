@@ -21,9 +21,11 @@
 
 /*
     Kernels for n <= 2^32 (doc: algorithms/linear-algebra/dot-products#simd32),
-    on entries in [0, n), any length; rev: vec2[len - 1 - i] instead of
-    vec2[i]. They multiply 32 x 32 -> 64 bits in 64-bit lanes, four
-    accumulators:
+    on entries in [0, n); rev: vec2[len - 1 - i] instead of vec2[i]. In the
+    _DOT2_SPLIT and _DOT2_HALF bands, len <= 2^32 (_nmod_vec_dot_params
+    returns _DOT2 beyond): the sums of the low and of the high halves of the
+    products then fit one word each. They multiply 32 x 32 -> 64 bits in
+    64-bit lanes, four accumulators:
       dot1 (the _DOT1 band, the dot product below 2^64): the lanes add the
         products.
       fold (n <= 2^31): the lanes add F products between two folds, which
@@ -34,8 +36,7 @@
         since computing it on every call cost more than the extra folds.
       h32: per vector X += p and Xh += p >> 32 (four operations); the low
         halves of the products sum to X - 2^32 Xh over all lanes, exact
-        for len < 2^32 (the sums of the low and of the high halves then
-        fit one word).
+        since this sum fits one word (len <= 2^32, or the _DOT1 band).
     With AVX-512, against the AVX2 loops of this file (Dec 2026, Ice Lake,
     Cascade Lake, Zen 4):
     - dot1 from NMOD_VEC_DOT1_ZMM_MIN_LEN terms when vec1 and vec2 (for the
@@ -1385,7 +1386,8 @@ ulong _nmod_vec_dot3_ptr(nn_srcptr vec1, const nn_ptr * vec2, slong offset, slon
 // -> modulus n up to about 2**30.5
 //       (more precisely, n <= 1515531528)
 // -> no practical constraint on the length: len * (n-1)**2 < 2**s * (2**64 - 1),
-//    i.e. len < 2**59 roughly, see (C1)
+//    i.e. len < 2**59 roughly, see (C1); the fold and h32 kernels, which
+//    split at 32 bits, need len <= 2**32 (see the top of this file)
 
 // APPROACH:
 //

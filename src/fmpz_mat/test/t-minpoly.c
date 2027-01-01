@@ -13,6 +13,7 @@
 #include "test_helpers.h"
 #include "fmpz.h"
 #include "fmpz_mat.h"
+#include "ulong_extras.h"
 #include "fmpz_poly.h"
 
 /* NOTE: Clang >= 18 cannot compile this on x86 systems for some reason.
@@ -135,6 +136,92 @@ TEST_FUNCTION_START(fmpz_mat_minpoly, state)
         fmpz_mat_clear(B);
         fmpz_poly_clear(f);
         fmpz_poly_clear(g);
+    }
+
+    /* lambda I + c A where c is a product of the first primes used by
+       the modular algorithm, which are bad for this matrix: the minimal
+       polynomial is c^d mu_A((x - lambda) / c) */
+    for (rep = 0; rep < 100 * flint_test_multiplier(); rep++)
+    {
+        fmpz_mat_t A, B;
+        fmpz_poly_t f, g, h, t;
+        fmpz_t c, lambda, cp, e, u;
+        ulong p;
+        slong d, i, k;
+
+        n = 1 + n_randint(state, 6);
+
+        fmpz_mat_init(A, n, n);
+        fmpz_mat_init(B, n, n);
+        fmpz_poly_init(f);
+        fmpz_poly_init(g);
+        fmpz_poly_init(h);
+        fmpz_poly_init(t);
+        fmpz_init(c);
+        fmpz_init(lambda);
+        fmpz_init(cp);
+        fmpz_init(e);
+        fmpz_init(u);
+
+        fmpz_mat_randtest(A, state, 1 + n_randint(state, 5));
+        if (n_randint(state, 2))
+            set_matrix(A, n);
+
+        fmpz_one(c);
+        p = UWORD(1) << (FLINT_BITS - 1);
+        k = 1 + n_randint(state, 4);
+        for (i = 0; i < k; i++)
+        {
+            p = n_nextprime(p, 0);
+            fmpz_mul_ui(c, c, p);
+        }
+
+        fmpz_randtest(lambda, state, 10);
+
+        fmpz_mat_scalar_mul_fmpz(B, A, c);
+        for (i = 0; i < n; i++)
+            fmpz_add(fmpz_mat_entry(B, i, i), fmpz_mat_entry(B, i, i), lambda);
+
+        fmpz_mat_minpoly(h, A);
+        d = fmpz_poly_degree(h);
+
+        /* g = sum_i h_i c^(d - i) (x - lambda)^i, by Horner's rule */
+        fmpz_poly_zero(g);
+        fmpz_poly_set_coeff_si(t, 1, 1);
+        fmpz_neg(e, lambda);
+        fmpz_poly_set_coeff_fmpz(t, 0, e);
+        fmpz_one(cp);
+
+        for (i = d; i >= 0; i--)
+        {
+            fmpz_poly_mul(g, g, t);
+            fmpz_poly_get_coeff_fmpz(e, h, i);
+            fmpz_mul(e, e, cp);
+            fmpz_poly_get_coeff_fmpz(u, g, 0);
+            fmpz_add(u, u, e);
+            fmpz_poly_set_coeff_fmpz(g, 0, u);
+            fmpz_mul(cp, cp, c);
+        }
+
+        fmpz_mat_minpoly(f, B);
+
+        if (!fmpz_poly_equal(f, g))
+            TEST_FUNCTION_FAIL("minpoly(lambda I + c A) with bad primes\n"
+                               "A = %{fmpz_mat}\nlambda = %{fmpz}\nk = %wd\n"
+                               "minpoly = %{fmpz_poly}\nexpected = %{fmpz_poly}\n",
+                               A, lambda, k, f, g);
+
+        fmpz_mat_clear(A);
+        fmpz_mat_clear(B);
+        fmpz_poly_clear(f);
+        fmpz_poly_clear(g);
+        fmpz_poly_clear(h);
+        fmpz_poly_clear(t);
+        fmpz_clear(c);
+        fmpz_clear(lambda);
+        fmpz_clear(cp);
+        fmpz_clear(e);
+        fmpz_clear(u);
     }
 
     /* special case: zero matrix used to give incorrect result: constant 1 polynomial */

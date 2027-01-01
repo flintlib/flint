@@ -40,7 +40,7 @@ _fmpz_poly_CRT_ui_precomp(fmpz * res, const fmpz * poly1, slong len1,
 
     for (i = len2; i < len1; i++)
     {
-        _fmpz_CRT_ui_precomp(res + i, res + i, m1,
+        _fmpz_CRT_ui_precomp(res + i, poly1 + i, m1,
                             0, m2, m2inv, m1m2, c, sign);
     }
 }

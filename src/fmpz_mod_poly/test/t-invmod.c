@@ -211,6 +211,66 @@ TEST_FUNCTION_START(fmpz_mod_poly_invmod, state)
         fmpz_clear(p);
     }
 
+    /* composite modulus, non-invertible leading coefficient of the modulus
+       polynomial and a longer input: a factor must be found */
+    for (i = 0; i < 100 * flint_test_multiplier(); i++)
+    {
+        fmpz_t p, q, n, fac, r;
+        fmpz_mod_poly_t a, b, g, s;
+        ulong pp, qq;
+        int ans = 0;
+
+        fmpz_init(p);
+        fmpz_init(q);
+        fmpz_init(n);
+        fmpz_init(fac);
+        fmpz_init(r);
+
+        pp = n_randtest_prime(state, 0);
+        qq = n_randtest_prime(state, 0);
+        fmpz_set_ui(p, pp);
+        fmpz_set_ui(q, qq);
+        fmpz_mul(n, p, q);
+        fmpz_mod_ctx_set_modulus(ctx, n);
+
+        fmpz_mod_poly_init(a, ctx);
+        fmpz_mod_poly_init(b, ctx);
+        fmpz_mod_poly_init(g, ctx);
+        fmpz_mod_poly_init(s, ctx);
+
+        /* b = p*u*x^k + (lower terms), k >= 1, with 0 < u < q */
+        fmpz_mod_poly_randtest(b, state, 1 + n_randint(state, 10), ctx);
+        fmpz_mul_ui(r, p, 1 + n_randint(state, qq - 1));
+        fmpz_mod_poly_set_coeff_fmpz(b, FLINT_MAX(b->length, 1), r, ctx);
+
+        fmpz_mod_poly_randtest(a, state, n_randint(state, 10), ctx);
+        fmpz_mod_poly_set_coeff_ui(a, b->length - 1 + n_randint(state, 5), 1, ctx);
+
+        ans = fmpz_mod_poly_invmod_f(fac, s, a, b, ctx);
+        (void) ans;
+
+        fmpz_mod(r, n, fac);
+        if (fmpz_is_one(fac) || fmpz_equal(fac, n) || !fmpz_is_zero(r) || ans != 0)
+        {
+            flint_printf("FAIL (composite modulus):\n");
+            fmpz_mod_poly_print(a, ctx), flint_printf("\n\n");
+            fmpz_mod_poly_print(b, ctx), flint_printf("\n\n");
+            flint_printf("fac = "); fmpz_print(fac); flint_printf("\n");
+            fflush(stdout);
+            flint_abort();
+        }
+
+        fmpz_mod_poly_clear(a, ctx);
+        fmpz_mod_poly_clear(b, ctx);
+        fmpz_mod_poly_clear(g, ctx);
+        fmpz_mod_poly_clear(s, ctx);
+        fmpz_clear(p);
+        fmpz_clear(q);
+        fmpz_clear(n);
+        fmpz_clear(fac);
+        fmpz_clear(r);
+    }
+
     fmpz_mod_ctx_clear(ctx);
 
     TEST_FUNCTION_END(state);

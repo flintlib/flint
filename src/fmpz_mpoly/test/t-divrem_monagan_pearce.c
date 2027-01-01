@@ -405,5 +405,91 @@ TEST_FUNCTION_START(fmpz_mpoly_divrem_monagan_pearce, state)
        fmpz_mpoly_clear(r1, ctx);
     }
 
+    /* Check the quotient coefficients are floor quotients, as in divrem_ideal,
+       whatever the size of the coefficients */
+    for (i = 0; i < 10 * flint_test_multiplier(); i++)
+    {
+       fmpz_mpoly_ctx_t ctx;
+       fmpz_mpoly_t f, g, q, r, q2, r2;
+       fmpz_mpoly_struct * qarr[1], * garr[1];
+       slong len1, len2, exp_bound, coeff_bits;
+
+       fmpz_mpoly_ctx_init_rand(ctx, state, 5);
+
+       fmpz_mpoly_init(f, ctx);
+       fmpz_mpoly_init(g, ctx);
+       fmpz_mpoly_init(q, ctx);
+       fmpz_mpoly_init(r, ctx);
+       fmpz_mpoly_init(q2, ctx);
+       fmpz_mpoly_init(r2, ctx);
+
+       len1 = n_randint(state, 20);
+       len2 = n_randint(state, 5) + 1;
+       exp_bound = n_randint(state, 10) + 2;
+       coeff_bits = n_randint(state, 2) ? n_randint(state, 10) + 1 : n_randint(state, 100) + 1;
+
+       for (j = 0; j < 4; j++)
+       {
+          fmpz_mpoly_randtest_bound(f, state, len1, coeff_bits + 3, exp_bound, ctx);
+          do {
+             fmpz_mpoly_randtest_bound(g, state, len2, coeff_bits, exp_bound, ctx);
+          } while (g->length == 0);
+
+          /* multiword exponents */
+          if (ctx->minfo->nvars > 0 && n_randint(state, 2))
+          {
+             fmpz_mpoly_gen(q, n_randint(state, ctx->minfo->nvars), ctx);
+             fmpz_mpoly_pow_ui(q, q, UWORD(1) << (FLINT_BITS - 2), ctx);
+             fmpz_mpoly_mul(q, q, q, ctx);
+             fmpz_mpoly_mul(f, f, q, ctx);
+             fmpz_mpoly_mul(g, g, q, ctx);
+          }
+
+          fmpz_mpoly_divrem_monagan_pearce(q, r, f, g, ctx);
+          fmpz_mpoly_assert_canonical(q, ctx);
+          fmpz_mpoly_assert_canonical(r, ctx);
+
+          qarr[0] = q2;
+          garr[0] = g;
+          fmpz_mpoly_divrem_ideal_monagan_pearce(qarr, r2, f, garr, 1, ctx);
+
+          result = fmpz_mpoly_equal(q, q2, ctx) && fmpz_mpoly_equal(r, r2, ctx);
+
+          if (!result)
+          {
+             printf("FAIL\n");
+             flint_printf("Check floor quotients\ni = %wd, j = %wd\n", i, j);
+             fflush(stdout);
+             flint_abort();
+          }
+       }
+
+       /* -x = -1*(2*x) + x */
+       fmpz_mpoly_set_si(f, -1, ctx);
+       if (ctx->minfo->nvars > 0)
+       {
+          fmpz_mpoly_gen(g, 0, ctx);
+          fmpz_mpoly_mul(f, f, g, ctx);
+       }
+       fmpz_mpoly_scalar_mul_si(g, f, -2, ctx);
+       fmpz_mpoly_divrem_monagan_pearce(q, r, f, g, ctx);
+       fmpz_mpoly_neg(f, f, ctx);
+       if (!fmpz_mpoly_equal_si(q, -1, ctx) || !fmpz_mpoly_equal(r, f, ctx))
+       {
+          printf("FAIL\n");
+          flint_printf("Check floor quotients, -x/(2*x)\ni = %wd\n", i);
+          fflush(stdout);
+          flint_abort();
+       }
+
+       fmpz_mpoly_clear(f, ctx);
+       fmpz_mpoly_clear(g, ctx);
+       fmpz_mpoly_clear(q, ctx);
+       fmpz_mpoly_clear(r, ctx);
+       fmpz_mpoly_clear(q2, ctx);
+       fmpz_mpoly_clear(r2, ctx);
+       fmpz_mpoly_ctx_clear(ctx);
+    }
+
     TEST_FUNCTION_END(state);
 }
