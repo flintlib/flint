@@ -93,7 +93,12 @@
 #include <stdlib.h>
 #include "gr_tower/impl.h"
 #if FLINT_USES_PTHREAD
+/* The tca files define _GNU_SOURCE (for pthread_mutexattr_settype), with
+   which the sys/types.h of Cygwin, included by pthread.h, defines a ulong
+   type of its own; hide it as in thread_pool/init.c. */
+#define ulong ulongxx
 #include <pthread.h>
+#undef ulong
 #endif
 
 

@@ -29,10 +29,8 @@
 #include <float.h>
 #include <math.h>
 #include <stdio.h>
-#if defined(__linux__)
-# include <stdlib.h>
-# include <string.h>
-#endif
+#include <stdlib.h>
+#include <string.h>
 #include "profiler.h"
 #include "longlong.h"
 

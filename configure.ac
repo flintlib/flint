@@ -950,6 +950,13 @@ if test "$flint_cv_cc_is_clang" = "yes";
 then AX_CHECK_COMPILE_FLAG([-Werror=unknown-warning-option],
                            [CFLAGS="-Werror=unknown-warning-option"]) fi
 
+# At -O1, GCC can fail to allocate registers for the inline assembly of the
+# 8- to 11-limb additions and subtractions of longlong.h ("'asm' operand has
+# impossible constraints"), for instance with -march=znver4 in mp_real;
+# -fexpensive-optimizations, which -O2 enables, avoids this.
+if test "$enable_fast_build" = "yes" && test "$flint_cv_cc_is_gcc" = "yes";
+then gcc_cflags="$gcc_cflags -fexpensive-optimizations"; fi
+
 if test "$enable_coverage" = "yes";
 then
     AX_CHECK_COMPILE_FLAG([--coverage],[save_CFLAGS="--coverage $save_CFLAGS"],
