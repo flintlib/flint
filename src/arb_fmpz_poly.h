@@ -43,6 +43,9 @@ void arb_fmpz_poly_refine_root_arb(arb_t res, const fmpz_poly_t poly, const arb_
 slong arb_fmpz_poly_real_roots(arb_ptr roots, const fmpz_poly_t poly, int flags, slong target_prec);
 void arb_fmpz_poly_complex_roots(acb_ptr roots, const fmpz_poly_t poly, int flags, slong target_prec);
 
+void _arb_fmpz_poly_mahler_measure_roots(arb_t res, const fmpz_t lc, acb_srcptr roots, slong d, slong prec);
+void arb_fmpz_poly_mahler_measure(arb_t res, const fmpz_poly_t f, slong prec);
+
 void arb_fmpz_poly_gauss_period_minpoly(fmpz_poly_t res, ulong q, ulong n);
 
 #ifdef __cplusplus
