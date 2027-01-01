@@ -87,7 +87,8 @@ order:
 3. If $\ell \le 11$: `_DOT1`, `_DOT2` or `_DOT3` according to the number of
    words, by [](#thm-limbs). These are handled by unrolled inline code.
 4. If $n \le 2^{\beta/2}$: `_DOT1` if one word suffices. Otherwise, on
-   64-bit machines, `_DOT2_SPLIT` if $n \le 1515531528$, and
+   64-bit machines, `_DOT2` if $\ell > 2^{32}$ (see [](#prop-len32)),
+   `_DOT2_SPLIT` if $n \le 1515531528$, and
    `_DOT2_HALF` in the remaining cases (always on 32-bit machines), except
    on AArch64 for $\ell < 24$, where it is `_DOT2`. The
    functions of these bands run the vector kernels of [](#simd32) from
@@ -269,14 +270,15 @@ earlier version that computed $c h + l$ in a single word).
 ### Splitting each product {#half}
 
 On 64-bit machines with AVX2, `_nmod_vec_dot2_half` (but not its `_rev`
-and `_ptr` forms) applies a variant of the split to $n \le 2^{32}$. Here a
+and `_ptr` forms), below the length of its vector kernel ([](#simd32)),
+applies a variant of the split to $n \le 2^{32}$. Here a
 product can have up to 64 bits, so each product $p$ is itself split:
 $\lfloor p / 2^{56} \rfloor$ goes to a high sum $h$ and $p \bmod 2^{56}$ to
 a low sum $l$. The low lanes are folded every 256 terms. At the end the
 result is again $(c h + l) \bmod n$ with $c = 2^{56} \bmod n$.
 
 ::: theorem {#thm-half}
-With $m = n - 1$ and $n \le 2^{32}$, `_nmod_vec_dot2_half` with AVX2 is
+With $m = n - 1$ and $n \le 2^{32}$, this loop is
 correct if $\ell \, m^2 < 2^{56} (2^{64} - 1)$. This holds for every
 $n \le 2^{32}$ when $\ell \le 72057594105036800 \approx 2^{56}$.
 :::
@@ -315,9 +317,28 @@ accumulators each, in the plain and `_rev` forms:
   $(h \, 2^{32} + l) \bmod n$, reduced as a two-word integer.
 - *h32*, for $n \le 2^{32}$: for each product $p$, a lane adds $p$ modulo
   $2^{64}$ to $x$ and $\lfloor p / 2^{32} \rfloor$ to $h$. Then
-  $x - 2^{32} h$ modulo $2^{64}$ is the sum of the low halves
-  $p \bmod 2^{32}$ over all lanes, exact for $\ell < 2^{32}$ products in
-  all, and the result is again $(h \, 2^{32} + l) \bmod n$.
+  $l = x - 2^{32} h$ modulo $2^{64}$ is the sum of the low halves
+  $p \bmod 2^{32}$ over all lanes, exact when this sum is below $2^{64}$,
+  and the result is again $(h \, 2^{32} + l) \bmod n$.
+
+:::: proposition {#prop-len32}
+For $n \le 2^{32}$ and $\ell \le 2^{32}$, the sum of $h$ over all lanes in
+fold and h32, and the sum $l$ of the low halves in h32, are below $2^{64}$.
+::::
+
+:::: proof
+The sum of $h$ is at most $S / 2^{32} \le \ell (n - 1)^2 / 2^{32} < 2^{64}$,
+and the sum of the low halves is at most $\ell (2^{32} - 1) < 2^{64}$.
+::::
+
+The bound on $\ell$ cannot be dropped. For instance, for $n = 2^{32} - 5$,
+entries $2^{16} - 1$ and $2^{16} + 1$ have the product $2^{32} - 1$, and the
+sum of the low halves reaches $2^{64}$ at $\ell = 2^{32} + 2$. With all
+entries $n - 1$, the sum of $h$ reaches $2^{64}$ at about $2^{34}$ terms for
+$n = 2^{31} - 1$ and $2^{35}$ terms for $n = 1515531528$. Hence
+`_nmod_vec_dot_params` returns `_DOT2` for $\ell > 2^{32}$. The kernel h32 is
+also used in the band `_DOT1` with NEON, for any length: there
+$l \le S < 2^{64}$.
 
 With AVX-512, `_nmod_vec_dot1` uses dot1 from 16 terms when both vectors are
 on 64-byte boundaries and from 256 terms otherwise, `_nmod_vec_dot2_split`

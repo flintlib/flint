@@ -14,10 +14,9 @@
     sum and the range of n. The kernel (AVX2, AVX-512, IFMA, NEON or
     scalar) is chosen from n and the length by the function of the band
     (dot.c), which follows the instruction sets the library was compiled
-    with. The split bands _DOT2_SPLIT and _DOT2_HALF have no length bound
-    below 2^32 (their final step is a two-word reduction, see
-    _NMOD_VEC_DOT_SPLIT_COMBINE in nmod_vec.h; their h32 kernels need
-    len < 2^32).
+    with. On 64 bits, _DOT2_SPLIT and _DOT2_HALF are for len <= 2^32: their
+    fold and h32 kernels sum the high and the low halves of the products in
+    one word each. Beyond, _DOT2 is returned.
 */
 
 #include "nmod.h"
@@ -120,7 +119,15 @@ dot_params_t _nmod_vec_dot_params(ulong len, nmod_t mod)
         }
 
         // u1 != 0 <=> 2 limbs
-#if (FLINT_BITS == 64) // _SPLIT: see the end of dot.c for this constraint
+#if (FLINT_BITS == 64)
+        // too long for the kernels of _DOT2_SPLIT and _DOT2_HALF
+        if (len > (UWORD(1) << 32))
+        {
+            dot_params_t params = {_DOT2, UWORD(0)};
+            return params;
+        }
+
+        // _SPLIT: see the end of dot.c for this constraint
         if (mod.n <= UWORD(1515531528))
         {
             ulong pow2_precomp;

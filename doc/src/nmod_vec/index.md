@@ -392,9 +392,11 @@ ulong _nmod_vec_dot2_split_ptr(nn_srcptr vec1, const nn_ptr * vec2, slong offset
 
 Dot product kernel for 64-bit machines that keeps the unreduced sum as
 $h \, 2^{56} + \ell$ in two words and folds $h$ in with `pow2_precomp`
-$= 2^{56} \bmod n$. Requires $n \le 1515531528$ (and
-$\mathit{len} < 2^{59}$); see
+$= 2^{56} \bmod n$; see
 [splitting at bit 56](algorithms/linear-algebra/dot-products#split).
+Long vectors go to the vector kernels of
+[](algorithms/linear-algebra/dot-products#simd32) with AVX-512 or NEON.
+Requires $n \le 1515531528$ and $\mathit{len} \le 2^{32}$.
 :::
 
 ::: function
@@ -411,6 +413,7 @@ It runs the vector kernels of
 [](algorithms/linear-algebra/dot-products#simd32) from 96 terms with
 AVX-512, from 256 terms with AVX2 alone and from 16 terms with NEON; its
 `_rev` form from 32 terms with AVX2 or AVX-512 and from 16 with NEON.
+On 64-bit machines, requires $\mathit{len} \le 2^{32}$.
 :::
 
 ::: function
