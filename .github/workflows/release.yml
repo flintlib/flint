@@ -250,7 +250,10 @@ jobs:
             scp flint-${FLINT_VERSION}.$ext wbhart@opal6.opalstack.com:~/apps/flintlib_org/download/
           done
 
-          # Rebuild the website and append version-date tuple to HISTORY
-          ssh -t wbhart@opal6.opalstack.com 'cd ~/flintwebpage && printf "%-12s%s\n" '"${FLINT_VERSION}"' "$(date +%Y-%m-%d)" >> HISTORY && export LANG=en_US.UTF-8 && python3 downloads.py ~/apps/flintlib_org && python3 citation.py && python3 build.py ~/apps/flintlib_org'
+          # Rebuild the website and append version-date tuple to HISTORY,
+          # after removing the entries of earlier release candidates of the
+          # same version (for 1.2.3-rc2 or 1.2.3, those of 1.2.3-*), so that
+          # a new release candidate or the final release replaces them
+          ssh -t wbhart@opal6.opalstack.com "cd ~/flintwebpage && awk -v p='${FLINT_VERSION%%-*}-' 'index(\$1, p) != 1' HISTORY > HISTORY.new && mv HISTORY.new HISTORY && printf '%-12s%s\\n' '${FLINT_VERSION}' \"\$(date +%Y-%m-%d)\" >> HISTORY && export LANG=en_US.UTF-8 && python3 downloads.py ~/apps/flintlib_org && python3 citation.py && python3 build.py ~/apps/flintlib_org"
 
 # TODO: we could / should perhaps also test `make install` ?
