@@ -162,6 +162,8 @@ void acb_hypgeom_bessel_j_asymp(acb_t res, const acb_t nu, const acb_t z, slong 
 void acb_hypgeom_bessel_j(acb_t res, const acb_t nu, const acb_t z, slong prec);
 void _acb_hypgeom_bessel_j_series(acb_ptr res, const acb_t nu, acb_srcptr z, slong zlen, slong len, slong prec);
 void acb_hypgeom_bessel_j_series(acb_poly_t res, const acb_t nu, const acb_poly_t z, slong len, slong prec);
+void _acb_hypgeom_bessel_y_series(acb_ptr res, const acb_t nu, acb_srcptr z, slong zlen, slong len, slong prec);
+void acb_hypgeom_bessel_y_series(acb_poly_t res, const acb_t nu, const acb_poly_t z, slong len, slong prec);
 
 void acb_hypgeom_bessel_i_0f1(acb_t res, const acb_t nu, const acb_t z, int scaled, slong prec);
 void acb_hypgeom_bessel_i_asymp(acb_t res, const acb_t nu, const acb_t z, int scaled, slong prec);

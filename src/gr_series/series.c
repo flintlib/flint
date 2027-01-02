@@ -1166,6 +1166,7 @@ UNARY_POLY_WRAPPER(acosh)
 UNARY_POLY_WRAPPER(atanh)
 
 UNARY_PARAM_POLY_WRAPPER(bessel_j)
+UNARY_PARAM_POLY_WRAPPER(bessel_y)
 
 
 #include "arb_poly.h"

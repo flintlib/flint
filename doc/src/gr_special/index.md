@@ -446,8 +446,23 @@ Set `res` to the scaled Bessel functions $e^{-z} I_\nu(z)$ and $e^{z} K_\nu(z)$,
 
 ::: function
 int gr_bessel_j_jet(gr_ptr res, gr_srcptr nu, gr_srcptr z, slong len, gr_ctx_t ctx)
+int gr_bessel_j_jet_coupled(gr_ptr res, gr_srcptr nu, gr_srcptr z, slong len, gr_ctx_t ctx)
+int gr_bessel_j_jet_direct(gr_ptr res, gr_srcptr nu, gr_srcptr z, slong len, gr_ctx_t ctx)
+int gr_bessel_j_jet_order_recurrence(gr_ptr res, gr_srcptr nu, gr_srcptr z, slong len, gr_ctx_t ctx)
+int gr_bessel_y_jet(gr_ptr res, gr_srcptr nu, gr_srcptr z, slong len, gr_ctx_t ctx)
+int gr_bessel_y_jet_coupled(gr_ptr res, gr_srcptr nu, gr_srcptr z, slong len, gr_ctx_t ctx)
+int gr_bessel_y_jet_direct(gr_ptr res, gr_srcptr nu, gr_srcptr z, slong len, gr_ctx_t ctx)
+int gr_bessel_y_jet_order_recurrence(gr_ptr res, gr_srcptr nu, gr_srcptr z, slong len, gr_ctx_t ctx)
 
-Sets `res` to the first `len` Taylor coefficients of $J_\nu(z + t)$ at $t = 0$, that is, $J_\nu^{(k)}(z) / k!$ for $0 \le k < \mathit{len}$ (the *jet* of $J_\nu$ at $z$). This is a generic function, not a method: it computes $J_\nu(z)$ and $J_{\nu+1}(z)$ and then the higher coefficients by a three-term recurrence (https://fungrim.org/entry/9b2f38/), and uses the series expansion at $z = 0$ for integer $\nu$.
+Sets `res` to the first `len` Taylor coefficients of $J_\nu(z + t)$, respectively $Y_\nu(z + t)$, at $t = 0$, that is, $J_\nu^{(k)}(z) / k!$ or $Y_\nu^{(k)}(z) / k!$ for $0 \le k < \mathit{len}$. These are not methods: they are implemented generically on top of `gr_bessel_j` and `gr_bessel_y`. The inputs $\nu$ and $z$ are allowed to be aliased with entries of `res`.
+
+The default versions choose between the following algorithms, which are described in [](algorithms/special-functions/bessel-airy#bessel-series):
+
+- The *direct* version evaluates the $2 \cdot \mathit{len} - 1$ Bessel functions of order $\nu + j$ for $-\mathit{len} < j < \mathit{len}$ and computes the coefficients as linear combinations of these. It is the slowest version but generally the most accurate, and the only one that can be used when $z$ is not known to be nonzero.
+- The *order_recurrence* version computes the same values from at most six evaluations of Bessel functions, using the recurrence in the order. It returns `GR_UNABLE` unless $z$ is known to be nonzero. The accuracy is close to that of the *direct* version when $|z|$ is small compared to `len`; for larger $|z|$ some accuracy is lost.
+- The *coupled* version computes the coefficients from two evaluations of Bessel functions with a recurrence, at a cost that is linear in `len`. It returns `GR_UNABLE` unless $z$ is known to be nonzero. The recurrence is numerically unstable when $|z|$ is small compared to `len`.
+
+When $z$ is known to be nonzero the default versions use the *coupled* version if $|z| \ge 2 \cdot \mathit{len}$ can be certified and the *order_recurrence* version otherwise. In the remaining cases (in particular when it is not known whether $z$ is zero, for example for a ball containing zero) they use the *direct* version, except that `gr_bessel_j_jet` uses the power series expansion of $J_\nu(z)$ at zero when $z$ is exactly zero and $\nu$ is an integer. When $z$ is exactly zero and $\nu$ is not an integer, $J_\nu$ is not analytic at $z$ and the result is the derivatives at zero where these exist: it is zero if $\operatorname{Re}(\nu) > \mathit{len} - 1$, and otherwise `GR_UNABLE` is returned.
 :::
 
 ::: function

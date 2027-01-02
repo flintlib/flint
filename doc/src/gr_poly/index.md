@@ -2159,11 +2159,15 @@ trigonometric functions it needs the imaginary unit.
 ::: function
 int _gr_poly_bessel_j_series(gr_ptr res, gr_srcptr nu, gr_srcptr z, slong zlen, slong len, gr_ctx_t ctx)
 int gr_poly_bessel_j_series(gr_poly_t res, gr_srcptr nu, const gr_poly_t z, slong len, gr_ctx_t ctx)
+int _gr_poly_bessel_y_series(gr_ptr res, gr_srcptr nu, gr_srcptr z, slong zlen, slong len, gr_ctx_t ctx)
+int gr_poly_bessel_y_series(gr_poly_t res, gr_srcptr nu, const gr_poly_t z, slong len, gr_ctx_t ctx)
 
 Sets `res` to the Bessel function $J_\nu(z) \bmod x^{\mathit{len}}$ of
-the first kind for a power series $z$, by computing the Taylor
-coefficients of $J_\nu$ at $z(0)$ with `gr_bessel_j_jet` and composing
-them with $z - z(0)$. The underscore version allows aliasing.
+the first kind, respectively $Y_\nu(z) \bmod x^{\mathit{len}}$ of the
+second kind, for a power series $z$. The Taylor coefficients of the
+function at $z(0)$ are computed with `gr_bessel_j_jet` or
+`gr_bessel_y_jet` and composed with $z - z(0)$. The underscore versions
+allow aliasing.
 :::
 
 ## Precomputed moduli {#preinv}

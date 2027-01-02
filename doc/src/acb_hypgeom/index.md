@@ -1030,12 +1030,13 @@ $\nu$ the bound is infinite.
 ::: function
 void _acb_hypgeom_bessel_j_series(acb_ptr res, const acb_t nu, acb_srcptr z, slong zlen, slong len, slong prec)
 void acb_hypgeom_bessel_j_series(acb_poly_t res, const acb_t nu, const acb_poly_t z, slong len, slong prec)
+void _acb_hypgeom_bessel_y_series(acb_ptr res, const acb_t nu, acb_srcptr z, slong zlen, slong len, slong prec)
+void acb_hypgeom_bessel_y_series(acb_poly_t res, const acb_t nu, const acb_poly_t z, slong len, slong prec)
 
-Sets `res` to $J_\nu(z)$ for the constant $\nu$ and the power series
-$z$, truncated to length `len`. Both functions call the generic
-`_gr_poly_bessel_j_series` with a complex ball context; as described
-for `arb_hypgeom_bessel_j_series`, the result is indeterminate if the
-constant term of $z$ is an inexact ball containing zero.
+Sets `res` to $J_\nu(z)$, respectively $Y_\nu(z)$, for the constant
+$\nu$ and the power series $z$, truncated to length `len`. The
+functions call the generic `_gr_poly_bessel_j_series` and
+`_gr_poly_bessel_y_series` with a complex ball context.
 :::
 
 ::: function
